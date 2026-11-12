@@ -1,0 +1,41 @@
+import type {
+  ApiError,
+  ContextPatch,
+  ContextVersion,
+  Message,
+  ModelInput,
+  Result,
+  Snapshot,
+  TurnMode,
+  Usage
+} from '@orca-cloud/project-assistant-contract'
+
+export type Extraction =
+  | {
+      kind: 'none'
+      mode: TurnMode
+    }
+  | {
+      kind: 'patch'
+      disposition: 'explicit' | 'proposal'
+      baseVersion: number
+      patch: ContextPatch
+      mode: TurnMode
+    }
+export type ModelStreamEvent =
+  | { kind: 'delta'; text: string }
+  | { kind: 'finished'; reason: 'complete' | 'length'; usage: Usage }
+  | { kind: 'error'; error: ApiError }
+
+export interface ModelPort {
+  extract(input: {
+    message: Message
+    context: ContextVersion
+    signal: AbortSignal
+  }): Promise<Result<Extraction>>
+  countTokens(input: {
+    input: ModelInput
+    signal: AbortSignal
+  }): Promise<Result<{ tokens: number; counterVersion: string }>>
+  stream(input: { snapshot: Snapshot; signal: AbortSignal }): AsyncIterable<ModelStreamEvent>
+}

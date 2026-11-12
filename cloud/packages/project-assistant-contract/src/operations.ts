@@ -1,0 +1,160 @@
+import { z } from 'zod'
+import { ContextPatchSchema, ContextProposalSchema, ContextVersionSchema } from './context.js'
+import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './generation.js'
+import {
+  AttemptIdSchema,
+  ConversationIdSchema,
+  PlanIdSchema,
+  ProjectIdSchema,
+  ProposalIdSchema,
+  RequestIdSchema,
+  SnapshotIdSchema,
+  TurnIdSchema,
+  VersionSchema
+} from './identity.js'
+import {
+  ConversationSchema,
+  PageCursorSchema,
+  PageRequestSchema,
+  PlanSchema,
+  ProjectSchema,
+  TitleSchema
+} from './project.js'
+import { PlanVersionSchema, SnapshotSchema } from './snapshot.js'
+
+const ProjectRequestSchema = z.object({ projectId: ProjectIdSchema }).strict()
+const TurnRequestSchema = z.object({ turnId: TurnIdSchema }).strict()
+const AttemptCommandSchema = TurnRequestSchema.extend({
+  expectedAttemptId: AttemptIdSchema,
+  requestId: RequestIdSchema
+}).strict()
+export const SubmitTurnSchema = z
+  .object({
+    conversationId: ConversationIdSchema,
+    requestId: RequestIdSchema,
+    text: z
+      .string()
+      .min(1)
+      .max(48_000)
+      .refine((text) => text.trim().length > 0, 'Message is empty'),
+    mode: TurnModeSchema
+  })
+  .strict()
+export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSchema.optional() })
+  .strict()
+  .refine(
+    (value) => value.after === undefined || value.after.turnId === value.turnId,
+    'Cursor belongs to another turn'
+  )
+
+export const OperationSchemas = {
+  listProjects: {
+    input: PageRequestSchema,
+    output: z
+      .object({ items: z.array(ProjectSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  createProject: {
+    input: z
+      .object({
+        requestId: RequestIdSchema,
+        name: TitleSchema,
+        description: z.string().max(4000).default('')
+      })
+      .strict(),
+    output: ProjectSchema
+  },
+  updateProject: {
+    input: ProjectRequestSchema.extend({
+      requestId: RequestIdSchema,
+      expectedRevision: VersionSchema.min(1),
+      change: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('rename'), name: TitleSchema }).strict(),
+        z.object({ kind: z.literal('archive') }).strict(),
+        z.object({ kind: z.literal('restore') }).strict()
+      ])
+    }).strict(),
+    output: ProjectSchema
+  },
+  listConversations: {
+    input: PageRequestSchema.extend({ projectId: ProjectIdSchema }).strict(),
+    output: z
+      .object({ items: z.array(ConversationSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  createConversation: {
+    input: ProjectRequestSchema.extend({ requestId: RequestIdSchema, title: TitleSchema }).strict(),
+    output: ConversationSchema
+  },
+  listMessages: {
+    input: PageRequestSchema.extend({ conversationId: ConversationIdSchema }).strict(),
+    output: z
+      .object({ items: z.array(MessageSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  submitTurn: { input: SubmitTurnSchema, output: TurnSchema },
+  getTurn: { input: TurnRequestSchema, output: TurnSchema },
+  retryTurn: { input: AttemptCommandSchema, output: TurnSchema },
+  cancelTurn: { input: AttemptCommandSchema, output: TurnSchema },
+  getContext: {
+    input: ProjectRequestSchema.extend({ version: VersionSchema.optional() }).strict(),
+    output: ContextVersionSchema
+  },
+  patchContext: {
+    input: ProjectRequestSchema.extend({
+      requestId: RequestIdSchema,
+      expectedVersion: VersionSchema,
+      patch: ContextPatchSchema
+    }).strict(),
+    output: ContextVersionSchema
+  },
+  restoreContext: {
+    input: ProjectRequestSchema.extend({
+      requestId: RequestIdSchema,
+      expectedVersion: VersionSchema,
+      fromVersion: VersionSchema
+    }).strict(),
+    output: ContextVersionSchema
+  },
+  listProposals: {
+    input: PageRequestSchema.extend({ projectId: ProjectIdSchema }).strict(),
+    output: z
+      .object({ items: z.array(ContextProposalSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  resolveProposal: {
+    input: z
+      .object({
+        proposalId: ProposalIdSchema,
+        requestId: RequestIdSchema,
+        expectedVersion: VersionSchema,
+        decision: z.enum(['accept', 'reject'])
+      })
+      .strict(),
+    output: ContextProposalSchema
+  },
+  listPlans: {
+    input: PageRequestSchema.extend({ projectId: ProjectIdSchema }).strict(),
+    output: z
+      .object({ items: z.array(PlanSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  listPlanVersions: {
+    input: PageRequestSchema.extend({ planId: PlanIdSchema }).strict(),
+    output: z
+      .object({ items: z.array(PlanVersionSchema), nextCursor: PageCursorSchema.nullable() })
+      .strict()
+  },
+  getPlanVersion: {
+    input: z.object({ planId: PlanIdSchema, version: VersionSchema.min(1) }).strict(),
+    output: PlanVersionSchema
+  },
+  getSnapshot: {
+    input: z.object({ snapshotId: SnapshotIdSchema }).strict(),
+    output: SnapshotSchema
+  }
+} as const
+
+export type Operation = keyof typeof OperationSchemas
+export type OperationInput<K extends Operation> = z.input<(typeof OperationSchemas)[K]['input']>
+export type OperationOutput<K extends Operation> = z.infer<(typeof OperationSchemas)[K]['output']>

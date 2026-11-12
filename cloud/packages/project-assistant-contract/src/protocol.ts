@@ -1,0 +1,64 @@
+import { z } from 'zod'
+
+export const CONTRACT_VERSION = 1
+export const API_PREFIX = '/v1/project-assistant'
+export const ErrorCodeSchema = z.enum([
+  'invalid-input',
+  'unsupported-capability',
+  'unauthenticated',
+  'not-found',
+  'version-conflict',
+  'idempotency-conflict',
+  'attempt-conflict',
+  'project-archived',
+  'active-turn',
+  'input-too-large',
+  'quota-exceeded',
+  'model-failed',
+  'service-unavailable',
+  'cursor-expired',
+  'cancelled'
+])
+export const ApiErrorSchema = z
+  .object({
+    code: ErrorCodeSchema,
+    message: z.string().min(1).max(512),
+    retryable: z.boolean(),
+    currentVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
+  })
+  .strict()
+export const ERROR_HTTP_STATUS = {
+  'invalid-input': 400,
+  'unsupported-capability': 501,
+  unauthenticated: 401,
+  'not-found': 404,
+  'version-conflict': 409,
+  'idempotency-conflict': 409,
+  'attempt-conflict': 409,
+  'project-archived': 409,
+  'active-turn': 409,
+  'input-too-large': 413,
+  'quota-exceeded': 429,
+  'model-failed': 502,
+  'service-unavailable': 503,
+  'cursor-expired': 410,
+  cancelled: 409
+} as const satisfies Record<z.infer<typeof ErrorCodeSchema>, number>
+
+export const CapabilitySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('supported'), revision: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('unsupported'), reason: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('unverified') }).strict()
+])
+export const CapabilitiesSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    capabilitiesVersion: z.literal(1),
+    model: CapabilitySchema,
+    memory: CapabilitySchema,
+    semanticRecall: CapabilitySchema,
+    multiUser: CapabilitySchema
+  })
+  .strict()
+export type ApiError = z.infer<typeof ApiErrorSchema>
+export type Result<T> = { kind: 'ok'; value: T } | { kind: 'error'; error: ApiError }
