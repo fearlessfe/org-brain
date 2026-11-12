@@ -5,6 +5,7 @@ const ConfigSchema = z
   .object({
     apiUrl: z.string().url(),
     authUrl: z.string().url(),
+    realtimeUrl: z.string().url().optional(),
     anonKey: z.string().min(1).max(8192),
     callbackUrl: z.string().url(),
     serviceKey: z
@@ -18,7 +19,11 @@ const ConfigSchema = z
 export type ProjectAssistantClientConfig = z.input<typeof ConfigSchema>
 export function parseClientConfig(input: ProjectAssistantClientConfig) {
   const config = ConfigSchema.parse(input)
-  for (const value of [config.apiUrl, config.authUrl]) {
+  for (const value of [
+    config.apiUrl,
+    config.authUrl,
+    ...(config.realtimeUrl ? [config.realtimeUrl] : [])
+  ]) {
     const url = new URL(value)
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
     if (
@@ -31,6 +36,9 @@ export function parseClientConfig(input: ProjectAssistantClientConfig) {
     ) {
       throw new Error('Invalid project assistant service URL')
     }
+  }
+  if (config.realtimeUrl && new URL(config.realtimeUrl).origin !== new URL(config.authUrl).origin) {
+    throw new Error('Project notifications must use the configured identity service origin')
   }
   const callback = new URL(config.callbackUrl)
   if (
@@ -52,6 +60,9 @@ export function parseClientConfig(input: ProjectAssistantClientConfig) {
     ...config,
     apiUrl,
     authUrl,
+    realtimeUrl: config.realtimeUrl
+      ? new URL(config.realtimeUrl).href.replace(/\/$/, '')
+      : undefined,
     serviceKey
   }
 }

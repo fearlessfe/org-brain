@@ -1,7 +1,6 @@
 import {
   API_PREFIX,
   OperationSchemas,
-  WatchProjectSchema,
   type ProjectAssistantBridge,
   type Result
 } from '@orca-cloud/project-assistant-contract'
@@ -10,6 +9,7 @@ import { createHttpTransport } from './http-transport'
 import { createSessionOwner } from './session-owner'
 import { createAuthActions } from './auth-actions'
 import { createTurnWatcher } from './turn-event-stream'
+import { createProjectWatcher } from './realtime-subscription'
 import {
   clientError,
   resultOf,
@@ -81,11 +81,7 @@ export function createProjectAssistantClient(input: {
     getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
     getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
     watchTurn: createTurnWatcher(owner, http),
-    watchProject: (raw: unknown) =>
-      resultOf<never>(async () => {
-        WatchProjectSchema.parse(raw)
-        throw clientError('unsupported-capability', 'Project notifications are not available')
-      }),
+    watchProject: createProjectWatcher({ config, owner, http }),
     onSessionChanged: owner.subscribe
   } satisfies ProjectAssistantBridge
   return { bridge, acceptAuthCallback: auth.acceptAuthCallback, dispose: owner.dispose }
