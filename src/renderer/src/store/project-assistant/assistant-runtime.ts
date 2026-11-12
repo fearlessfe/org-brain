@@ -1,0 +1,136 @@
+import type { ProjectAssistantBridge, Result } from '@orca-cloud/project-assistant-contract'
+import {
+  initialAssistantState,
+  safely,
+  type AssistantState,
+  type Resource,
+  type Session
+} from './assistant-state'
+
+export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
+  let state = initialAssistantState()
+  let epoch = 0
+  let alive = false
+  let projectEpoch = 0
+  let conversationEpoch = 0
+  const listeners = new Set<() => void>()
+  const requests = new Map<string, number>()
+  const subscriptions = new Map<string, () => void>()
+  const get = () => state
+  const set = (patch: Partial<AssistantState>) => {
+    state = { ...state, ...patch }
+    listeners.forEach((listener) => listener())
+  }
+  const capture = (scope: 'session' | 'project' | 'conversation' = 'project') => {
+    const started = epoch
+    const projectStarted = projectEpoch
+    const conversationStarted = conversationEpoch
+    const { projectId, conversationId } = state
+    return () =>
+      alive &&
+      started === epoch &&
+      (scope === 'session' || (projectId === state.projectId && projectStarted === projectEpoch)) &&
+      (scope !== 'conversation' ||
+        (conversationId === state.conversationId && conversationStarted === conversationEpoch))
+  }
+  const close = (key: string) => {
+    subscriptions.get(key)?.()
+    subscriptions.delete(key)
+  }
+  const closeAll = () => {
+    for (const key of subscriptions.keys()) {
+      close(key)
+    }
+  }
+  return {
+    bridge,
+    get,
+    set,
+    capture,
+    close,
+    cancelRead(key: string) {
+      requests.set(key, (requests.get(key) ?? 0) + 1)
+    },
+    invalidate(scope: 'project' | 'conversation') {
+      if (scope === 'project') {
+        projectEpoch++
+      }
+      conversationEpoch++
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    activate() {
+      alive = true
+    },
+    dispose() {
+      alive = false
+      epoch++
+      closeAll()
+      requests.clear()
+    },
+    reset(session: Session) {
+      epoch++
+      close('project')
+      close('turn')
+      requests.clear()
+      state = { ...initialAssistantState(), session: { kind: 'ready', value: session } }
+      listeners.forEach((listener) => listener())
+    },
+    retain(key: string, unsubscribe: () => void) {
+      close(key)
+      subscriptions.set(key, unsubscribe)
+    },
+    async read<T>(
+      key: keyof AssistantState,
+      request: () => Promise<Result<T>>,
+      commit: (resource: Resource<T>) => void,
+      scope: 'session' | 'project' | 'conversation' = 'project'
+    ) {
+      const valid = capture(scope)
+      const sequence = (requests.get(key) ?? 0) + 1
+      requests.set(key, sequence)
+      const previous = state[key]
+      if (
+        !previous ||
+        typeof previous !== 'object' ||
+        !('kind' in previous) ||
+        previous.kind !== 'ready'
+      ) {
+        commit({ kind: 'loading' })
+      }
+      const result = await safely(request)
+      if (!valid() || requests.get(key) !== sequence) {
+        return
+      }
+      commit(result.kind === 'ok' ? { kind: 'ready', value: result.value } : result)
+    },
+    async mutate<T>(
+      key: string,
+      request: () => Promise<Result<T>>,
+      commit: (value: T) => void,
+      scope: 'session' | 'project' | 'conversation' = 'project'
+    ): Promise<boolean> {
+      if (state.pending !== null) {
+        return false
+      }
+      const valid = capture(scope)
+      set({ pending: key, actionError: null })
+      const result = await safely(request)
+      if (!valid()) {
+        return false
+      }
+      set({ pending: null })
+      if (result.kind === 'error') {
+        set({ actionError: result.error })
+        return false
+      }
+      commit(result.value)
+      return true
+    }
+  }
+}
+export type AssistantRuntime = ReturnType<typeof createAssistantRuntime>

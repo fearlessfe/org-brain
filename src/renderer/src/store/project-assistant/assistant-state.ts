@@ -1,0 +1,90 @@
+import type {
+  ApiError,
+  ContextVersion,
+  ConversationId,
+  Message,
+  OperationOutput,
+  PlanVersion,
+  ProjectAssistantBridge,
+  ProjectId,
+  Project,
+  Result,
+  Turn,
+  Snapshot
+} from '@orca-cloud/project-assistant-contract'
+
+export type Session = Extract<
+  Awaited<ReturnType<ProjectAssistantBridge['getSession']>>,
+  { kind: 'ok' }
+>['value']
+export type Resource<T> =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; value: T }
+  | { kind: 'error'; error: ApiError }
+export type TurnView = {
+  turn: Turn
+  text: string
+  sequence: number
+  savedContextVersion: number | null
+  streamError: ApiError | null
+}
+export type AssistantState = {
+  session: Resource<Session>
+  projects: Resource<OperationOutput<'listProjects'>>
+  projectId: ProjectId | null
+  selectedProject: Project | null
+  conversations: Resource<OperationOutput<'listConversations'>>
+  conversationId: ConversationId | null
+  messages: Resource<OperationOutput<'listMessages'>>
+  context: Resource<ContextVersion>
+  contextHistory: Resource<ContextVersion>
+  proposals: Resource<OperationOutput<'listProposals'>>
+  plans: Resource<OperationOutput<'listPlans'>>
+  planVersions: Resource<OperationOutput<'listPlanVersions'>>
+  planVersion: Resource<PlanVersion>
+  turn: TurnView | null
+  source: Resource<Message | PlanVersion>
+  snapshot: Resource<Snapshot>
+  pending: string | null
+  actionError: ApiError | null
+  subscriptionError: ApiError | null
+}
+export function initialAssistantState(): AssistantState {
+  return {
+    session: { kind: 'idle' },
+    projects: { kind: 'idle' },
+    projectId: null,
+    selectedProject: null,
+    conversations: { kind: 'idle' },
+    conversationId: null,
+    messages: { kind: 'idle' },
+    context: { kind: 'idle' },
+    contextHistory: { kind: 'idle' },
+    proposals: { kind: 'idle' },
+    plans: { kind: 'idle' },
+    planVersions: { kind: 'idle' },
+    planVersion: { kind: 'idle' },
+    turn: null,
+    source: { kind: 'idle' },
+    snapshot: { kind: 'idle' },
+    pending: null,
+    actionError: null,
+    subscriptionError: null
+  }
+}
+export const connectionError: ApiError = {
+  code: 'service-unavailable',
+  message: 'The service could not be reached.',
+  retryable: true
+}
+export async function safely<T>(request: () => Promise<Result<T>>): Promise<Result<T>> {
+  try {
+    return await request()
+  } catch {
+    return { kind: 'error', error: connectionError }
+  }
+}
+export function isActiveTurn(turn: Turn): boolean {
+  return ['queued', 'extracting', 'streaming'].includes(turn.attempt.state.kind)
+}

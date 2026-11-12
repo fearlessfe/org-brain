@@ -1,0 +1,192 @@
+// @vitest-environment happy-dom
+import '@testing-library/jest-dom/vitest'
+import { StrictMode, useState, useSyncExternalStore } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { TurnMode } from '@orca-cloud/project-assistant-contract'
+import {
+  createProjectAssistantStore,
+  type ProjectAssistantStore
+} from '@/store/project-assistant/project-assistant-store'
+import {
+  context,
+  conversation,
+  createAssistantFixture,
+  ok,
+  planVersion,
+  project,
+  turn
+} from '@/store/project-assistant/assistant.test-fixture'
+import type { AssistantState } from '@/store/project-assistant/assistant-state'
+import { AssistantComposer } from './AssistantComposer'
+import { AssistantContext } from './AssistantContext'
+import { AssistantTurn } from './AssistantTurn'
+import { AssistantPlans } from './AssistantPlans'
+import { ProjectAssistantView } from './ProjectAssistantView'
+
+const stores: ProjectAssistantStore[] = []
+afterEach(() => {
+  cleanup()
+  stores.splice(0).forEach((store) => store.dispose())
+  vi.restoreAllMocks()
+})
+async function setup() {
+  const fixture = createAssistantFixture()
+  const store = createProjectAssistantStore(fixture.bridge)
+  stores.push(store)
+  await store.start()
+  await store.selectProject(project.id)
+  await store.selectConversation(conversation.id)
+  return { ...fixture, store }
+}
+function LiveContext({ store }: { store: ProjectAssistantStore }) {
+  const state = useSyncExternalStore(store.subscribe, store.getState)
+  return <AssistantContext store={store} state={state} readOnly={false} />
+}
+function LiveComposer({ store }: { store: ProjectAssistantStore }) {
+  const state = useSyncExternalStore(store.subscribe, store.getState)
+  const [mode, setMode] = useState<TurnMode>({ kind: 'chat' })
+  return (
+    <AssistantComposer store={store} state={state} readOnly={false} mode={mode} setMode={setMode} />
+  )
+}
+function submit(button: HTMLElement) {
+  const form = button.closest('form')
+  if (!form) {
+    throw new Error('Expected a form submit control')
+  }
+  fireEvent.submit(form)
+}
+describe('project assistant user flows', () => {
+  it('keeps context draft and original base version after conflict and reload', async () => {
+    const { bridge, store } = await setup()
+    const patch = vi.spyOn(bridge, 'patchContext').mockResolvedValue({
+      kind: 'error',
+      error: { code: 'version-conflict', message: 'Changed', currentVersion: 1, retryable: false }
+    })
+    render(<LiveContext store={store} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add context' }))
+    fireEvent.change(screen.getByLabelText('Context text'), {
+      target: { value: 'Keep my edited requirement' }
+    })
+    submit(screen.getByRole('button', { name: 'Save context' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledOnce())
+    expect(screen.getByLabelText('Context text')).toHaveValue('Keep my edited requirement')
+    vi.spyOn(bridge, 'getContext').mockResolvedValue(ok({ ...context, version: 1 }))
+    await act(async () => {
+      await store.loadContext()
+    })
+    expect(screen.getByLabelText('Context text')).toHaveValue('Keep my edited requirement')
+    expect(screen.getByText(/Editing from context version 0/)).toBeInTheDocument()
+    expect(screen.queryByText(/Context saved as/)).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'I reviewed the latest version; use it as the base' })
+    )
+    submit(screen.getByRole('button', { name: 'Save context' }))
+    await waitFor(() =>
+      expect(patch).toHaveBeenLastCalledWith(expect.objectContaining({ expectedVersion: 1 }))
+    )
+  })
+  it('keeps offline composer draft and reuses its request id for an unchanged retry', async () => {
+    const { bridge, store } = await setup()
+    const send = vi
+      .spyOn(bridge, 'submitTurn')
+      .mockResolvedValueOnce({
+        kind: 'error',
+        error: { code: 'service-unavailable', message: 'Offline', retryable: true }
+      })
+      .mockResolvedValueOnce(ok(turn))
+    render(<LiveComposer store={store} />)
+    fireEvent.change(screen.getByLabelText('Message'), {
+      target: { value: 'Prepare a launch plan' }
+    })
+    submit(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(store.getState().pending).toBeNull())
+    expect(screen.getByLabelText('Message')).toHaveValue('Prepare a launch plan')
+    submit(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[0]?.[0].requestId).toBe(send.mock.calls[1]?.[0].requestId)
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+  it('does not submit while an IME composition is active', async () => {
+    const { bridge, store } = await setup()
+    const send = vi.spyOn(bridge, 'submitTurn')
+    render(<LiveComposer store={store} />)
+    const input = screen.getByLabelText('Message')
+    fireEvent.change(input, { target: { value: '中文输入' } })
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, metaKey: true, isComposing: true })
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, metaKey: true, isComposing: false })
+    await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  })
+  it('shows the context receipt separately from an incomplete answer', async () => {
+    const { store } = await setup()
+    render(
+      <AssistantTurn
+        store={store}
+        busy={false}
+        readOnly={false}
+        view={{
+          turn: {
+            ...turn,
+            attempt: {
+              ...turn.attempt,
+              state: {
+                kind: 'failed',
+                error: { code: 'model-failed', message: 'Provider failed', retryable: true }
+              }
+            }
+          },
+          text: 'Partial result',
+          sequence: 3,
+          savedContextVersion: 2,
+          streamError: null
+        }}
+      />
+    )
+    expect(screen.getByText('Context saved as version 2.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Your context was saved. This answer did not finish.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Partial result')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry generation' })).toBeInTheDocument()
+  })
+  it('shows stale plan context and routes explicit revision to the selected immutable version', async () => {
+    const { store } = await setup()
+    const compose = vi.fn()
+    const state: AssistantState = {
+      ...store.getState(),
+      context: { kind: 'ready', value: { ...context, version: 2 } },
+      planVersion: { kind: 'ready', value: planVersion }
+    }
+    render(<AssistantPlans store={store} state={state} readOnly={false} compose={compose} />)
+    expect(
+      screen.getByText(
+        'Project context has changed since this plan was generated. Review the plan before using it.'
+      )
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Revise this version' }))
+    expect(compose).toHaveBeenCalledWith({
+      kind: 'revise-plan',
+      planId: planVersion.planId,
+      expectedPlanVersion: 1
+    })
+  })
+  it('renders the standalone entry, handles strict lifecycle cleanup, and clears project UI on logout', async () => {
+    const fixture = createAssistantFixture()
+    render(
+      <StrictMode>
+        <ProjectAssistantView bridge={fixture.bridge} />
+      </StrictMode>
+    )
+    fireEvent.click(await screen.findByRole('button', { name: project.name }))
+    expect(await screen.findByRole('heading', { name: project.name })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: project.name })).not.toBeInTheDocument()
+    cleanup()
+    expect(
+      fixture.sessionListeners.size + fixture.projectListeners.size + fixture.turnListeners.size
+    ).toBe(0)
+  })
+})
