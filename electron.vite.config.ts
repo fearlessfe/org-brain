@@ -20,6 +20,7 @@ const BUNDLED_MAIN_DEPENDENCIES = new Set([
   '@xterm/addon-serialize',
   'tldts',
   'smol-toml',
+  '@orca-cloud/project-assistant-contract',
   // Why: Windows NSIS deploys app.asar before external resources; bootstrap must
   // not race the later resources/node_modules copy.
   'zod'
@@ -80,7 +81,7 @@ function createLayoutOwnerMarkerPlugin(): Plugin {
 // bundled skills on every channel. Main runs the installer; the renderer prints the command.
 const ORCA_BUILD_COMMIT_LITERAL = JSON.stringify(resolveBuildSourceCommit())
 
-function createStartupDiagnosticsBanner(chunkName: string): string {
+export function createStartupDiagnosticsBanner(chunkName: string): string {
   return `
 ;(() => {
   const env = typeof process !== 'undefined' ? process.env : undefined
@@ -128,8 +129,20 @@ function createStartupDiagnosticsBanner(chunkName: string): string {
       // Diagnostics must never affect startup.
     }
   }
+  const diagnosticArgv = process.argv.map((value) => {
+    try {
+      const url = new URL(value)
+      const fragment = new URLSearchParams(url.hash.slice(1))
+      if (['code', 'state', 'access_token', 'refresh_token'].some((key) => url.searchParams.has(key) || fragment.has(key))) {
+        url.search = ''
+        url.hash = ''
+        return url.href + '<redacted>'
+      }
+    } catch {}
+    return value
+  })
   const chunkName = ${JSON.stringify(chunkName)}
-  writeLine('[bootstrap] bundle-enter chunk=' + safeJson(chunkName) + ' pid=' + process.pid + ' ppid=' + process.ppid + ' execPath=' + safeJson(process.execPath) + ' argv=' + safeJson(process.argv) + ' electronRunAsNode=' + safeJson(env?.ELECTRON_RUN_AS_NODE ?? null))
+  writeLine('[bootstrap] bundle-enter chunk=' + safeJson(chunkName) + ' pid=' + process.pid + ' ppid=' + process.ppid + ' execPath=' + safeJson(process.execPath) + ' argv=' + safeJson(diagnosticArgv) + ' electronRunAsNode=' + safeJson(env?.ELECTRON_RUN_AS_NODE ?? null))
   if (!globalThis.__ORCA_BOOTSTRAP_EXIT_LOG_INSTALLED__) {
     globalThis.__ORCA_BOOTSTRAP_EXIT_LOG_INSTALLED__ = true
     process.once('exit', (code) => {
@@ -288,7 +301,7 @@ export const electronViteConfig: UserConfig = {
   preload: {
     build: {
       externalizeDeps: {
-        exclude: ['zod']
+        exclude: ['zod', '@orca-cloud/project-assistant-contract']
       }
     }
   },

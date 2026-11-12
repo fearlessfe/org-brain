@@ -16,6 +16,10 @@ import { installMainProcessQuitHandlers } from './startup/main-process-quit'
 import { shouldActivateDesktopForSecondInstance } from './startup/single-instance-lock'
 import { resolveOsOpenedDocuments } from './startup/os-opened-documents'
 import {
+  captureProjectAssistantAuthArguments,
+  captureProjectAssistantAuthCallback
+} from './startup/project-assistant-desktop'
+import {
   formatProfileStateStartupFailure,
   isDivergedProfileStateFailure,
   profileStateStartupFailureClass
@@ -44,6 +48,9 @@ const requestDesktopHandoff = createDesktopHandoff({
 })
 
 function requestDesktopActivation(argv: readonly string[] = []): void {
+  if (captureProjectAssistantAuthArguments(argv)) {
+    return
+  }
   state.skillShareDeepLinks.capture(argv, (shareId) => {
     state.mainWindow?.webContents.send('ui:openSkillShare', shareId)
   })
@@ -107,6 +114,10 @@ const preflightReady = runMainProcessPreflight({
 if (preflightReady) {
   void leaseAppImageGenerationForCurrentProcess()
   app.on('open-url', (event, url) => {
+    if (captureProjectAssistantAuthCallback(url)) {
+      event.preventDefault()
+      return
+    }
     if (!parseSkillShareId(url)) {
       return
     }
@@ -127,6 +138,7 @@ if (preflightReady) {
     }
   })
   state.skillShareDeepLinks.capture(process.argv)
+  captureProjectAssistantAuthArguments(process.argv)
   // Why no publish: nothing is listening this early, so the first renderer pulls these on mount.
   state.osOpenedDocuments.capture(process.argv)
   registerMainProcessIpcHandlers()

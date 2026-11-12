@@ -7,11 +7,11 @@
 
 | 任务 | 分支 | 会话 | 初始安排 |
 | --- | --- | --- | --- |
-| P01 身份鉴权 | `project-assistant/p01` | `p01_identity` | 模块/真实 Auth 已验证，代码已集成；业务与桌面联调待后续 |
-| P02 项目与消息 | `project-assistant/p02` | `p02_domain` | 第一批启动；HTTP 鉴权集成依赖 P01 |
-| P03 Mastra/provider | `project-assistant/p03` | `p03_model` | 第一批启动；真实模型需独立 API key |
-| P04 MemoryCore | `project-assistant/p04` | `p04_memory` | P01 收尾后已启动；实际版本探针进行中 |
-| P10 桌面 bridge | `project-assistant/p10` | 待空闲执行会话 | 工作区及上下文已备妥；真实鉴权联调依赖 P01 |
+| P01 身份鉴权 | `project-assistant/p01` | `p01_identity` | 模块/真实 Auth 已验证；六项业务路由已集成，完整端到端待后续 |
+| P02 项目与消息 | `project-assistant/p02` | `p02_domain` | 模块、独立 PostgreSQL 与后端集成已验证；归档 guard 待 P05 |
+| P03 Mastra/provider | `project-assistant/p03` | `p03_model` | 本地模型适配已验证；真实模型缺独立 API key |
+| P04 MemoryCore | `project-assistant/p04` | `p04_memory` | L0 适配与真实传输已验证；语义及派生删除待配置/验证 |
+| P10 桌面 bridge | `project-assistant/p10` | `p10_desktop` | 客户端、真实 Auth 与全局接线已验证；OS/UI/后续业务待联调 |
 
 任务卡见本目录 P01/P02/P03/P04/P10.md。会话并发上限为三个执行者加一个集成负责人，不能将“可并行的五项”误报为“五个同时运行的会话”。
 
@@ -38,3 +38,5 @@
 测试和服务启动始终设置 `ORCA_BACKGROUND_LAUNCH=1`。cloud 使用 pnpm 10.34.6 / Node 24 支持基线；桌面使用 pnpm 12.8.1；不要更新无关依赖。跑受影响的 build/typecheck/test，使用行为用例。真实测试入口缺配置必须返回 not-executed/非零，不算成功。共享服务器只由集成负责人变更。
 
 提交本任务代码与 `cloud/docs/project-assistant-evidence/Pxx.md`（仅 stage 本任务文件，勿提交被忽略的附件）。报告实现范围、commit SHA、具体检查命令及退出码、A 编号、未执行项、剩余依赖与清理结果。不擅自扩大到下一阶段任务。结束向集成负责人报告；不要自行 push/merge。UI 工作遵守 STYLEGUIDE，真实 Electron 只能隐藏 CDP 检查；缺 `$electron` 技能时记录，不用 computer-use。
+
+最终汇总与未验收项见 [第一批交付记录](../project-assistant-evidence/parallel-batch-01.md)。所有会话已交回，未自动扩展执行下一批。

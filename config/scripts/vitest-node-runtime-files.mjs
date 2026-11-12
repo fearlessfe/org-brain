@@ -19,6 +19,10 @@ export const NODE_RUNTIME_INCLUDE = [
   'src/main/ai-vault/session-parse-cache-metadata-checkpoint.test.ts',
   // Electron main bridges streams with Node's implementation.
   'src/main/host/electron-http-client.test.ts',
+  // Auth refresh and SSE fixtures require Electron's Node HTTP socket shutdown semantics.
+  'src/main/project-assistant/project-assistant-client.test.ts',
+  'src/main/project-assistant/turn-event-stream.test.ts',
+  'src/main/project-assistant/project-assistant-real-auth.test.ts',
   'src/main/daemon/daemon-init-provider-installation.test.ts',
   'src/main/orcad/orcad-daemon-teardown-linux.test.ts',
   'src/renderer/src/components/terminal-pane/pty-input-write-queue.test.ts',

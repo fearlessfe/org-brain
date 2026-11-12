@@ -37,3 +37,24 @@ ORCA_BACKGROUND_LAUNCH=1 pnpm run check:code-quality:changed
 ```
 
 真实 Auth 测试须显式设置 `ORCA_REAL_PROJECT_ASSISTANT_AUTH_TEST=1`、`PROJECT_ASSISTANT_AUTH_URL`、`PROJECT_ASSISTANT_AUTH_ANON_KEY`、`PROJECT_ASSISTANT_AUTH_SERVICE_ROLE_KEY`，仅运行 `project-assistant-real-auth.test.ts`。service-role 只供测试建立/清理随机 P10 用户，不属于产品客户端配置。默认测试明确 skip 该用例，不代表真实验证通过。真实结果及未执行项见 `cloud/docs/project-assistant-evidence/P10.md`。
+
+## 桌面全局接线
+
+主进程在 profile 初始化后注册单例客户端，preload 暴露 `window.api.projectAssistant`。主进程只接受可信主窗口的 main frame；窗口导航/销毁时清理其订阅。未配置或配置无效时仍注册相同 IPC，返回 `unsupported-capability`，不阻止既有 Orca 启动。
+
+配置来自主进程受控环境，不由 renderer 提供：
+
+| 变量 | 用途 |
+| --- | --- |
+| `PROJECT_ASSISTANT_API_URL` | 业务服务根地址；开发隧道示例为 `http://127.0.0.1:4319` |
+| `PROJECT_ASSISTANT_AUTH_URL` | 自有 Auth 根地址；开发为 `http://localhost:18900/auth/v1` |
+| `PROJECT_ASSISTANT_AUTH_ANON_KEY` | 自有 Auth 的公开客户端 key；不要使用 service-role 或 JWT 签名密钥 |
+| `PROJECT_ASSISTANT_AUTH_CALLBACK_URL` | 精确回调地址，例如 `orca://project-assistant/auth-callback`；不能含 query/hash |
+| `PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK` | 显式设为 `1` 才允许 literal loopback 的开发 HTTP，默认 `0` |
+| `PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS` | 请求超时，默认 30000 毫秒，仍受客户端配置校验 |
+
+前四项必须完整配置。macOS `open-url` 与 Windows/Linux 启动/第二实例 argv 复用同一精确回调匹配，冷启动先暂存回调，初始化后交给客户端验证加密存储的一次性 PKCE 状态；不额外激活窗口。启动诊断会脱敏含认证参数的 URL。
+
+当前 Auth 服务器的 Orca 回调白名单尚未配置，未完成真实 OS 回调验证；不能因工厂与 IPC 测试通过就声称邮件确认或找回密码的桌面回跳已接通。P11 接界面，P13 统一处理部署配置，P14 验证实际用户流程。
+
+沙箱 preload 使用 Web Crypto，构建将公共 contract 内联到 main/preload，不能新增沙箱不支持的 Node built-in 或把 contract 留作运行时 require。当前已验证真实构建产物，未启动隐藏 Electron。

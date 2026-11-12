@@ -1,3 +1,4 @@
+import type { ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
 import type {
   ClaudeAccountsApi,
   CodexAccountsApi,
@@ -73,6 +74,7 @@ type Merged<T> = { [K in keyof T]: T[K] }
 
 export type PreloadApi = {
   app: AppApi
+  projectAssistant: ProjectAssistantBridge
   orcaProfiles: OrcaProfileApi
   platform: PlatformApi
   e2e: E2EApi

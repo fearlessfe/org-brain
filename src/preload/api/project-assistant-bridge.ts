@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import {
   ApiErrorSchema,
   AuthOperationSchemas,
@@ -127,7 +126,7 @@ export function createProjectAssistantBridge(
       } catch {
         return invalidResponse
       }
-      const subscriptionId = randomUUID()
+      const subscriptionId = crypto.randomUUID()
       let active = true
       function receive(_event: unknown, rawEvent: unknown) {
         const envelope = TurnSubscriptionEventSchema.safeParse(rawEvent)

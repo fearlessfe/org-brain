@@ -1,0 +1,124 @@
+import { app, ipcMain } from 'electron'
+import { z } from 'zod'
+import { isTrustedBrowserRenderer } from '../ipc/browser-renderer-trust'
+import { parseClientConfig } from '../project-assistant/client-config'
+import { createProjectAssistantCredentialStore } from '../project-assistant/credential-store'
+import { registerProjectAssistantIpc } from '../project-assistant/ipc-handlers'
+import { createProjectAssistantClient } from '../project-assistant/project-assistant-client'
+import { logStartupMilestone } from './startup-diagnostics'
+
+const EnvironmentSchema = z.object({
+  PROJECT_ASSISTANT_API_URL: z.string().min(1),
+  PROJECT_ASSISTANT_AUTH_URL: z.string().min(1),
+  PROJECT_ASSISTANT_AUTH_ANON_KEY: z.string().min(1),
+  PROJECT_ASSISTANT_AUTH_CALLBACK_URL: z.string().min(1),
+  PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK: z.enum(['0', '1']).default('0'),
+  PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000)
+})
+
+function loadDesktopConfiguration() {
+  const parsed = EnvironmentSchema.safeParse(process.env)
+  if (!parsed.success) {
+    return null
+  }
+  const env = parsed.data
+  try {
+    return parseClientConfig({
+      apiUrl: env.PROJECT_ASSISTANT_API_URL,
+      authUrl: env.PROJECT_ASSISTANT_AUTH_URL,
+      anonKey: env.PROJECT_ASSISTANT_AUTH_ANON_KEY,
+      callbackUrl: env.PROJECT_ASSISTANT_AUTH_CALLBACK_URL,
+      allowDevelopmentLoopback: env.PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK === '1',
+      timeoutMs: env.PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS
+    })
+  } catch {
+    return null
+  }
+}
+
+const configuration = loadDesktopConfiguration()
+let client: ReturnType<typeof createProjectAssistantClient> | null = null
+let pendingCallback: string | null = null
+let registered = false
+
+function deliverCallback(url: string): void {
+  if (!client) {
+    pendingCallback = url
+    return
+  }
+  void client.acceptAuthCallback(url).then(
+    (result) => {
+      logStartupMilestone('project-assistant-auth-callback', { result: result.kind })
+    },
+    () => {
+      logStartupMilestone('project-assistant-auth-callback', { result: 'error' })
+    }
+  )
+}
+
+export function captureProjectAssistantAuthCallback(value: string): boolean {
+  if (!configuration || value.length > 8192) {
+    return false
+  }
+  try {
+    const expected = new URL(configuration.callbackUrl)
+    const candidate = new URL(value)
+    if (
+      candidate.protocol !== expected.protocol ||
+      candidate.host !== expected.host ||
+      candidate.pathname !== expected.pathname ||
+      candidate.username ||
+      candidate.password ||
+      candidate.hash
+    ) {
+      return false
+    }
+    deliverCallback(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function captureProjectAssistantAuthArguments(argv: readonly string[]): boolean {
+  return argv.some(captureProjectAssistantAuthCallback)
+}
+
+export function registerProjectAssistantDesktop(): void {
+  if (registered) {
+    return
+  }
+  registered = true
+  if (configuration) {
+    try {
+      client = createProjectAssistantClient({
+        config: configuration,
+        credentialStore: createProjectAssistantCredentialStore({
+          userDataPath: app.getPath('userData'),
+          serviceKey: configuration.serviceKey
+        })
+      })
+    } catch {
+      logStartupMilestone('project-assistant-unavailable', { reason: 'initialization' })
+    }
+  }
+  const disposeIpc = registerProjectAssistantIpc({
+    ipcMain,
+    client,
+    authorizeSender: (event) =>
+      event.senderFrame !== null &&
+      event.senderFrame === event.sender.mainFrame &&
+      isTrustedBrowserRenderer(event.sender)
+  })
+  if (pendingCallback && client) {
+    const callback = pendingCallback
+    pendingCallback = null
+    deliverCallback(callback)
+  }
+  app.once('will-quit', () => {
+    disposeIpc()
+    client?.dispose()
+    client = null
+    pendingCallback = null
+  })
+}
