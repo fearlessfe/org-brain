@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the Orca project assistant development database
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/orca-project-assistant-infra
+ExecStart=/usr/bin/python3 /home/ubuntu/orca-project-assistant-infra/backup.py
+UMask=0077

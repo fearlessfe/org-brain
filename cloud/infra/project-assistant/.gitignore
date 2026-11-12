@@ -1,0 +1,8 @@
+.env
+memory.env
+backups/
+verification.json
+__pycache__/
+README.md
+DEPLOYMENT.md
+UPSTREAM.md

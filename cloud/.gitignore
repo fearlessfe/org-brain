@@ -22,3 +22,5 @@ override.tf.json
 # Local dev signing key + SQLite live under data/ — never commit (contains a
 # private key and dev PII). Prod supplies the key via ORCA_CLOUD_SIGNING_KEY_PEM.
 data/
+
+/docs/project-assistant-work-plan.md
