@@ -261,6 +261,28 @@ describe('workspace view preferences: cross-client persistence (STA-5781)', () =
     vi.useRealTimers()
   })
 
+  it('keeps the assistant local through layout writes and host broadcasts', async () => {
+    await flushDesktopDebounce()
+    const before = setCallCount
+    act(() => store.getState().openProjectAssistantPage())
+    await flushDesktopDebounce()
+    expect(setCallCount).toBe(before)
+    expect(authority.get().activeView).toBe('terminal')
+    act(() => store.getState().setSidebarWidth(333))
+    await flushDesktopDebounce()
+    deliverBroadcasts()
+    expect(authority.get().sidebarWidth).toBe(333)
+    expect(store.getState().activeView).toBe('project-assistant')
+    act(() => authority.set({ activeView: 'tasks', sidebarWidth: 345 }))
+    deliverBroadcasts()
+    expect(store.getState().activeView).toBe('project-assistant')
+    expect(store.getState().sidebarWidth).toBe(345)
+    act(() => store.getState().closeProjectAssistantPage())
+    await flushDesktopDebounce()
+    expect(store.getState().activeView).toBe('terminal')
+    expect(authority.get().activeView).toBe('terminal')
+  })
+
   it('desktop restart alone does not rewrite the authority (control)', async () => {
     const before = authority.get()
     await flushDesktopDebounce()

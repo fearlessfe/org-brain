@@ -7,6 +7,7 @@ import { isActiveTurn, safely } from './assistant-state'
 export function createAssistantTurns(runtime: AssistantRuntime, catalog: AssistantCatalog) {
   const { bridge, get, set } = runtime
   let watcher = 0
+  let restoration = 0
   const watchTurn = async (turn: Turn, resume = false) => {
     const valid = runtime.capture('conversation')
     const ticket = ++watcher
@@ -112,9 +113,14 @@ export function createAssistantTurns(runtime: AssistantRuntime, catalog: Assista
     )
   }
   const restoreLatestTurn = async () => {
+    const ticket = ++restoration
+    const watching = watcher
     const valid = runtime.capture('conversation')
     const messages = get().messages
-    if (messages.kind !== 'ready' || messages.value.nextCursor !== null) {
+    if (
+      messages.kind !== 'ready' ||
+      (get().messageHistory === 'legacy' && messages.value.nextCursor !== null)
+    ) {
       return
     }
     const message = messages.value.items.at(-1)
@@ -122,7 +128,7 @@ export function createAssistantTurns(runtime: AssistantRuntime, catalog: Assista
       return
     }
     const result = await safely(() => bridge.getTurn({ turnId: message.turnId }))
-    if (!valid() || result.kind !== 'ok') {
+    if (!valid() || ticket !== restoration || watcher !== watching || result.kind !== 'ok') {
       return
     }
     const current = get().turn

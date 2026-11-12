@@ -3,13 +3,14 @@ import '@testing-library/jest-dom/vitest'
 import { StrictMode, useState, useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { TurnMode } from '@orca-cloud/project-assistant-contract'
+import { PlanSchema, type TurnMode } from '@orca-cloud/project-assistant-contract'
 import {
   createProjectAssistantStore,
   type ProjectAssistantStore
 } from '@/store/project-assistant/project-assistant-store'
 import {
   context,
+  deferred,
   conversation,
   createAssistantFixture,
   ok,
@@ -43,9 +44,15 @@ function LiveContext({ store }: { store: ProjectAssistantStore }) {
   const state = useSyncExternalStore(store.subscribe, store.getState)
   return <AssistantContext store={store} state={state} readOnly={false} />
 }
-function LiveComposer({ store }: { store: ProjectAssistantStore }) {
+function LiveComposer({
+  store,
+  initialMode
+}: {
+  store: ProjectAssistantStore
+  initialMode?: TurnMode
+}) {
   const state = useSyncExternalStore(store.subscribe, store.getState)
-  const [mode, setMode] = useState<TurnMode>({ kind: 'chat' })
+  const [mode, setMode] = useState<TurnMode>(initialMode ?? { kind: 'chat' })
   return (
     <AssistantComposer store={store} state={state} readOnly={false} mode={mode} setMode={setMode} />
   )
@@ -108,6 +115,38 @@ describe('project assistant user flows', () => {
     expect(send.mock.calls[0]?.[0].requestId).toBe(send.mock.calls[1]?.[0].requestId)
     await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
   })
+  it('leaves a submitted revision mode without losing a draft typed during submission', async () => {
+    const { bridge, store } = await setup()
+    const pending = deferred<Awaited<ReturnType<typeof bridge.submitTurn>>>()
+    vi.spyOn(bridge, 'submitTurn').mockReturnValueOnce(pending.promise)
+    render(
+      <LiveComposer
+        store={store}
+        initialMode={{ kind: 'revise-plan', planId: planVersion.planId, expectedPlanVersion: 1 }}
+      />
+    )
+    fireEvent.change(screen.getByLabelText('Revision request'), {
+      target: { value: 'First revision' }
+    })
+    submit(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.change(screen.getByLabelText('Revision request'), { target: { value: 'Next draft' } })
+    await act(async () => {
+      pending.resolve(ok(turn))
+    })
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Next draft'))
+    expect(screen.queryByText(/Revise plan version 1/)).not.toBeInTheDocument()
+  })
+
+  it('keeps a way back before an account is connected', async () => {
+    const fixture = createAssistantFixture()
+    fixture.emitSession({ kind: 'signed-out' })
+    const close = vi.fn()
+    render(<ProjectAssistantView bridge={fixture.bridge} onClose={close} />)
+    await screen.findByRole('button', { name: 'Sign in' })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('does not submit while an IME composition is active', async () => {
     const { bridge, store } = await setup()
     const send = vi.spyOn(bridge, 'submitTurn')
@@ -172,6 +211,28 @@ describe('project assistant user flows', () => {
       expectedPlanVersion: 1
     })
   })
+  it('keeps a historical plan visible and requires opening the latest version before revision', async () => {
+    const { store } = await setup()
+    const latest = PlanSchema.parse({
+      id: planVersion.planId,
+      projectId: project.id,
+      title: 'Launch',
+      currentVersion: 2,
+      contextVersion: 0
+    })
+    const state: AssistantState = {
+      ...store.getState(),
+      plans: { kind: 'ready', value: { items: [latest], nextCursor: null } },
+      planVersion: { kind: 'ready', value: planVersion }
+    }
+    const open = vi.spyOn(store, 'loadPlanVersion')
+    render(<AssistantPlans store={store} state={state} readOnly={false} compose={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Revise this version' })).toBeDisabled()
+    expect(screen.getByText('Plan v1 · context v0')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open latest version (v2)' }))
+    expect(open).toHaveBeenCalledWith(planVersion.planId, 2, true)
+  })
+
   it('renders the standalone entry, handles strict lifecycle cleanup, and clears project UI on logout', async () => {
     const fixture = createAssistantFixture()
     render(

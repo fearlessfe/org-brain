@@ -5,6 +5,7 @@ import type {
   Message,
   OperationOutput,
   PlanVersion,
+  PlanId,
   ProjectAssistantBridge,
   ProjectId,
   Project,
@@ -37,6 +38,8 @@ export type AssistantState = {
   conversations: Resource<OperationOutput<'listConversations'>>
   conversationId: ConversationId | null
   messages: Resource<OperationOutput<'listMessages'>>
+  messageHistory: 'latest' | 'legacy'
+  planSelection: { planId: PlanId; version: 'latest' | number } | null
   context: Resource<ContextVersion>
   contextHistory: Resource<ContextVersion>
   proposals: Resource<OperationOutput<'listProposals'>>
@@ -59,6 +62,8 @@ export function initialAssistantState(): AssistantState {
     conversations: { kind: 'idle' },
     conversationId: null,
     messages: { kind: 'idle' },
+    messageHistory: 'latest',
+    planSelection: null,
     context: { kind: 'idle' },
     contextHistory: { kind: 'idle' },
     proposals: { kind: 'idle' },

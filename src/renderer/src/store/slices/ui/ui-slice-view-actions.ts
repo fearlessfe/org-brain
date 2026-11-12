@@ -96,6 +96,21 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
         activeView: state.previousViewBeforeArtifacts,
         worktreeNavHistoryIndex: rewindHistoryIndexPastView(state, 'artifacts')
       })),
+    openProjectAssistantPage: () => {
+      get().recordViewVisit('project-assistant')
+      set((state) => ({
+        activeView: 'project-assistant',
+        previousViewBeforeProjectAssistant:
+          state.activeView === 'project-assistant'
+            ? state.previousViewBeforeProjectAssistant
+            : state.activeView
+      }))
+    },
+    closeProjectAssistantPage: () =>
+      set((state) => ({
+        activeView: state.previousViewBeforeProjectAssistant,
+        worktreeNavHistoryIndex: rewindHistoryIndexPastView(state, 'project-assistant')
+      })),
     openMobilePage: () =>
       set((state) => ({
         activeView: 'mobile',

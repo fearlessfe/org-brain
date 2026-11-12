@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useAppStore } from '../store'
 import { createSessionWriteSubscriber } from '../lib/session-write-subscriber'
-import { buildActiveViewUnloadPatch } from '../lib/active-view-persist'
+import { buildActiveViewPersistPatch } from '../lib/active-view-persist'
 import {
   isIntentionalAppRestartInProgress,
   registerUpdaterBeforeUnloadBypass
@@ -93,7 +93,7 @@ export function useAppSessionPersistence(): void {
           freshState
         )
       },
-      buildUiPatch: () => buildActiveViewUnloadPatch(useAppStore.getState()),
+      buildUiPatch: () => buildActiveViewPersistPatch(useAppStore.getState()),
       hasDirtyOpenFiles: () => useAppStore.getState().openFiles.some((file) => file.isDirty),
       // Why: an app-level quit degrades too — the pre-fix alternative was a quit
       // the user could only complete with SIGKILL, which loses strictly more (#15352).

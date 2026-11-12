@@ -1,6 +1,7 @@
 import type { ConversationId, PlanId, ProjectId } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import { createProjectSubscription } from './assistant-project-subscription'
+import { createMessageReader } from './assistant-messages'
 
 export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoaded: () => void) {
   const { bridge, get, set, read } = runtime
@@ -60,38 +61,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       (conversations) => set({ conversations })
     )
   }
-  const loadMessages = (more = false) => {
-    const conversationId = get().conversationId
-    if (!conversationId) {
-      return Promise.resolve()
-    }
-    const previous = get().messages
-    const page = more && previous.kind === 'ready' ? previous.value : null
-    return read(
-      'messages',
-      async () => {
-        const result = await bridge.listMessages({
-          conversationId,
-          limit: 100,
-          cursor: page?.nextCursor ?? undefined
-        })
-        if (result.kind === 'ok' && page) {
-          return {
-            kind: 'ok',
-            value: { ...result.value, items: merge(page.items, result.value.items) }
-          }
-        }
-        return result
-      },
-      (messages) => {
-        set({ messages })
-        if (messages.kind === 'ready') {
-          onMessagesLoaded()
-        }
-      },
-      'conversation'
-    )
-  }
+  const loadMessages = createMessageReader(runtime, onMessagesLoaded)
   const loadContext = () => {
     const projectId = get().projectId
     return projectId
@@ -151,7 +121,17 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
         }
         return result
       },
-      (plans) => set({ plans })
+      (plans) => {
+        set({ plans })
+        const selection = get().planSelection
+        if (plans.kind === 'ready' && selection) {
+          void loadPlanVersions(selection.planId)
+          const latest = plans.value.items.find((plan) => plan.id === selection.planId)
+          if (selection.version === 'latest' && latest) {
+            void readPlanVersion(latest.id, latest.currentVersion)
+          }
+        }
+      }
     )
   }
   const loadPlanVersions = (planId: PlanId, more = false) => {
@@ -189,12 +169,16 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       (planVersions) => set({ planVersions })
     )
   }
-  const loadPlanVersion = (planId: PlanId, version: number) =>
+  const readPlanVersion = (planId: PlanId, version: number) =>
     read(
       'planVersion',
       () => bridge.getPlanVersion({ planId, version }),
       (planVersion) => set({ planVersion })
     )
+  const loadPlanVersion = (planId: PlanId, version: number, followLatest = false) => {
+    set({ planSelection: { planId, version: followLatest ? 'latest' : version } })
+    return readPlanVersion(planId, version)
+  }
   const refreshProject = async () => {
     await Promise.all([loadConversations(), loadContext(), loadProposals(), loadPlans()])
   }
@@ -221,12 +205,14 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       conversationId: null,
       conversations: { kind: 'idle' },
       messages: { kind: 'idle' },
+      messageHistory: 'latest',
       context: { kind: 'idle' },
       contextHistory: { kind: 'idle' },
       proposals: { kind: 'idle' },
       plans: { kind: 'idle' },
       planVersions: { kind: 'idle' },
       planVersion: { kind: 'idle' },
+      planSelection: null,
       source: { kind: 'idle' },
       snapshot: { kind: 'idle' },
       turn: null,
@@ -242,6 +228,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     set({
       conversationId,
       messages: { kind: 'idle' },
+      messageHistory: 'latest',
       turn: null,
       pending: null,
       actionError: null
