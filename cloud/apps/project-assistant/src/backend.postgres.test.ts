@@ -173,11 +173,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           expectedRevision: 2,
           change: { kind: 'archive' }
         })
-      ).toMatchObject({ status: 501, body: { error: { code: 'unsupported-capability' } } })
+      ).toMatchObject({ status: 200, body: { status: 'archived', revision: 3 } })
       expect(
         OperationSchemas.listProjects.output.parse((await call('listProjects', { limit: 10 })).body)
           .items
-      ).toMatchObject([{ id: project.id, status: 'active', revision: 2 }])
+      ).toMatchObject([{ id: project.id, status: 'archived', revision: 3 }])
     })
   }
 )

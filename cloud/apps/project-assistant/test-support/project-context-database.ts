@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import {
   AttemptIdSchema,
   IdentitySchema,
@@ -32,16 +31,7 @@ export function contextOk<T>(result: Result<T>): T {
   return result.value
 }
 export function contextMigrations() {
-  const result = [...migrations]
-  for (const [version, name, file] of [
-    [2, 'generation', '002-generation.sql'],
-    [3, 'project-context', '003-project-context.sql']
-  ] as const) {
-    if (result.some((migration) => migration.version === version)) continue
-    const sql = readFileSync(new URL(`../src/postgres/sql/${file}`, import.meta.url), 'utf8')
-    result.push({ version, name, sql, checksum: createHash('sha256').update(sql).digest('hex') })
-  }
-  return result.sort((a, b) => a.version - b.version)
+  return [...migrations]
 }
 export async function createContextDatabase() {
   const database = await createTestDatabase()

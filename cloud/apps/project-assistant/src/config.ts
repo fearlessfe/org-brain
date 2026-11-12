@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { loadRuntimeComponents } from './backend-runtime-configuration.js'
 import { loadIdentityConfig, type IdentityConfig } from './identity/supabase-identity.js'
 
 const ConfigSchema = z.object({
@@ -22,7 +23,9 @@ const DatabaseUrlSchema = z
 
 export type BackendConfig =
   | { kind: 'disabled' }
-  | { kind: 'enabled'; databaseUrl: string; identity: IdentityConfig }
+  | ({ kind: 'enabled'; databaseUrl: string; identity: IdentityConfig } & ReturnType<
+      typeof loadRuntimeComponents
+    >)
 
 function readDatabaseUrl(value: unknown, field: string): string {
   const parsed = DatabaseUrlSchema.safeParse(value)
@@ -37,14 +40,26 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
     'PROJECT_ASSISTANT_AUTH_AUDIENCE',
     'PROJECT_ASSISTANT_AUTH_JWT_SECRET'
   ]
-  if (!fields.some((field) => env[field] !== undefined)) return { kind: 'disabled' }
+  const components = loadRuntimeComponents(env)
+  if (!fields.some((field) => env[field] !== undefined)) {
+    if (
+      [components.model, components.memory, components.realtime].some(
+        (part) => part.kind === 'enabled'
+      )
+    )
+      throw new Error(
+        'Project assistant components require business database and identity configuration'
+      )
+    return { kind: 'disabled' }
+  }
   return {
     kind: 'enabled',
     databaseUrl: readDatabaseUrl(
       env.PROJECT_ASSISTANT_DATABASE_URL,
       'PROJECT_ASSISTANT_DATABASE_URL'
     ),
-    identity: loadIdentityConfig(env)
+    identity: loadIdentityConfig(env),
+    ...components
   }
 }
 

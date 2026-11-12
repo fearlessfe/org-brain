@@ -13,5 +13,35 @@ export const migrations: readonly Migration[] = [
     name: 'project-domain',
     checksum: 'e941c66ccf12ca7bdef5e352befff4b17076138b8ed528c1fdf786da1ce0edbf',
     sql: readFileSync(new URL('./sql/001-project-domain.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 2,
+    name: 'generation',
+    checksum: 'fa51180a18a6560adaf6c8d123ca7dcf83a2267888afeae409d28a78f5c2091c',
+    sql: readFileSync(new URL('./sql/002-generation.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 3,
+    name: 'project-context',
+    checksum: '8067bc7789d703550303b77826471274f6ca59fd901179eef12f49471b7c410b',
+    sql: readFileSync(new URL('./sql/003-project-context.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 4,
+    name: 'project-notifications',
+    checksum: 'd1390dc6c192c58fc46c11f202a6701cfd61f6a2c4680d54151669f9047db487',
+    sql: readFileSync(new URL('./sql/004-project-notifications.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 5,
+    name: 'project-memory',
+    checksum: '19bb54f397505134fd148cfc80e4d0b76d7c5eae86d7c4401a33e91646942f68',
+    sql: readFileSync(new URL('./sql/005-project-memory.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 6,
+    name: 'project-plans',
+    checksum: '25cec805cb24cd7cbdb35c58b6d3419163f8bd086125bb3f55ce394c54ba4980',
+    sql: readFileSync(new URL('./sql/006-project-plans.sql', import.meta.url), 'utf8')
   }
 ]

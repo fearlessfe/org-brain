@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import {
   IdentitySchema,
   SnapshotSchema,
@@ -8,8 +7,7 @@ import {
   type Identity
 } from '@orca-cloud/project-assistant-contract'
 import { createTestDatabase } from './project-database.js'
-import { applyMigrations } from '../src/postgres/apply-migrations.js'
-import { migrations } from '../src/postgres/migrations.js'
+import { applyContextPatch } from '../src/project-context/context-versions.js'
 import { domainTransaction } from '../src/postgres/domain-transaction.js'
 import { listMessages } from '../src/project-domain/messages.js'
 import { createProjectDomain } from '../src/project-domain/project-domain.js'
@@ -30,20 +28,6 @@ export function ok<T>(result: Result<T>): T {
 export async function generationFixture() {
   const database = await createTestDatabase()
   await database.migrate()
-  const sql = readFileSync(
-    new URL('../src/postgres/sql/002-generation.sql', import.meta.url),
-    'utf8'
-  )
-  if (!migrations.some((m) => m.version === 2))
-    await applyMigrations(database.pool, [
-      ...migrations,
-      {
-        version: 2,
-        name: 'generation',
-        checksum: createHash('sha256').update(sql).digest('hex'),
-        sql
-      }
-    ])
   await database.pool
     .query(`CREATE TABLE project_assistant.p05_snapshot_fixture(id uuid PRIMARY KEY,payload jsonb NOT NULL);
     CREATE TABLE project_assistant.p05_notification_fixture(project_id uuid NOT NULL);`)
@@ -61,21 +45,14 @@ export async function generationFixture() {
         [projectId]
       )
     },
-    patchContext: async ({ client, claim, expectedVersion, patch }) => {
-      const result = await client.query(
-        'UPDATE project_assistant.projects SET context_version=context_version+1 WHERE id=$1 AND context_version=$2',
-        [claim.projectId, expectedVersion]
-      )
-      if (result.rowCount !== 1) throw new Error('Context fixture conflict')
-      return {
+    patchContext: ({ client, claim, expectedVersion, patch }) =>
+      applyContextPatch({
+        client,
+        identity: claim.identity,
         projectId: claim.projectId,
-        version: expectedVersion + 1,
-        entries: [],
-        actor: claim.identity.subject,
-        createdAt: new Date().toISOString(),
-        change: { kind: 'patch', operations: patch }
-      }
-    }
+        expectedVersion,
+        patch
+      })
   }
   const domain = createGenerationDomain({ pool: database.applicationPool, hooks })
   const projects = createProjectDomain({ pool: database.applicationPool, assertProjectCanArchive })

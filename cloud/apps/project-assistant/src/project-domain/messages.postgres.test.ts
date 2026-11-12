@@ -3,7 +3,8 @@ import { IdentitySchema, TurnIdSchema, type Result } from '@orca-cloud/project-a
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { createTestDatabase } from '../../test-support/project-database.js'
-import { appendAssistantMessage, appendUserMessage } from './messages.js'
+import { appendAssistantMessage } from './messages.js'
+import { appendFixtureUserMessage as appendUserMessage } from '../../test-support/message-turn.js'
 import { createProjectDomain } from './project-domain.js'
 
 const identity = IdentitySchema.parse({

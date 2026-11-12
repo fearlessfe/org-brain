@@ -18,12 +18,8 @@ const PublisherConfigSchema = z
   })
   .strict()
 
-export function createRealtimePublisher(input: {
-  pool: Pool
-  config: z.input<typeof PublisherConfigSchema>
-  request?: typeof fetch
-}) {
-  const parsed = PublisherConfigSchema.safeParse(input.config)
+export function parseRealtimePublisherConfiguration(input: unknown) {
+  const parsed = PublisherConfigSchema.safeParse(input)
   if (!parsed.success) throw new Error('Invalid project notification publisher configuration')
   const config = parsed.data
   const url = new URL(config.publishUrl)
@@ -35,6 +31,16 @@ export function createRealtimePublisher(input: {
     (url.protocol !== 'https:' && !(config.allowInsecureHttp && url.protocol === 'http:'))
   )
     throw new Error('Invalid project notification publisher configuration')
+  return config
+}
+
+export function createRealtimePublisher(input: {
+  pool: Pool
+  config: z.input<typeof PublisherConfigSchema>
+  request?: typeof fetch
+}) {
+  const config = parseRealtimePublisherConfiguration(input.config)
+  const url = new URL(config.publishUrl)
   const request = input.request ?? fetch
 
   async function publishOne(signal: AbortSignal) {

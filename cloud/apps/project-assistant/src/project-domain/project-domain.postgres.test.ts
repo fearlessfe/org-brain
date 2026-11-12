@@ -58,7 +58,9 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         )
       ).rejects.toMatchObject({ code: '42501' })
       await expect(
-        database.applicationPool.query('SELECT * FROM public.project_assistant_migrations')
+        database.applicationPool.query(
+          "UPDATE public.project_assistant_migrations SET name='forbidden'"
+        )
       ).rejects.toMatchObject({ code: '42501' })
     })
 

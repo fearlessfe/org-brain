@@ -37,7 +37,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
     beforeAll(async () => {
       database = await createTestDatabase()
       await database.migrate()
-      await database.pool.query(sql('../postgres/sql/004-project-notifications.sql'))
       await database.grantRuntime()
       domain = createProjectDomain({
         pool: database.applicationPool,
