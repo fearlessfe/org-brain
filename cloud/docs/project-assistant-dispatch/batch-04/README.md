@@ -32,3 +32,7 @@ P08 需先报告公共接口需求，再继续实施。P13 只推进不依赖 P0
 上轮尚缺真实 Auth、模型、MemoryCore、Realtime 业务联调，语义召回和派生删除也未验收。此前 embedding 未配置，且缺少项目要求的 `$electron` 技能；本轮重新核查可用条件。缺少条件须记为未执行，不能用 fixture、构建或 DOM 测试代替真实验收。Electron 检查只允许隐藏 Playwright CDP，不使用 computer-use 或可见窗口。
 
 本批启动时尚未合入新实现、push 或部署。各会话交回提交和验证证据后，再集中审核与组合验证。
+
+## 本地集成结果
+
+三个交付已合入本地 `main`，审查另修复 none 提取重试覆盖人工编辑的问题，增加迁移 008。后端 262 项、PostgreSQL 专项 133 项及桌面相关检查通过；真实 Auth、GLM 与 MemoryCore L0 复验结果另有证据。仍未部署，也未完成 P14。首次 Memory 派生清理未能确认，后续独立轮次清理通过。完整记录见[第四批合并与检查](../../project-assistant-evidence/parallel-batch-04-merge.md)。
