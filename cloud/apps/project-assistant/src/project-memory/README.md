@@ -46,3 +46,42 @@ Run `ORCA_BACKGROUND_LAUNCH=1 node scripts/real-memory.mjs --transport-only` fro
 Without `--transport-only`, the script still exercises the transport but exits **1** with semantic recall `not-executed`; missing configuration also exits 1. Never interpret a transport-only pass as semantic integration. `test:real-memory` and its pre-build hook are registered by the integration owner.
 
 The current upstream [v3 API reference](https://github.com/TencentCloud/TencentDB-Agent-Memory/blob/feat/server_team/MemoryCore/v3-api-memorycore-doc.md) is a discovery aid. The pinned deployment was probed separately: its search response shape and session-dependent deletion were measured rather than assumed from newer documentation.
+
+## P07 durable synchronization and verified recall
+
+P07 adds `createMemorySync`, `createMemorySyncWorker` and `createMemoryRecall`. They reuse the P04 client and P06 `context_sync_outbox`; context writes do not call MemoryCore or create a second outbox. The integration owner must register `005-project-memory.sql` after migrations 001–004 and grant the existing runtime role SELECT/INSERT/UPDATE on its three tables. No protocol, shared port, manifest, lockfile, global migration registry or service lifecycle is changed by this module.
+
+The current contract requires every `MemorySource` to have a real `entryId`. This implementation indexes only committed context entries, including entries confirmed from a user message. It does **not** turn unconfirmed discussion, proposals, or assistant suggestions into formal facts, and it does not implement independent discussion recall. That needs a future source-contract/P06 extension and P08 integration. Keyword transport and a verified input fixture do not prove A18 semantic recall.
+
+### Service wiring
+
+Construct the existing MemoryCore adapter from backend configuration. Pass its exact instance to both factories:
+
+```ts
+const sync = createMemorySync({ pool, memory })
+const recall = createMemoryRecall({ pool, memory })
+const worker = createMemorySyncWorker({ pool, sync, issuer })
+```
+
+- `sync.syncProject({ identity, projectId, signal })` returns `Result<{ kind: 'busy' } | { kind: 'processed', processed, status }>`. It is also useful for an explicit scoped retry. `processed` counts binding checkpoints, not remote calls or guaranteed physical deletions.
+- `sync.status({ identity, projectId })` returns `Result` with current context version and `kind: 'pending' | 'degraded' | 'synced'`. Degraded state includes a bounded reason; `cleanup` separately reports obsolete bindings as pending, degraded, or `clear-at-last-check`. A synced L0 index says nothing about semantic capability.
+- `worker.run(serviceAbortSignal)` starts polling only when explicitly invoked. `runOnce(signal)` exposes a bounded pass with per-project `Result` reports for lifecycle/telemetry integration. Defaults: 1-second polling and 10 projects per pass. It discovers committed outbox rows itself, ignores archived/revoked scopes, and reconstructs worker identity only from trusted configured issuer and persisted membership. Multiple workers compete through database claims.
+- `recall.query({ identity, projectId, text, limit, signal })` returns `Result<MemoryRecall>`. After a successful Result, pass the complete `MemoryRecall` into P06 `assemble`, including its degraded marker. Handle authorization/cancellation errors as errors. Never replace these with an empty successful recall. The final P06 snapshot version recheck remains necessary after recall.
+
+Default synchronization limits are 60-second claims, 10-second request signals, 100 bindings per project/pass, retry backoff starting at 1 second and capped at 60 seconds, and 60-second remote reconciliation. Configure these with `createMemorySync({ ..., config: { leaseMs, requestTimeoutMs, maxRecordsPerRun, retryDelayMs, recheckDelayMs } })`. Request timeout must be less than half the claim lifetime. The supplied P04 adapter honors cancellation; replacement transports must honor the request signal as well. The worker never holds a PostgreSQL transaction during remote calls.
+
+### Ordering and recovery
+
+Each project has one database lease with a monotonically increasing generation. Short claim-checked transactions lock the project before the claim row, renew before remote operations, and recheck expiry before committing binding state. A displaced or expired worker cannot acknowledge a write or release its successor's claim. Its remote operation may still finish: remote success does not grant local authority.
+
+Preparing sources captures the latest immutable context and its existing outbox event. Previously untouched obsolete versions are coalesced into that current snapshot; original context and outbox history remain intact. Each entry/version receives one stable request UUID and stored payload, created atomically with the consumed-version marker. Retries use that payload and P04 session reconciliation, never a fresh request ID. All observed duplicate IDs bind to one logical entry; recall returns it once.
+
+Obsolete bindings are processed before new writes. Failed cleanup delays new indexing, so repeated edits cannot keep adding new versions while an upstream inventory is already failing. Formal background remains saved and available independently. Remote response loss stays unverifiable until a subsequent session read observes the write or deletion. A missing record only describes that observation: retired bindings remain scheduled for reconciliation and cleanup if a displaced worker or delayed remote write appears later. This does not claim exactly-once delivery or permanent physical erasure from MemoryCore's derived layers.
+
+The current business context is always the immediate deletion/version boundary. Recall checks membership before the remote query and again afterward, compares the current version, requires a persisted remote-ID binding, checks exact body and source provenance, and revalidates message-source visibility. Unknown records, mismatched bodies, foreign scopes, old versions and unbound/mixed-source summaries invalidate the whole recall. There is no local vector search or fallback that bypasses this boundary. Restoring old context creates a new version and new bindings.
+
+### Verification boundary
+
+`memory-sync.postgres.test.ts`, `memory-recall.postgres.test.ts` and `memory-sync-worker.postgres.test.ts` run migrations 001–005 in independent PostgreSQL databases with the existing non-owner runtime-role fixture. The HTTP side uses the real P04 adapter against its loopback MemoryCore fixture. Tests cover lost responses, duplicate bindings, deletion followed by late worker writes, lease takeover and rollback, bounded retries, cross-project/account isolation, delayed recall across an edit, revocation, worker discovery, old-database upgrade, and P06 input assembly in a new conversation.
+
+These are local persistence/transport tests. Real MemoryCore semantic recall, derived-memory deletion/rebuild, unconfirmed discussion recall, real GLM responses, production lifecycle wiring, desktop integration and full A18/A19 acceptance remain unexecuted. The deployed embedding-disabled instance must remain reported as unsupported; no shared instance setting is changed here.
