@@ -102,15 +102,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(capabilities.model.kind).toBe('unsupported')
         expect(capabilities.memory.kind).toBe('unsupported')
         await Promise.all([service.stop(), service.stop()])
-        await database.pool.query(
-          "UPDATE public.project_assistant_migrations SET checksum='changed' WHERE version=6"
-        )
-        await expect(startServer(config)).rejects.toThrow('migrations not current')
         const final = migrations.at(-1)
         if (!final) throw new Error('Missing migration')
         await database.pool.query(
-          'UPDATE public.project_assistant_migrations SET checksum=$1 WHERE version=6',
-          [final.checksum]
+          "UPDATE public.project_assistant_migrations SET checksum='changed' WHERE version=$1",
+          [final.version]
+        )
+        await expect(startServer(config)).rejects.toThrow('migrations not current')
+        await database.pool.query(
+          'UPDATE public.project_assistant_migrations SET checksum=$1 WHERE version=$2',
+          [final.checksum, final.version]
         )
         expect(
           (
@@ -119,6 +120,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             )
           ).rows.map((row) => row.version)
         ).toEqual(migrations.map((migration) => migration.version))
+        service = await startServer(config)
+        await service.stop()
       } finally {
         await service?.stop()
         await database.close()

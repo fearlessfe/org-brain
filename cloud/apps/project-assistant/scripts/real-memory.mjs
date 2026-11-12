@@ -38,6 +38,16 @@ const pending = []
 const checks = {}
 let health
 let failed = false
+let cleanupStage = 'not-started'
+let atomicSummary
+const testScope = {
+  teamId: `${config.teamPrefix}${scope.projectId}`,
+  subject: scope.subject,
+  projectId: scope.projectId
+}
+process.stdout.write(
+  JSON.stringify({ task: 'P04', probe: 'owned-test-scope', ...testScope }) + '\n'
+)
 async function raw(action, payload, layer = 'conversation') {
   const response = await fetch(new URL(`/v3/${layer}/${action}`, config.url), {
     method: 'POST',
@@ -177,6 +187,7 @@ try {
   failed = true
 } finally {
   try {
+    cleanupStage = 'conversation-delete'
     for (const value of pending) {
       const observed = await client.reconcileWrite({ ...value, signal: signal() })
       if (observed.kind === 'not-observed') continue
@@ -191,13 +202,26 @@ try {
       })
       assert.equal(deleted.kind, 'applied')
     }
+    cleanupStage = 'conversation-recheck'
     const remaining = await client.query({ scope, text: marker, limit: 100, signal: signal() })
     assert.equal(remaining.kind, 'available')
     assert.equal(remaining.records.length, 0)
     checks.ownedRecordsDeletedAndNotRecalled = true
+    cleanupStage = 'atomic-query'
     const atomic = await raw('query', { limit: 100 }, 'atomic')
+    cleanupStage = 'atomic-shape'
+    atomicSummary = {
+      total: Number.isSafeInteger(atomic.total) ? atomic.total : null,
+      returned: Array.isArray(atomic.items) ? atomic.items.length : null,
+      scopeFieldsPresent:
+        Array.isArray(atomic.items) &&
+        atomic.items.every((item) =>
+          ['team_id', 'user_id', 'agent_id'].every((key) => typeof item[key] === 'string')
+        )
+    }
     assert.ok(Number.isSafeInteger(atomic.total) && atomic.total <= 100)
     assert.equal(atomic.items.length, atomic.total)
+    cleanupStage = 'atomic-ownership'
     for (const item of atomic.items) {
       assert.equal(item.team_id, `${config.teamPrefix}${scope.projectId}`)
       assert.equal(item.user_id, scope.subject)
@@ -205,11 +229,14 @@ try {
       assert.equal(typeof item.id, 'string')
     }
     if (atomic.items.length > 0) {
+      cleanupStage = 'atomic-delete'
       const removed = await raw('delete', { ids: atomic.items.map((item) => item.id) }, 'atomic')
       assert.equal(removed.deleted_count, atomic.items.length)
     }
+    cleanupStage = 'atomic-recheck'
     assert.equal((await raw('query', { limit: 100 }, 'atomic')).total, 0)
     checks.ownedAtomicRecordsAbsentAtCleanup = true
+    cleanupStage = 'complete'
   } catch {
     checks.cleanupFailed = true
     failed = true
@@ -221,6 +248,7 @@ process.stdout.write(
     status: failed ? 'failed' : transportOnly ? 'transport-verified' : 'not-executed',
     scope: 'P04 isolated MemoryCore transport',
     checks,
+    cleanup: { stage: cleanupStage, testScope, atomicSummary },
     health: health
       ? { version: health.version, embeddingService: health.stores.embeddingService }
       : undefined,
