@@ -473,4 +473,82 @@ describe.skipIf(!enabled)('P08 production extraction and confirmation transactio
       ).status
     ).toBe(400)
   })
+  it('does not reinterpret a previous none extraction after a failed answer and manual edit', async () => {
+    fixture.setModelMode('length')
+    let extractions = 0
+    const { project, turn } = await start(
+      '记住：只做桌面端',
+      false,
+      ({ context: base, newMessage }) => {
+        extractions++
+        if (extractions === 1) return { kind: 'none', mode: { kind: 'chat' } }
+        const entry = base.entries[0]
+        if (!entry) throw new Error('Missing manually corrected context')
+        return {
+          kind: 'patch',
+          disposition: 'explicit',
+          baseVersion: base.version,
+          mode: { kind: 'chat' },
+          patch: [
+            {
+              kind: 'replace',
+              entryId: entry.id,
+              text: '只做桌面端',
+              source: { kind: 'message', messageId: newMessage.id }
+            }
+          ]
+        }
+      }
+    )
+    expect((await wait(turn)).attempt.state.kind).toBe('failed')
+    const edited = OperationSchemas.patchContext.output.parse(
+      (
+        await fixture.call('patchContext', {
+          projectId: project.id,
+          requestId: randomUUID(),
+          expectedVersion: 0,
+          patch: [
+            { kind: 'add', category: 'constraint', text: '只做网页', source: { kind: 'manual' } }
+          ]
+        })
+      ).body
+    )
+    expect(edited.version).toBe(1)
+    fixture.setModelMode('complete')
+    expect(
+      (
+        await fixture.call('retryTurn', {
+          turnId: turn.id,
+          expectedAttemptId: turn.attempt.id,
+          requestId: randomUUID()
+        })
+      ).status
+    ).toBe(200)
+    expect((await wait(turn)).attempt.state.kind).toBe('completed')
+    expect(await context(project.id)).toEqual(edited)
+    expect(extractions).toBe(1)
+    expect(
+      (
+        await fixture.database.pool.query(
+          'SELECT kind FROM project_assistant.generation_effects WHERE turn_id=$1',
+          [turn.id]
+        )
+      ).rows
+    ).toEqual([{ kind: 'extraction' }])
+    expect(
+      (
+        await fixture.database.pool.query(
+          "SELECT event FROM project_assistant.turn_events WHERE turn_id=$1 AND event->>'kind'='context-saved'",
+          [turn.id]
+        )
+      ).rows
+    ).toEqual([])
+    const snapshots = (
+      await fixture.database.pool.query(
+        'SELECT payload FROM project_assistant.context_snapshots WHERE attempt_id=$1',
+        [(await wait(turn)).attempt.id]
+      )
+    ).rows
+    expect(snapshots[0]?.payload.context).toEqual(edited)
+  })
 })

@@ -22,6 +22,7 @@ export type GenerationClaim = {
   leaseExpiresAt: string
 }
 export type GenerationCommit =
+  | { kind: 'extraction-complete'; expectedVersion: number }
   | { kind: 'context'; expectedVersion: number; patch: ContextPatch }
   | { kind: 'proposal'; expectedVersion: number; patch: ContextPatch; messageId: Message['id'] }
   | { kind: 'snapshot'; snapshot: Snapshot }

@@ -49,5 +49,11 @@ export const migrations: readonly Migration[] = [
     name: 'context-proposals',
     checksum: '20790c497fb7bf6aa27f3ad80c4fd266f123cd65110c3e205dd2d5f4e89ec97b',
     sql: readFileSync(new URL('./sql/007-context-proposals.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 8,
+    name: 'extraction-completion',
+    checksum: '6d21addbd79183bdd73ecdb3487bbbda5a1176aa28b742c87e144e8dc2d4a890',
+    sql: readFileSync(new URL('./sql/008-extraction-completion.sql', import.meta.url), 'utf8')
   }
 ]

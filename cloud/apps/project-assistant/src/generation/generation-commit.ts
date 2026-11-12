@@ -4,6 +4,7 @@ import {
   ContextPatchSchema,
   SnapshotSchema,
   UsageSchema,
+  VersionSchema,
   type ApiError
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
@@ -26,6 +27,42 @@ export async function commitGeneration(input: {
   const { record, project } = await requireClaim(client, claim)
   const contextVersion = project.contextVersion
   if (change.kind === 'complete' && change.plan !== null) fail('unsupported-capability')
+  if (change.kind === 'extraction-complete') {
+    if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
+    const expectedVersion = VersionSchema.parse(change.expectedVersion)
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ expectedVersion }))
+      .digest('hex')
+    const previous = (
+      await client.query<Record<string, unknown>>(
+        "SELECT fingerprint,context_version,event_sequence FROM project_assistant.generation_effects WHERE turn_id=$1 AND kind='extraction'",
+        [claim.turnId]
+      )
+    ).rows[0]
+    if (previous) {
+      const receipt = z
+        .object({
+          fingerprint: z.string(),
+          context_version: z.coerce.number(),
+          event_sequence: z.coerce.number()
+        })
+        .parse(previous)
+      if (receipt.fingerprint !== fingerprint) fail('idempotency-conflict')
+      return { sequence: receipt.event_sequence, contextVersion: receipt.context_version }
+    }
+    const event = await appendTurnEvent({
+      client,
+      record,
+      event: { kind: 'state', state: record.turn.attempt.state }
+    })
+    await client.query(
+      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence) VALUES($1,'extraction',$2,$3,$4)",
+      [claim.turnId, fingerprint, contextVersion, event.sequence]
+    )
+    await hooks.recordChange?.({ client, projectId: claim.projectId, kind: 'turn' })
+    await requireUnexpiredLease(client, claim)
+    return { sequence: event.sequence, contextVersion }
+  }
   if (change.kind === 'proposal') {
     if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
     if (change.messageId !== record.turn.messageId) fail('invalid-input')

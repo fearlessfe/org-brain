@@ -22,7 +22,17 @@ export async function extractTurnContext(input: {
   if (input.signal.aborted) fail('cancelled')
   if (extracted.kind === 'error') throw new DomainError(extracted.error)
   const result = classifyContextExtraction({ ...input, extraction: extracted.value.extraction })
-  if (result.kind === 'none') return
+  if (result.kind === 'none') {
+    const completed = await input.domain.commit({
+      claim: input.claim,
+      change: {
+        kind: 'extraction-complete',
+        expectedVersion: input.context.version
+      }
+    })
+    if (completed.kind === 'error') throw new DomainError(completed.error)
+    return
+  }
   if (result.disposition === 'explicit') {
     const committed = await input.domain.commit({
       claim: input.claim,

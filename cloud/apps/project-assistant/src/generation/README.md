@@ -23,7 +23,7 @@ P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 
 
 P05 在同一 client 上先锁项目，再锁 turn/attempt，校验请求身份、项目、当前 attempt、worker、代次、取消和数据库租约。钩子不能开第二个事务；所有业务记录和通知一起提交。每次提交结束前再次检查租约，慢钩子越过期限会回滚。终态保留最后 worker/lease 字段用于审计，但不允许它续租或写入。
 
-`generation_effects` 保存每个 turn 的 context patch 指纹及已提交结果。相同 patch 的显式重试返回原回执；同 turn 更换 patch 拒绝，避免把已保存背景再应用一次。P08 使用同一表记录候选 effect；失败回答后的重试跳过已经提交过背景或候选的提取。
+`generation_effects` 保存每个 turn 的 context patch 指纹及已提交结果。相同 patch 的显式重试返回原回执；同 turn 更换 patch 拒绝，避免把已保存背景再应用一次。P08 使用同一表记录候选和提取无变更的 effect；失败回答后的重试跳过已经完成的提取。008 只扩展 effect kind 约束，none 结果经过相同 claim 和租约校验，不写背景或保存成功回执。
 
 `readCompletedTurns({client,identity,conversationId,contextVersion,beforeSequence,limit})` 只读取指定版本中已经 completed 的完整 user/assistant 回合，且两条消息都早于本次用户原文；返回按消息序号排序的 Message[]。给 P06 assembler 的回调应通过 domainTransaction 包装此函数，数据库事务结束后再调用网络计数器。
 

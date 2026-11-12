@@ -141,5 +141,66 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         ).rows
       ).toEqual([])
     })
+    it.each(['stopped', 'expired'] as const)(
+      'rejects a none completion for a %s claim',
+      async (reason) => {
+        const source = await claim()
+        if (reason === 'stopped')
+          ok(
+            await fixture.domain.cancelTurn({
+              identity,
+              input: {
+                turnId: source.turn.id,
+                expectedAttemptId: source.turn.attempt.id,
+                requestId: randomUUID()
+              }
+            })
+          )
+        else
+          await fixture.database.pool.query(
+            "UPDATE project_assistant.generation_attempts SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+            [source.claim.attemptId]
+          )
+        expect(
+          await fixture.domain.commit({
+            claim: source.claim,
+            change: { kind: 'extraction-complete', expectedVersion: 0 }
+          })
+        ).toMatchObject({ kind: 'error' })
+        expect(
+          (
+            await fixture.database.pool.query(
+              'SELECT * FROM project_assistant.generation_effects WHERE turn_id=$1',
+              [source.turn.id]
+            )
+          ).rows
+        ).toEqual([])
+      }
+    )
+    it('commits none completion once without a context save receipt', async () => {
+      const source = await claim()
+      const command = {
+        claim: source.claim,
+        change: { kind: 'extraction-complete' as const, expectedVersion: 0 }
+      }
+      const first = ok(await fixture.domain.commit(command))
+      expect(ok(await fixture.domain.commit(command))).toEqual(first)
+      expect(
+        (
+          await fixture.database.pool.query(
+            'SELECT * FROM project_assistant.generation_effects WHERE turn_id=$1',
+            [source.turn.id]
+          )
+        ).rows
+      ).toHaveLength(1)
+      expect(
+        (
+          await fixture.database.pool.query(
+            "SELECT event FROM project_assistant.turn_events WHERE turn_id=$1 AND event->>'kind'='context-saved'",
+            [source.turn.id]
+          )
+        ).rows
+      ).toEqual([])
+    })
   }
 )
