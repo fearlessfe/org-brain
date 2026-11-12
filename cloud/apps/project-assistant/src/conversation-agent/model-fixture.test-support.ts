@@ -119,14 +119,14 @@ export function captureTransport(response: () => Response = () => streamResponse
   return { requests, transport }
 }
 
-export function extractionResponse(result: unknown) {
+export function extractionResponse(result: unknown, reason = 'end_turn') {
   return Response.json({
     id: 'msg_fixture',
     type: 'message',
     role: 'assistant',
     model: MODEL,
     content: [{ type: 'text', text: JSON.stringify({ result }) }],
-    stop_reason: 'end_turn',
+    stop_reason: reason,
     stop_sequence: null,
     usage: { input_tokens: 12, output_tokens: 2 }
   })

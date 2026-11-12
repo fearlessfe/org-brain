@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { standardSchemaToJSONSchema, toStandardSchema } from '@mastra/core/schema'
 import {
   ContextPatchSchema,
   TurnModeSchema,
@@ -9,7 +10,7 @@ import {
 import type { Extraction } from '../ports/model.js'
 import type { ModelConfiguration } from './model-configuration.js'
 
-export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v1'
+export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v2'
 export const ExtractionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none'), mode: TurnModeSchema }).strict(),
   z
@@ -22,6 +23,11 @@ export const ExtractionSchema = z.discriminatedUnion('kind', [
     })
     .strict()
 ])
+
+export const StructuredExtractionSchema = z.object({ result: ExtractionSchema }).strict()
+const extractionJsonSchema = standardSchemaToJSONSchema(
+  toStandardSchema(StructuredExtractionSchema)
+)
 
 export function extractionInput(input: {
   message: Message
@@ -40,7 +46,9 @@ export function extractionInput(input: {
       'Tentative language and unaccepted assistant suggestions must be proposal, never explicit.',
       'Every patch source must be kind message with the new messageId; baseVersion must equal context.version.',
       'Replace/remove may only target existing entry IDs. Never invent IDs, authors, sources or plan versions.',
-      'Select chat unless the user explicitly requests a new plan or revision of an identified plan.'
+      'Select chat unless the user explicitly requests a new plan or revision of an identified plan.',
+      'Return exactly one JSON object matching the following JSON Schema, without Markdown fences or explanatory text.',
+      JSON.stringify(extractionJsonSchema)
     ].join('\n'),
     messages: [
       {

@@ -26,7 +26,7 @@ export async function countModelTokens(options: {
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(configuration.timeoutMs)])
   try {
     signal.throwIfAborted()
-    const response = await transport('https://api.anthropic.com/v1/messages/count_tokens', {
+    const response = await transport(`${configuration.baseUrl}/messages/count_tokens`, {
       method: 'POST',
       signal,
       redirect: 'error',

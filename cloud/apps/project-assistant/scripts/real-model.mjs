@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 
 const apiKey = process.env.PROJECT_ASSISTANT_ANTHROPIC_API_KEY
 const model = process.env.PROJECT_ASSISTANT_MODEL
+const baseUrl = process.env.PROJECT_ASSISTANT_ANTHROPIC_BASE_URL
 if (!apiKey || !model) {
   process.stdout.write(
     JSON.stringify({
@@ -57,16 +58,39 @@ async function run() {
     change: { kind: 'initial' }
   })
   const requests = []
+  const configuration = parseModelConfiguration({ apiKey, model, baseUrl })
   const port = createMastraModelPort({
     conversation,
-    configuration: parseModelConfiguration({ apiKey, model, extractionMaxOutputTokens: 1500 }),
+    configuration,
     transport: async (url, init) => {
       const body = typeof init?.body === 'string' ? init.body : ''
-      requests.push({
+      const record = {
         endpoint: new URL(String(url)).pathname,
         sha256: createHash('sha256').update(body).digest('hex')
-      })
-      return fetch(url, init)
+      }
+      requests.push(record)
+      const response = await fetch(url, init)
+      record.status = response.status
+      if (
+        response.ok &&
+        JSON.parse(body).stream !== true &&
+        record.endpoint.endsWith('/messages')
+      ) {
+        const result = await response.clone().json()
+        record.stopReason = ['end_turn', 'max_tokens', 'tool_use', 'stop_sequence'].includes(
+          result.stop_reason
+        )
+          ? result.stop_reason
+          : 'unknown'
+        record.inputTokens =
+          typeof result.usage?.input_tokens === 'number' ? result.usage.input_tokens : null
+        record.outputTokens =
+          typeof result.usage?.output_tokens === 'number' ? result.usage.output_tokens : null
+        process.stdout.write(
+          JSON.stringify({ task: 'P03', probe: 'structured-response', ...record }) + '\n'
+        )
+      }
+      return response
     }
   })
   const cases = [
@@ -75,7 +99,7 @@ async function run() {
     { text: '助手之前建议使用 Java，但我还没有采纳。先讨论风险。', expected: 'not-explicit' }
   ]
   let failures = 0
-  for (const [caseIndex, testCase] of cases.entries()) {
+  extractionCases: for (const [caseIndex, testCase] of cases.entries()) {
     for (let repetition = 1; repetition <= 3; repetition++) {
       const message = MessageSchema.parse({
         id: randomUUID(),
@@ -99,10 +123,22 @@ async function run() {
           caseIndex,
           repetition,
           passed,
+          errorCode: result.kind === 'error' ? result.error.code : undefined,
           extraction,
           usage: result.kind === 'ok' ? result.value.usage : undefined
         }) + '\n'
       )
+      if (result.kind === 'error') {
+        process.stdout.write(
+          JSON.stringify({
+            task: 'P03',
+            probe: 'remaining-extraction-samples',
+            status: 'not-executed',
+            reason: 'Structured extraction failed validation or transport'
+          }) + '\n'
+        )
+        break extractionCases
+      }
     }
   }
   for (const speaker of [subject, otherSubject]) {
@@ -125,7 +161,26 @@ async function run() {
       maxOutputTokens: 512
     }
     const counted = await port.countTokens({ input, signal: new AbortController().signal })
-    if (counted.kind !== 'ok') throw new Error('Token counter failed')
+    process.stdout.write(
+      JSON.stringify({
+        task: 'P03',
+        probe: 'count-tokens',
+        passed: counted.kind === 'ok',
+        tokens: counted.kind === 'ok' ? counted.value.tokens : undefined
+      }) + '\n'
+    )
+    if (counted.kind !== 'ok') {
+      failures++
+      process.stdout.write(
+        JSON.stringify({
+          task: 'P03',
+          probe: 'stream',
+          status: 'not-executed',
+          reason: 'Token counter failed'
+        }) + '\n'
+      )
+      continue
+    }
     const snapshot = SnapshotSchema.parse({
       id: randomUUID(),
       subject: speaker,
@@ -173,6 +228,9 @@ async function run() {
       status: failures === 0 ? 'passed' : 'failed',
       failures,
       model,
+      baseUrl: configuration.baseUrl,
+      timeoutMs: configuration.timeoutMs,
+      extractionMaxOutputTokens: configuration.extractionMaxOutputTokens,
       pinnedDependencies: {
         mastra: manifest.dependencies['@mastra/core'],
         anthropic: manifest.dependencies['@ai-sdk/anthropic']

@@ -48,6 +48,7 @@ export function providerMessages(
 // Validate at the actual transport boundary, after framework/provider transformations.
 export function checkedModelFetch(options: {
   input: ModelInput
+  baseUrl: string
   transport: typeof fetch
   abort: () => void
   format: 'text' | 'structured'
@@ -55,10 +56,7 @@ export function checkedModelFetch(options: {
   const { input, transport, abort } = options
   return async (url, init) => {
     try {
-      if (
-        String(url) !== 'https://api.anthropic.com/v1/messages' ||
-        typeof init?.body !== 'string'
-      ) {
+      if (String(url) !== `${options.baseUrl}/messages` || typeof init?.body !== 'string') {
         throw new Error('Unexpected model request')
       }
       const parsed = ProviderRequestSchema.safeParse(JSON.parse(init.body))

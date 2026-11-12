@@ -69,6 +69,7 @@ describe('Mastra and Anthropic transport', () => {
     const input = snapshot().input
     const guarded = checkedModelFetch({
       input,
+      baseUrl: configuration.baseUrl,
       transport: capture.transport,
       abort: () => {},
       format: 'text'

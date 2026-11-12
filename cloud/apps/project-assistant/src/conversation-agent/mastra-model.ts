@@ -11,15 +11,16 @@ import {
   type Conversation,
   type ModelInput
 } from '@orca-cloud/project-assistant-contract'
-import { z } from 'zod'
 import type { ModelPort, ModelStreamEvent } from '../ports/model.js'
-import { ExtractionSchema, checkedExtraction, extractionInput } from './context-extraction.js'
+import {
+  StructuredExtractionSchema,
+  checkedExtraction,
+  extractionInput
+} from './context-extraction.js'
 import { parseModelConfiguration, type ModelConfiguration } from './model-configuration.js'
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
 import { checkedModelFetch } from './model-request.js'
 import { countModelTokens } from './token-counter.js'
-
-const StructuredExtractionSchema = z.object({ result: ExtractionSchema }).strict()
 
 function modelAgent(options: {
   input: ModelInput
@@ -31,7 +32,14 @@ function modelAgent(options: {
   const { input, configuration, transport, controller, format } = options
   const provider = createAnthropic({
     apiKey: configuration.apiKey,
-    fetch: checkedModelFetch({ input, transport, abort: () => controller.abort(), format })
+    baseURL: configuration.baseUrl,
+    fetch: checkedModelFetch({
+      input,
+      baseUrl: configuration.baseUrl,
+      transport,
+      abort: () => controller.abort(),
+      format
+    })
   })
   const agent = new Agent({
     id: 'project-assistant',
@@ -109,6 +117,7 @@ export function createMastraModelPort(options: {
           format: 'structured'
         }).generate(agentMessages(input), {
           ...executionOptions(conversation, signal, input),
+          providerOptions: { anthropic: { structuredOutputMode: 'outputFormat' } },
           structuredOutput: {
             schema: StructuredExtractionSchema,
             jsonPromptInjection: false,
