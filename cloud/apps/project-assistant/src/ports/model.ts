@@ -32,7 +32,7 @@ export interface ModelPort {
     message: Message
     context: ContextVersion
     signal: AbortSignal
-  }): Promise<Result<Extraction>>
+  }): Promise<Result<{ extraction: Extraction; usage: Usage }>>
   countTokens(input: {
     input: ModelInput
     signal: AbortSignal
