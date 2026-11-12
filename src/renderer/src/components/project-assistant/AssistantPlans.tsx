@@ -24,6 +24,15 @@ export function AssistantPlans({
 }) {
   const [adopting, setAdopting] = useState(false)
   const busy = state.pending !== null
+  const selectedVersion = state.planVersion.kind === 'ready' ? state.planVersion.value : null
+  const currentPlan =
+    state.plans.kind === 'ready'
+      ? state.plans.value.items.find((plan) => plan.id === selectedVersion?.planId)
+      : null
+  const newerVersion =
+    currentPlan && selectedVersion && currentPlan.currentVersion > selectedVersion.version
+      ? currentPlan.currentVersion
+      : null
   const contextVersion = state.context.kind === 'ready' ? state.context.value.version : null
   return (
     <section className="space-y-4" aria-label={translate('projectAssistant.plans', 'Plans')}>
@@ -67,7 +76,7 @@ export function AssistantPlans({
                     onClick={() => {
                       setAdopting(false)
                       void store.loadPlanVersions(plan.id)
-                      void store.loadPlanVersion(plan.id, plan.currentVersion)
+                      void store.loadPlanVersion(plan.id, plan.currentVersion, true)
                     }}
                   >
                     {plan.title}
@@ -146,7 +155,7 @@ export function AssistantPlans({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={readOnly || busy}
+                disabled={readOnly || busy || newerVersion !== null}
                 onClick={() =>
                   compose({
                     kind: 'revise-plan',
@@ -166,6 +175,29 @@ export function AssistantPlans({
                 {translate('projectAssistant.adoptSuggestion', 'Save a suggestion as context')}
               </Button>
             </div>
+            {newerVersion !== null && (
+              <div className="space-y-2">
+                <p role="status" className="text-sm text-muted-foreground">
+                  {translate(
+                    'projectAssistant.historicalPlan',
+                    'You are viewing a saved version. Open the latest version before revising this plan.'
+                  )}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void store.loadPlanVersion(version.planId, newerVersion, true)
+                  }}
+                >
+                  {translate(
+                    'projectAssistant.openLatestPlan',
+                    'Open latest version (v{{version}})',
+                    { version: newerVersion }
+                  )}
+                </Button>
+              </div>
+            )}
             {contextVersion !== null && contextVersion !== version.contextVersion && (
               <p role="status" className="text-sm text-muted-foreground">
                 {translate(

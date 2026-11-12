@@ -23,10 +23,21 @@ export function AssistantComposer({
 }) {
   const id = useId()
   const [text, setText] = useState('')
+  const currentMode = useRef(mode)
+  currentMode.current = mode
   const request = useRef<{ fingerprint: string; requestId: string } | null>(null)
+  const currentPlan =
+    mode.kind === 'revise-plan' && state.plans.kind === 'ready'
+      ? state.plans.value.items.find((plan) => plan.id === mode.planId)
+      : null
+  const staleRevision =
+    mode.kind === 'revise-plan' &&
+    currentPlan !== null &&
+    currentPlan !== undefined &&
+    currentPlan.currentVersion !== mode.expectedPlanVersion
   const busy = state.pending !== null || (state.turn !== null && isActiveTurn(state.turn.turn))
   const submit = async () => {
-    if (busy || readOnly || !text.trim() || !state.conversationId) {
+    if (busy || readOnly || staleRevision || !text.trim() || !state.conversationId) {
       return
     }
     const fingerprint = JSON.stringify({ text, mode, conversationId: state.conversationId })
@@ -43,6 +54,9 @@ export function AssistantComposer({
     ) {
       setText((current) => (current === text ? '' : current))
       request.current = null
+      if (mode.kind !== 'chat' && currentMode.current === mode) {
+        setMode({ kind: 'chat' })
+      }
     }
   }
   return (
@@ -97,6 +111,14 @@ export function AssistantComposer({
           )}
         </p>
       )}
+      {staleRevision && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {translate(
+            'projectAssistant.revisionChanged',
+            'This plan has a newer version. Open it in Plans and choose Revise this version; your draft stays here.'
+          )}
+        </p>
+      )}
       <Textarea
         id={id}
         rows={4}
@@ -117,7 +139,11 @@ export function AssistantComposer({
         <Button
           type="submit"
           disabled={
-            busy || readOnly || !text.trim() || (mode.kind === 'new-plan' && !mode.title.trim())
+            busy ||
+            readOnly ||
+            staleRevision ||
+            !text.trim() ||
+            (mode.kind === 'new-plan' && !mode.title.trim())
           }
         >
           {translate('projectAssistant.send', 'Send')}

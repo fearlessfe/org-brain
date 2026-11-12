@@ -14,6 +14,7 @@ import { PSEUDO_LOCALIZATION_LOCALE } from '../../i18n/pseudo-localization'
 const mocks = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   openTaskPage: vi.fn(),
+  openProjectAssistantPage: vi.fn(),
   openAutomationsPage: vi.fn(),
   openActivityPage: vi.fn(),
   openMobilePage: vi.fn(),
@@ -127,6 +128,7 @@ function setSidebarState({
     repos,
     activeView: 'worktrees',
     openTaskPage: mocks.openTaskPage,
+    openProjectAssistantPage: mocks.openProjectAssistantPage,
     openAutomationsPage: mocks.openAutomationsPage,
     openActivityPage: mocks.openActivityPage,
     openMobilePage: mocks.openMobilePage,
@@ -214,6 +216,24 @@ describe('SidebarNav', () => {
     mocks.hasPairedMobileDevice = false
     mocks.agentBucketCounts = { attention: 0, working: 0, done: 0, idle: 0 }
     setSidebarState()
+  })
+
+  it.each([{ repos: [] }, { repos: [folderRepo()] }, { repos: [gitRepo()] }])(
+    'opens the project assistant with repos $repos',
+    async ({ repos }) => {
+      setSidebarState({ repos })
+      const container = await renderSidebarNav()
+      await clickButton(getButtonByText(container, 'Project assistant'))
+      expect(mocks.openProjectAssistantPage).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('marks the project assistant as the current page', async () => {
+    mocks.state.activeView = 'project-assistant'
+    const container = await renderSidebarNav()
+    expect(getButtonByText(container, 'Project assistant').getAttribute('aria-current')).toBe(
+      'page'
+    )
   })
 
   it('keeps the Agent Dashboard row unmounted while its experiment is off', async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectAssistantBridge, TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
@@ -27,9 +28,11 @@ import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantSnapshot } from './AssistantSnapshot'
 
 export function ProjectAssistantView({
-  bridge = window.api.projectAssistant
+  bridge = window.api.projectAssistant,
+  onClose
 }: {
   bridge?: ProjectAssistantBridge
+  onClose?: () => void
 }) {
   const [store] = useState(() => createProjectAssistantStore(bridge))
   const state = useSyncExternalStore(store.subscribe, store.getState)
@@ -41,6 +44,7 @@ export function ProjectAssistantView({
   if (state.session.kind !== 'ready') {
     return (
       <main className="p-6">
+        <AssistantBackButton onClose={onClose} />
         <AssistantResource
           resource={state.session}
           retry={() => {
@@ -53,7 +57,12 @@ export function ProjectAssistantView({
     )
   }
   if (state.session.value.kind === 'signed-out') {
-    return <AssistantAuth store={store} state={state} />
+    return (
+      <div className="h-full overflow-y-auto scrollbar-sleek p-4">
+        <AssistantBackButton onClose={onClose} />
+        <AssistantAuth store={store} state={state} />
+      </div>
+    )
   }
   return (
     <main
@@ -62,7 +71,8 @@ export function ProjectAssistantView({
       aria-label={translate('projectAssistant.title', 'Project assistant')}
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <h1 className="text-sm font-semibold">
+        <AssistantBackButton onClose={onClose} />
+        <h1 className="mr-auto text-sm font-semibold">
           {translate('projectAssistant.title', 'Project assistant')}
         </h1>
         <AssistantAccount
@@ -196,5 +206,17 @@ function ProjectContent({ store, state }: { store: ProjectAssistantStore; state:
         </TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+function AssistantBackButton({ onClose }: { onClose?: () => void }) {
+  if (!onClose) {
+    return null
+  }
+  return (
+    <Button variant="ghost" size="sm" onClick={onClose}>
+      <ArrowLeft />
+      {translate('projectAssistant.back', 'Back')}
+    </Button>
   )
 }

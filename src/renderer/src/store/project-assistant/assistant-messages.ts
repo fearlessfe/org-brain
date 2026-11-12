@@ -1,0 +1,122 @@
+import type { OperationOutput, Message } from '@orca-cloud/project-assistant-contract'
+import type { AssistantRuntime } from './assistant-runtime'
+
+type MessagePage = OperationOutput<'listMessages'>
+
+export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => void) {
+  const { bridge, get, set } = runtime
+  let flight: {
+    valid: () => boolean
+    promise: Promise<void>
+    more: boolean
+    refresh: boolean
+  } | null = null
+  const readPage = async (more: boolean) => {
+    const conversationId = get().conversationId
+    if (!conversationId) {
+      return
+    }
+    const previous = get().messages
+    const page = previous.kind === 'ready' ? previous.value : null
+    if (more && !page?.nextCursor) {
+      return
+    }
+    let history = get().messageHistory
+    await runtime.read(
+      'messages',
+      async () => {
+        const input = {
+          conversationId,
+          limit: 100,
+          cursor: more ? (page?.nextCursor ?? undefined) : undefined
+        }
+        let result = await bridge.listMessages({
+          ...input,
+          ...(history === 'latest' ? { direction: 'latest' as const } : {})
+        })
+        if (
+          result.kind === 'error' &&
+          result.error.code === 'invalid-input' &&
+          history === 'latest' &&
+          !more
+        ) {
+          history = 'legacy'
+          result = await bridge.listMessages(input)
+        }
+        if (result.kind !== 'ok' || !page) {
+          return result
+        }
+        return { kind: 'ok', value: mergePages(page, result.value, more, history) }
+      },
+      (messages) => {
+        if (messages.kind === 'error' && page) {
+          set({ actionError: messages.error })
+          return
+        }
+        set({ messages, messageHistory: history })
+        if (messages.kind === 'ready') {
+          onLoaded()
+        }
+      },
+      'conversation'
+    )
+  }
+  return (more = false): Promise<void> => {
+    if (flight?.valid()) {
+      if (more) {
+        flight.more = true
+      } else {
+        flight.refresh = true
+      }
+      return flight.promise
+    }
+    const current = {
+      valid: runtime.capture('conversation'),
+      promise: Promise.resolve(),
+      more,
+      refresh: !more
+    }
+    flight = current
+    current.promise = (async () => {
+      while (current.valid() && (current.more || current.refresh)) {
+        const loadMore = current.more
+        if (loadMore) {
+          current.more = false
+        } else {
+          current.refresh = false
+        }
+        await readPage(loadMore)
+      }
+      if (flight === current) {
+        flight = null
+      }
+    })()
+    return current.promise
+  }
+}
+
+function mergePages(
+  previous: MessagePage,
+  incoming: MessagePage,
+  more: boolean,
+  history: 'latest' | 'legacy'
+): MessagePage {
+  const entries = new Map<string, Message>(previous.items.map((item) => [item.id, item]))
+  incoming.items.forEach((item) => entries.set(item.id, item))
+  const items = [...entries.values()].sort((left, right) => left.sequence - right.sequence)
+  const firstIncoming = incoming.items[0]
+  const lastPrevious = previous.items.at(-1)
+  // A long offline gap needs the new window's cursor to recover the missing middle.
+  const gap =
+    history === 'latest' &&
+    firstIncoming &&
+    lastPrevious &&
+    firstIncoming.sequence > lastPrevious.sequence + 1
+  return {
+    items,
+    nextCursor:
+      more || !previous.items.length || gap
+        ? incoming.nextCursor
+        : (previous.nextCursor ?? (history === 'legacy' ? incoming.nextCursor : null))
+  }
+}

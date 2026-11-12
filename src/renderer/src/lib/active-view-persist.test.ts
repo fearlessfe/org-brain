@@ -1,16 +1,43 @@
 import { describe, expect, it } from 'vitest'
-import { buildActiveViewUnloadPatch } from './active-view-persist'
+import { UiUpdate } from '../../../shared/rpc-contract/client-ui-params'
+import { buildActiveViewPersistPatch } from './active-view-persist'
 
-describe('buildActiveViewUnloadPatch', () => {
+describe('buildActiveViewPersistPatch', () => {
+  it('keeps the project assistant local for mixed-version hosts', () => {
+    expect(
+      buildActiveViewPersistPatch({ activeView: 'project-assistant', persistedUIReady: true })
+    ).toEqual({})
+  })
+
   it('does not overwrite persisted UI before startup hydration completes', () => {
-    expect(buildActiveViewUnloadPatch({ activeView: 'terminal', persistedUIReady: false })).toEqual(
-      {}
-    )
+    expect(
+      buildActiveViewPersistPatch({ activeView: 'terminal', persistedUIReady: false })
+    ).toEqual({})
   })
 
   it('checkpoints the latest view after startup hydration completes', () => {
-    expect(buildActiveViewUnloadPatch({ activeView: 'tasks', persistedUIReady: true })).toEqual({
+    expect(buildActiveViewPersistPatch({ activeView: 'tasks', persistedUIReady: true })).toEqual({
       activeView: 'tasks'
     })
+  })
+})
+
+describe('local project assistant and mixed-version UI updates', () => {
+  it('retains layout changes if a peer sends an unknown active view', () => {
+    expect(UiUpdate.parse({ activeView: 'project-assistant', sidebarWidth: 333 })).toEqual({
+      sidebarWidth: 333
+    })
+  })
+
+  it('publishes only existing views while retaining unrelated layout updates', () => {
+    expect(
+      UiUpdate.parse({
+        ...buildActiveViewPersistPatch({ activeView: 'project-assistant', persistedUIReady: true }),
+        sidebarWidth: 333
+      })
+    ).toEqual({ sidebarWidth: 333 })
+    expect(
+      UiUpdate.parse(buildActiveViewPersistPatch({ activeView: 'tasks', persistedUIReady: true }))
+    ).toEqual({ activeView: 'tasks' })
   })
 })

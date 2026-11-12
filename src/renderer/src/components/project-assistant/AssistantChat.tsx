@@ -145,6 +145,14 @@ export function AssistantChat({
           >
             {(page) => (
               <>
+                {state.messageHistory === 'legacy' && page.nextCursor && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {translate(
+                      'projectAssistant.legacyMessages',
+                      'This server loads messages from the beginning. Load later messages to reach the latest turn and its controls.'
+                    )}
+                  </p>
+                )}
                 <div
                   className="space-y-5"
                   role="log"
@@ -190,7 +198,9 @@ export function AssistantChat({
                       void store.loadMessages(true)
                     }}
                   >
-                    {translate('projectAssistant.moreMessages', 'Load later messages')}
+                    {state.messageHistory === 'latest'
+                      ? translate('projectAssistant.earlierMessages', 'Load earlier messages')
+                      : translate('projectAssistant.moreMessages', 'Load later messages')}
                   </Button>
                 )}
               </>

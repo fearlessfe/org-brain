@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../store'
+import { buildActiveViewPersistPatch } from '../lib/active-view-persist'
 import {
   capturePersistedUIWriteBaseline,
   diffPersistedUIWriteFields,
@@ -218,9 +219,9 @@ export function usePersistedUIWriter(): void {
   // Why (#9002): activeView has its own tiny profile preference, so it can track
   // every switch without scheduling the multi-MB durable-state writer.
   useEffect(() => {
-    if (!persistedUIReady) {
-      return
+    const patch = buildActiveViewPersistPatch({ activeView, persistedUIReady })
+    if (patch.activeView !== undefined) {
+      void window.api.ui.set(patch)
     }
-    void window.api.ui.set({ activeView })
   }, [activeView, persistedUIReady])
 }

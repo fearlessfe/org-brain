@@ -108,6 +108,7 @@ export const FeatureInteractionIdParam = z.custom<FeatureInteractionId>(isFeatur
   message: 'Unknown feature interaction id'
 })
 
+// Project assistant selection stays local; older hosts must never receive its view name.
 export const TopLevelViewSchema = z.enum([
   'terminal',
   'settings',

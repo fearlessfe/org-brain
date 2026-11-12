@@ -34,7 +34,7 @@ export type PersistedUIState = {
   lastActiveRepoId: string | null
   lastActiveWorktreeId: string | null
   /** Active top-level view at save time, restored on relaunch; sanitized to 'terminal' if unknown or now-gated. */
-  activeView: TopLevelView
+  activeView: Exclude<TopLevelView, 'project-assistant'>
   sidebarWidth: number
   sidebarOpen?: boolean
   rightSidebarOpen: boolean

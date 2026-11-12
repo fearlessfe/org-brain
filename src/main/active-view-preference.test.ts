@@ -78,6 +78,24 @@ describe('ActiveViewPreference', () => {
     expect(preference.get()).toBe('terminal')
   })
 
+  it('rejects the local assistant in sidecars, legacy state and writes', () => {
+    writeFileSync(
+      getActiveViewPreferenceFile(dataFile),
+      '{"activeView":"project-assistant"}',
+      'utf-8'
+    )
+    const recovered = new ActiveViewPreference(dataFile, 'tasks')
+    expect(recovered.get()).toBe('tasks')
+    expect(recovered.set('project-assistant')).toBe(false)
+    recovered.flushOrThrow()
+    expect(JSON.parse(readFileSync(getActiveViewPreferenceFile(dataFile), 'utf-8'))).toEqual({
+      activeView: 'tasks'
+    })
+    rmSync(getActiveViewPreferenceFile(dataFile))
+    const fallback = new ActiveViewPreference(dataFile, 'project-assistant')
+    expect(fallback.get()).toBe('terminal')
+  })
+
   it('rejects inherited object keys from a corrupt sidecar', () => {
     // Why: `constructor`/`__proto__` are truthy under `in`; the sidecar must not
     // treat them as a valid view and leave the main surface blank.
