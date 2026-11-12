@@ -41,6 +41,12 @@ export const ProjectChangeSchema = z
     kind: z.enum(['project', 'conversation', 'context', 'proposal', 'plan', 'turn'])
   })
   .strict()
+export const ProjectChangePageSchema = z
+  .object({ items: z.array(ProjectChangeSchema).max(100), hasMore: z.boolean() })
+  .strict()
+  .refine((page) => !page.hasMore || page.items.length > 0, 'Continuation requires progress')
+export type ProjectChange = z.infer<typeof ProjectChangeSchema>
+export type ProjectChangePage = z.infer<typeof ProjectChangePageSchema>
 
 type AuthOperation = keyof typeof AuthOperationSchemas
 export const WatchProjectSchema = z
