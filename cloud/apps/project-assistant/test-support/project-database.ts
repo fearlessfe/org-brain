@@ -39,6 +39,7 @@ export async function createTestDatabase() {
   const migration = migrations[0]
   if (!migration) throw new Error('Missing project assistant migration')
   async function grantRuntime() {
+    await pool.query(`GRANT SELECT ON public.project_assistant_migrations TO "${role}"`)
     await pool.query(`GRANT USAGE ON SCHEMA project_assistant TO "${role}"`)
     await pool.query(
       `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA project_assistant TO "${role}"`

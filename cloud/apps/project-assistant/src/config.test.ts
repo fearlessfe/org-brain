@@ -14,7 +14,7 @@ describe('explicit backend and migration configuration', () => {
   })
 
   it('enables the backend only with a complete configuration', () => {
-    expect(loadConfig(runtime).backend).toEqual({
+    expect(loadConfig(runtime).backend).toMatchObject({
       kind: 'enabled',
       databaseUrl: runtime.PROJECT_ASSISTANT_DATABASE_URL,
       identity: {
@@ -55,5 +55,44 @@ describe('explicit backend and migration configuration', () => {
     expect(() => loadConfig({ ...runtime, PROJECT_ASSISTANT_DATABASE_URL: url })).not.toThrow(
       'private-runtime-value'
     )
+  })
+})
+
+describe('runtime component configuration', () => {
+  it('keeps model, memory and realtime explicitly disabled without component credentials', () => {
+    expect(loadConfig(runtime).backend).toMatchObject({
+      model: { kind: 'disabled' },
+      memory: { kind: 'disabled' },
+      realtime: { kind: 'disabled' },
+      limits: { inputTokens: 24000, contextTokens: 12000, outputTokens: 8000, leaseMs: 30000 }
+    })
+  })
+  it.each([
+    { PROJECT_ASSISTANT_MODEL: 'model-only' },
+    { PROJECT_ASSISTANT_MEMORY_URL: 'https://memory.invalid' },
+    { PROJECT_ASSISTANT_REALTIME_PUBLISH_URL: 'https://realtime.invalid/api/broadcast' },
+    { PROJECT_ASSISTANT_OUTPUT_TOKENS: '8001' },
+    { PROJECT_ASSISTANT_INPUT_TOKENS: '100', PROJECT_ASSISTANT_CONTEXT_TOKENS: '101' }
+  ])('rejects partial components and invalid limits', (component) => {
+    expect(() => loadConfig({ ...runtime, ...component })).toThrow('configuration')
+  })
+  it('does not echo component credentials or accept insecure model endpoints', () => {
+    expect(() =>
+      loadConfig({
+        ...runtime,
+        PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'private-value',
+        PROJECT_ASSISTANT_MODEL: 'model',
+        PROJECT_ASSISTANT_ANTHROPIC_BASE_URL: 'http://remote.invalid'
+      })
+    ).toThrow('configuration')
+    expect(() =>
+      loadConfig({ ...runtime, PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY: 'private-value' })
+    ).not.toThrow('private-value')
+    expect(() =>
+      loadConfig({
+        PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
+        PROJECT_ASSISTANT_MODEL: 'model'
+      })
+    ).toThrow('require business database')
   })
 })

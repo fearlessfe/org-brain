@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { ProjectChangeRecorder } from './projects.js'
 import {
   ConversationSchema,
   OperationSchemas,
@@ -62,7 +63,8 @@ export async function listConversations(
 export async function createConversation(
   client: PoolClient,
   identity: Identity,
-  input: OperationInput<'createConversation'>
+  input: OperationInput<'createConversation'>,
+  recordChange?: ProjectChangeRecorder
 ) {
   const command = parseCommand(OperationSchemas.createConversation.input, input)
   return withOperationReceipt({
@@ -115,6 +117,7 @@ export async function createConversation(
       )[0]
       if (!first) fail('service-unavailable')
       const { position: _, ...conversation } = first
+      await recordChange?.({ client, projectId: project.id, kind: 'conversation' })
       return ConversationSchema.parse(conversation)
     }
   })

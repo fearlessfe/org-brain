@@ -13,6 +13,12 @@ import { nextPageCursor, readPageCursor } from './page-cursor.js'
 import { requireProject } from './project-access.js'
 import { withOperationReceipt } from './operation-receipts.js'
 
+export type ProjectChangeRecorder = (input: {
+  client: PoolClient
+  projectId: ProjectId
+  kind: 'project' | 'conversation'
+}) => Promise<void>
+
 export type ArchiveGuard = (input: { client: PoolClient; projectId: ProjectId }) => Promise<void>
 
 export async function listProjects(
@@ -60,7 +66,8 @@ export async function listProjects(
 export async function createProject(
   client: PoolClient,
   identity: Identity,
-  input: OperationInput<'createProject'>
+  input: OperationInput<'createProject'>,
+  recordChange?: ProjectChangeRecorder
 ) {
   const command = parseCommand(OperationSchemas.createProject.input, input)
   return withOperationReceipt({
@@ -95,7 +102,9 @@ export async function createProject(
       const first = rows[0]
       if (!first) fail('service-unavailable')
       const { position: _, ...project } = first
-      return ProjectSchema.parse(project)
+      const result = ProjectSchema.parse(project)
+      await recordChange?.({ client, projectId: result.id, kind: 'project' })
+      return result
     }
   })
 }
@@ -104,7 +113,8 @@ export async function updateProject(
   client: PoolClient,
   identity: Identity,
   input: OperationInput<'updateProject'>,
-  assertProjectCanArchive: ArchiveGuard
+  assertProjectCanArchive: ArchiveGuard,
+  recordChange?: ProjectChangeRecorder
 ) {
   const command = parseCommand(OperationSchemas.updateProject.input, input)
   return withOperationReceipt({
@@ -140,7 +150,9 @@ export async function updateProject(
         identity,
         projectId: project.id
       })
-      return ProjectSchema.parse(updated)
+      const result = ProjectSchema.parse(updated)
+      await recordChange?.({ client, projectId: result.id, kind: 'project' })
+      return result
     }
   })
 }

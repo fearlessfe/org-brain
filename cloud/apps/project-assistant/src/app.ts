@@ -6,34 +6,58 @@ import {
 import { Hono } from 'hono'
 import { createAuthBoundary } from './http/auth-boundary.js'
 import { createProjectDomainRoutes } from './http/project-domain-routes.js'
-import type { IdentityVerifier } from './identity/supabase-identity.js'
-import type { ProjectDomain } from './project-domain/project-domain.js'
+import type { ProjectAssistantBackend } from './backend.js'
+import type { AuthEnvironment } from './http/auth-boundary.js'
+import { createContextRoutes } from './http/context-routes.js'
+import { createPlanRoutes } from './http/plan-routes.js'
+import { createTurnRoutes } from './http/turn-routes.js'
+import { createRealtimeNotificationRoutes } from './http/realtime-notifications.js'
 
-export function createApp(backend?: { domain: ProjectDomain; verifier: IdentityVerifier }) {
-  const app = new Hono()
+export function createApp(backend?: ProjectAssistantBackend) {
+  const app = new Hono<AuthEnvironment>()
   app.get('/healthz', (c) =>
     c.json({ status: 'ok', service: 'project-assistant', contractVersion: CONTRACT_VERSION })
   )
   app.get(`${API_PREFIX}/capabilities`, (c) =>
     c.json(
-      CapabilitiesSchema.parse({
-        contractVersion: CONTRACT_VERSION,
-        capabilitiesVersion: 1,
-        model: { kind: 'unverified' },
-        memory: { kind: 'unverified' },
-        semanticRecall: { kind: 'unverified' },
-        multiUser: { kind: 'unsupported', reason: 'MVP exposes one human participant' }
-      })
+      backend?.capabilities ??
+        CapabilitiesSchema.parse({
+          contractVersion: CONTRACT_VERSION,
+          capabilitiesVersion: 1,
+          model: { kind: 'unverified' },
+          memory: { kind: 'unverified' },
+          semanticRecall: { kind: 'unverified' },
+          multiUser: { kind: 'unsupported', reason: 'MVP exposes one human participant' }
+        })
     )
   )
   if (backend) {
+    const authBoundary = createAuthBoundary({ verifier: backend.verifier })
+    app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
+    app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))
+    app.route('/', createPlanRoutes({ domain: backend.plans, authBoundary }))
     app.route(
       '/',
-      createProjectDomainRoutes({
-        domain: backend.domain,
-        authBoundary: createAuthBoundary({ verifier: backend.verifier })
-      })
+      createTurnRoutes({ domain: backend.turns, authBoundary, verifier: backend.verifier })
     )
+    app.route(
+      '/',
+      createRealtimeNotificationRoutes({ notifications: backend.notifications, authBoundary })
+    )
+    for (const operation of ['listProposals', 'resolveProposal']) {
+      app.post(`${API_PREFIX}/operations/${operation}`, authBoundary, (c) =>
+        c.json(
+          {
+            error: {
+              code: 'unsupported-capability',
+              message: 'Context extraction and proposals are not available',
+              retryable: false
+            }
+          },
+          501
+        )
+      )
+    }
   }
   app.notFound((c) =>
     c.json({ error: { code: 'not-found', message: 'Route not available', retryable: false } }, 404)

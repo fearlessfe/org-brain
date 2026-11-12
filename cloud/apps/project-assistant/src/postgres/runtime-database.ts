@@ -1,5 +1,6 @@
 import { Pool } from 'pg'
 import { z } from 'zod'
+import { migrations } from './migrations.js'
 
 const RuntimeRoleSchema = z.object({
   rolsuper: z.literal(false),
@@ -30,9 +31,33 @@ export async function openRuntimeDatabase(databaseUrl: string): Promise<Pool> {
         AND d.datname = current_database()`)
     if (!RuntimeRoleSchema.safeParse(result.rows[0]).success)
       throw new Error('Project assistant requires an independent runtime database role')
+    const applied = z
+      .array(z.object({ version: z.number().int(), name: z.string(), checksum: z.string() }))
+      .parse(
+        (
+          await pool.query<Record<string, unknown>>(
+            'SELECT version,name,checksum FROM public.project_assistant_migrations ORDER BY version'
+          )
+        ).rows
+      )
+    if (
+      applied.length !== migrations.length ||
+      applied.some((entry, index) => {
+        const expected = migrations[index]
+        return (
+          !expected ||
+          entry.version !== expected.version ||
+          entry.name !== expected.name ||
+          entry.checksum !== expected.checksum
+        )
+      })
+    )
+      throw new Error('Runtime migration registry mismatch')
     return pool
   } catch {
     await pool.end()
-    throw new Error('Project assistant runtime database unavailable or incorrectly provisioned')
+    throw new Error(
+      'Project assistant runtime database unavailable, incorrectly provisioned or migrations not current'
+    )
   }
 }

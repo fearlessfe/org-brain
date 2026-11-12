@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import type { ContextPatch, Identity } from '@orca-cloud/project-assistant-contract'
 import {
   createContextDatabase,
@@ -14,16 +13,7 @@ import { createMemorySync } from '../src/project-memory/memory-sync.js'
 import { createMemoryRecall } from '../src/project-memory/memory-recall.js'
 
 export function memoryMigrations() {
-  const result = contextMigrations()
-  for (const [version, name, file] of [
-    [4, 'project-notifications', '004-project-notifications.sql'],
-    [5, 'project-memory', '005-project-memory.sql']
-  ] as const) {
-    if (result.some((migration) => migration.version === version)) continue
-    const sql = readFileSync(new URL(`../src/postgres/sql/${file}`, import.meta.url), 'utf8')
-    result.push({ version, name, sql, checksum: createHash('sha256').update(sql).digest('hex') })
-  }
-  return result.sort((a, b) => a.version - b.version)
+  return contextMigrations()
 }
 
 export async function createMemoryDatabase() {
