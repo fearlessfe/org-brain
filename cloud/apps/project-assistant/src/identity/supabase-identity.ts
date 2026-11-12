@@ -1,0 +1,90 @@
+import {
+  IdentitySchema,
+  SubjectSchema,
+  type Identity,
+  type Result
+} from '@orca-cloud/project-assistant-contract'
+import { jwtVerify } from 'jose'
+import { z } from 'zod'
+
+const ConfigSchema = z
+  .object({
+    issuer: z.string().url(),
+    audience: z.literal('authenticated'),
+    jwtSecret: z.string().min(32)
+  })
+  .strict()
+
+const ClaimsSchema = z.object({
+  sub: SubjectSchema,
+  aud: z.literal('authenticated'),
+  role: z.literal('authenticated'),
+  session_id: z.string().uuid(),
+  is_anonymous: z.literal(false),
+  iat: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  exp: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  purpose: z.never().optional()
+})
+
+export type IdentityConfig = z.infer<typeof ConfigSchema>
+export interface IdentityVerifier {
+  verifyAccessToken(token: string): Promise<Result<Identity>>
+}
+
+export function loadIdentityConfig(env: NodeJS.ProcessEnv): IdentityConfig {
+  return parseConfig({
+    issuer: env.PROJECT_ASSISTANT_AUTH_ISSUER,
+    audience: env.PROJECT_ASSISTANT_AUTH_AUDIENCE,
+    jwtSecret: env.PROJECT_ASSISTANT_AUTH_JWT_SECRET
+  })
+}
+
+function parseConfig(input: unknown): IdentityConfig {
+  const parsed = ConfigSchema.safeParse(input)
+  if (!parsed.success) throw new Error('Invalid project assistant identity configuration')
+  return parsed.data
+}
+
+export function unauthenticated(): Result<never> {
+  return {
+    kind: 'error',
+    error: { code: 'unauthenticated', message: 'Authentication required', retryable: false }
+  }
+}
+
+export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityVerifier {
+  const config = parseConfig(input)
+  const key = new TextEncoder().encode(config.jwtSecret)
+  return {
+    async verifyAccessToken(token) {
+      if (token.length > 8192 || !token) return unauthenticated()
+      try {
+        const { payload } = await jwtVerify(token, key, {
+          algorithms: ['HS256'],
+          issuer: config.issuer,
+          audience: config.audience,
+          typ: 'JWT',
+          requiredClaims: ['iss', 'aud', 'sub', 'exp', 'iat'],
+          clockTolerance: 0
+        })
+        const claims = ClaimsSchema.safeParse(payload)
+        if (
+          !claims.success ||
+          claims.data.iat > Math.floor(Date.now() / 1000) ||
+          claims.data.exp <= claims.data.iat
+        )
+          return unauthenticated()
+        return {
+          kind: 'ok',
+          value: IdentitySchema.parse({
+            kind: 'project-assistant-user',
+            issuer: config.issuer,
+            subject: claims.data.sub
+          })
+        }
+      } catch {
+        return unauthenticated()
+      }
+    }
+  }
+}
