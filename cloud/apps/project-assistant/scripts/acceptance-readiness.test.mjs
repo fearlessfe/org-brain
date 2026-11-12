@@ -23,29 +23,44 @@ test('reports missing real configuration without reading or exposing values', (t
 
 test('present model prerequisites never become a real acceptance result', (t) => {
   const options = fixture(t)
-  for (const path of ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/real-model.mjs']) {
+  for (const path of [
+    'cloud/node_modules',
+    'cloud/apps/project-assistant/scripts/real-model.mjs'
+  ]) {
     mkdirSync(join(options.root, path), { recursive: true })
   }
   Object.assign(options.env, {
-    PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'secret', PROJECT_ASSISTANT_MODEL: 'test-model'
+    PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'secret',
+    PROJECT_ASSISTANT_MODEL: 'test-model'
   })
   const report = inspectAcceptanceReadiness({ ...options, target: 'model' })
   assert.equal(report.status, 'prerequisites-present')
   assert.equal(report.acceptance, 'not-executed')
-  assert.equal(report.checks[0].next.command, 'pnpm --filter @orca-cloud/project-assistant test:real-model')
+  assert.equal(
+    report.checks[0].next.command,
+    'pnpm --filter @orca-cloud/project-assistant test:real-model'
+  )
 })
 
 test('rejects business databases and credential-bearing malformed URLs without logging them', (t) => {
   const options = fixture(t)
-  for (const value of ['postgres://user:private@host/business', 'https://private.example/project_assistant_p02_safe', 'postgres://private@']) {
+  for (const value of [
+    'postgres://user:private@host/business',
+    'https://private.example/project_assistant_p02_safe',
+    'postgres://private@'
+  ]) {
     options.env.PROJECT_ASSISTANT_TEST_DATABASE_URL = value
     const report = inspectAcceptanceReadiness({ ...options, target: 'postgres' })
     assert.equal(report.status, 'blocked')
     assert.equal(report.checks[0].blockers.length, 1)
     assert.equal(JSON.stringify(report).includes('private'), false)
   }
-  options.env.PROJECT_ASSISTANT_TEST_DATABASE_URL = 'postgres://user:private@host/project_assistant_p02_safe'
-  assert.deepEqual(inspectAcceptanceReadiness({ ...options, target: 'postgres' }).checks[0].blockers, [])
+  options.env.PROJECT_ASSISTANT_TEST_DATABASE_URL =
+    'postgres://user:private@host/project_assistant_p02_safe'
+  assert.deepEqual(
+    inspectAcceptanceReadiness({ ...options, target: 'postgres' }).checks[0].blockers,
+    []
+  )
 })
 
 test('does not equate keyword transport with semantic readiness', (t) => {
@@ -73,7 +88,10 @@ test('desktop command explicitly enables the existing real Auth test', (t) => {
 test('requires background launch and rejects an unknown target', (t) => {
   const options = fixture(t)
   options.env = {}
-  assert.match(inspectAcceptanceReadiness({ ...options, target: 'model' }).checks[0].blockers[0], /ORCA_BACKGROUND_LAUNCH/)
+  assert.match(
+    inspectAcceptanceReadiness({ ...options, target: 'model' }).checks[0].blockers[0],
+    /ORCA_BACKGROUND_LAUNCH/
+  )
   const report = inspectAcceptanceReadiness({ ...options, target: 'typo' })
   assert.equal(report.status, 'invalid-target')
   assert.equal(report.acceptance, 'not-executed')

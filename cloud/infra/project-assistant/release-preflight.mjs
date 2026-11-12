@@ -5,49 +5,71 @@ import { parseArgs, parseEnv } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-const reject = (reason) => { throw new Error(reason) }
+const reject = (reason) => {
+  throw new Error(reason)
+}
 
 async function readPrivateFile(path) {
   const info = await stat(path)
-  if (!info.isFile() || (process.platform !== 'win32' && (info.mode & 0o077)))
+  if (!info.isFile() || (process.platform !== 'win32' && info.mode & 0o077))
     reject('private-file-permissions')
   return readFile(path, 'utf8')
 }
 
 async function loadArtifact(root) {
-  await Promise.all(['index.js', 'postgres/migrate.js'].map(async (name) => {
-    if (!(await stat(join(root, 'dist', name))).isFile()) reject('artifact-incomplete')
-  }))
+  await Promise.all(
+    ['index.js', 'postgres/migrate.js'].map(async (name) => {
+      if (!(await stat(join(root, 'dist', name))).isFile()) reject('artifact-incomplete')
+    })
+  )
   const config = await import(pathToFileURL(join(root, 'dist/config.js')).href)
   const { migrations } = await import(pathToFileURL(join(root, 'dist/postgres/migrations.js')).href)
   if (!Array.isArray(migrations) || migrations.length === 0) reject('migration-registry-invalid')
   const registry = migrations.map((migration, index) => {
-    if (migration.version !== index + 1 || typeof migration.name !== 'string' ||
-        typeof migration.sql !== 'string' || !/^[a-f0-9]{64}$/.test(migration.checksum) ||
-        digest(migration.sql) !== migration.checksum) reject('migration-registry-invalid')
+    if (
+      migration.version !== index + 1 ||
+      typeof migration.name !== 'string' ||
+      typeof migration.sql !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(migration.checksum) ||
+      digest(migration.sql) !== migration.checksum
+    )
+      reject('migration-registry-invalid')
     return { version: migration.version, name: migration.name, checksum: migration.checksum }
   })
   return { config, registry }
 }
 
 function sameMigration(left, right) {
-  return left?.version === right?.version && left?.name === right?.name &&
+  return (
+    left?.version === right?.version &&
+    left?.name === right?.name &&
     left?.checksum === right?.checksum
+  )
 }
 
 function checkDatabaseRoles(runtimeUrl, migrationUrl) {
   const runtime = new URL(runtimeUrl)
   const migration = new URL(migrationUrl)
-  if (runtime.hostname !== migration.hostname || runtime.port !== migration.port ||
-      runtime.pathname !== migration.pathname || runtime.search !== migration.search)
+  if (
+    runtime.hostname !== migration.hostname ||
+    runtime.port !== migration.port ||
+    runtime.pathname !== migration.pathname ||
+    runtime.search !== migration.search
+  )
     reject('database-target-mismatch')
-  if (decodeURIComponent(runtime.username) === decodeURIComponent(migration.username)) reject('database-roles-not-separated')
+  if (decodeURIComponent(runtime.username) === decodeURIComponent(migration.username))
+    reject('database-roles-not-separated')
 }
 
 async function verifyBackup(backupPath, evidencePath, previousVersion, now) {
   const info = await stat(backupPath)
-  if (!info.isFile() || info.size === 0 || now - info.mtimeMs > 86_400_000 ||
-      info.mtimeMs > now || (process.platform !== 'win32' && (info.mode & 0o077)))
+  if (
+    !info.isFile() ||
+    info.size === 0 ||
+    now - info.mtimeMs > 86_400_000 ||
+    info.mtimeMs > now ||
+    (process.platform !== 'win32' && info.mode & 0o077)
+  )
     reject('backup-invalid')
   const hash = createHash('sha256')
   // Hash incrementally so a production dump does not enter memory all at once.
@@ -56,25 +78,42 @@ async function verifyBackup(backupPath, evidencePath, previousVersion, now) {
   const backupSha256 = hash.digest('hex')
   const evidence = JSON.parse(await readPrivateFile(evidencePath))
   const restoredAt = Date.parse(evidence.restoredAt)
-  if (evidence.backupSha256 !== backupSha256 || evidence.schemaVersion !== previousVersion ||
-      evidence.result !== 'passed' || !Number.isFinite(restoredAt) || restoredAt > now ||
-      now - restoredAt > 86_400_000 || restoredAt < info.mtimeMs ||
-      (previousVersion === 0 ? evidence.businessSchemaAbsent !== true :
-        evidence.projectRead !== true || evidence.contextRead !== true || evidence.planRead !== true))
+  if (
+    evidence.backupSha256 !== backupSha256 ||
+    evidence.schemaVersion !== previousVersion ||
+    evidence.result !== 'passed' ||
+    !Number.isFinite(restoredAt) ||
+    restoredAt > now ||
+    now - restoredAt > 86_400_000 ||
+    restoredAt < info.mtimeMs ||
+    (previousVersion === 0
+      ? evidence.businessSchemaAbsent !== true
+      : evidence.projectRead !== true ||
+        evidence.contextRead !== true ||
+        evidence.planRead !== true)
+  )
     reject('restore-evidence-invalid')
   return backupSha256
 }
 
 export async function prepareRelease(options, now = Date.now()) {
   const candidate = await loadArtifact(resolve(options.candidate))
-  if (Boolean(options.previous) === Boolean(options.initialRelease)) reject('previous-release-required')
-  const previous = options.initialRelease ? { registry: [] } : await loadArtifact(resolve(options.previous))
-  if (previous.registry.length > candidate.registry.length ||
-      previous.registry.some((migration, index) => !sameMigration(migration, candidate.registry[index])))
+  if (Boolean(options.previous) === Boolean(options.initialRelease))
+    reject('previous-release-required')
+  const previous = options.initialRelease
+    ? { registry: [] }
+    : await loadArtifact(resolve(options.previous))
+  if (
+    previous.registry.length > candidate.registry.length ||
+    previous.registry.some(
+      (migration, index) => !sameMigration(migration, candidate.registry[index])
+    )
+  )
     reject('migration-history-changed')
   const runtimeEnv = parseEnv(await readPrivateFile(options.runtimeEnv))
   const migrationEnv = parseEnv(await readPrivateFile(options.migrationEnv))
-  if ('PROJECT_ASSISTANT_MIGRATION_DATABASE_URL' in runtimeEnv) reject('runtime-contains-migration-credential')
+  if ('PROJECT_ASSISTANT_MIGRATION_DATABASE_URL' in runtimeEnv)
+    reject('runtime-contains-migration-credential')
   if (Object.keys(migrationEnv).some((key) => key !== 'PROJECT_ASSISTANT_MIGRATION_DATABASE_URL'))
     reject('migration-env-not-isolated')
   const config = candidate.config.loadConfig(runtimeEnv)
@@ -85,15 +124,22 @@ export async function prepareRelease(options, now = Date.now()) {
   if (config.backend.memory.kind !== 'enabled') reject('memory-disabled')
   if (config.backend.realtime.kind !== 'enabled') reject('realtime-disabled')
   checkDatabaseRoles(config.backend.databaseUrl, migration.databaseUrl)
-  const backupSha256 = await verifyBackup(options.backup, options.restoreEvidence,
-    previous.registry.at(-1)?.version ?? 0, now)
+  const backupSha256 = await verifyBackup(
+    options.backup,
+    options.restoreEvidence,
+    previous.registry.at(-1)?.version ?? 0,
+    now
+  )
   return {
     event: 'project_assistant_release_prepared',
     scope: 'offline-development-preflight',
     previousSchemaVersion: previous.registry.at(-1)?.version ?? 0,
     candidateSchemaVersion: candidate.registry.at(-1).version,
-    rollback: options.initialRelease ? 'restore-backup-and-remove-candidate' : previous.registry.length === candidate.registry.length
-      ? 'previous-binary-after-runtime-verification' : 'restore-backup-before-previous-binary',
+    rollback: options.initialRelease
+      ? 'restore-backup-and-remove-candidate'
+      : previous.registry.length === candidate.registry.length
+        ? 'previous-binary-after-runtime-verification'
+        : 'restore-backup-before-previous-binary',
     backupSha256,
     migrations: candidate.registry,
     limits: config.backend.limits,
@@ -104,15 +150,29 @@ export async function prepareRelease(options, now = Date.now()) {
 
 export async function runCli(args = process.argv.slice(2)) {
   try {
-    const { values } = parseArgs({ args, options: Object.fromEntries(
-      ['candidate', 'previous', 'runtime-env', 'migration-env', 'backup', 'restore-evidence']
-        .map((name) => [name, { type: 'string' }]).concat([['initial-release', { type: 'boolean' }]])) })
-    if (['candidate', 'runtime-env', 'migration-env', 'backup', 'restore-evidence'].some((name) => !values[name]))
+    const { values } = parseArgs({
+      args,
+      options: Object.fromEntries(
+        ['candidate', 'previous', 'runtime-env', 'migration-env', 'backup', 'restore-evidence']
+          .map((name) => [name, { type: 'string' }])
+          .concat([['initial-release', { type: 'boolean' }]])
+      )
+    })
+    if (
+      ['candidate', 'runtime-env', 'migration-env', 'backup', 'restore-evidence'].some(
+        (name) => !values[name]
+      )
+    )
       reject('arguments-required')
-    const report = await prepareRelease({ candidate: values.candidate, previous: values.previous,
+    const report = await prepareRelease({
+      candidate: values.candidate,
+      previous: values.previous,
       initialRelease: values['initial-release'],
-      runtimeEnv: values['runtime-env'], migrationEnv: values['migration-env'],
-      backup: values.backup, restoreEvidence: values['restore-evidence'] })
+      runtimeEnv: values['runtime-env'],
+      migrationEnv: values['migration-env'],
+      backup: values.backup,
+      restoreEvidence: values['restore-evidence']
+    })
     process.stdout.write(JSON.stringify(report) + '\n')
     return 0
   } catch {

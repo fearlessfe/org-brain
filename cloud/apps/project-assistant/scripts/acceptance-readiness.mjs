@@ -9,14 +9,24 @@ const auth = ['PROJECT_ASSISTANT_AUTH_URL', 'PROJECT_ASSISTANT_AUTH_ANON_KEY']
 const definitions = {
   postgres: {
     required: ['PROJECT_ASSISTANT_TEST_DATABASE_URL'],
-    files: ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/check-postgres-test-env.mjs'],
+    files: [
+      'cloud/node_modules',
+      'cloud/apps/project-assistant/scripts/check-postgres-test-env.mjs'
+    ],
     cwd: 'cloud',
-    command: 'pnpm --filter @orca-cloud/project-assistant test:postgres --maxWorkers=1 --no-file-parallelism',
+    command:
+      'pnpm --filter @orca-cloud/project-assistant test:postgres --maxWorkers=1 --no-file-parallelism',
     scope: 'Isolated PostgreSQL behavior; no external identity, model, memory, or Electron'
   },
   auth: {
-    required: [...auth, 'PROJECT_ASSISTANT_AUTH_SERVICE_ROLE_KEY', 'PROJECT_ASSISTANT_AUTH_JWT_SECRET',
-      'PROJECT_ASSISTANT_AUTH_ISSUER', 'PROJECT_ASSISTANT_AUTH_AUDIENCE', 'PROJECT_ASSISTANT_AUTH_MAILPIT_URL'],
+    required: [
+      ...auth,
+      'PROJECT_ASSISTANT_AUTH_SERVICE_ROLE_KEY',
+      'PROJECT_ASSISTANT_AUTH_JWT_SECRET',
+      'PROJECT_ASSISTANT_AUTH_ISSUER',
+      'PROJECT_ASSISTANT_AUTH_AUDIENCE',
+      'PROJECT_ASSISTANT_AUTH_MAILPIT_URL'
+    ],
     files: ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/real-auth.mjs'],
     cwd: 'cloud',
     command: 'pnpm --filter @orca-cloud/project-assistant test:real-auth',
@@ -27,10 +37,15 @@ const definitions = {
     files: ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/real-model.mjs'],
     cwd: 'cloud',
     command: 'pnpm --filter @orca-cloud/project-assistant test:real-model',
-    scope: 'Real adapter extraction, counting, and streaming with synthetic data; no business persistence'
+    scope:
+      'Real adapter extraction, counting, and streaming with synthetic data; no business persistence'
   },
   'memory-transport': {
-    required: ['PROJECT_ASSISTANT_MEMORY_URL', 'PROJECT_ASSISTANT_MEMORY_API_KEY', 'PROJECT_ASSISTANT_MEMORY_SERVICE_ID'],
+    required: [
+      'PROJECT_ASSISTANT_MEMORY_URL',
+      'PROJECT_ASSISTANT_MEMORY_API_KEY',
+      'PROJECT_ASSISTANT_MEMORY_SERVICE_ID'
+    ],
     files: ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/real-memory.mjs'],
     cwd: 'cloud',
     command: 'pnpm --filter @orca-cloud/project-assistant test:real-memory --transport-only',
@@ -42,20 +57,28 @@ const definitions = {
     cwd: '.',
     command: 'pnpm test src/main/project-assistant/project-assistant-real-auth.test.ts',
     environment: { ORCA_REAL_PROJECT_ASSISTANT_AUTH_TEST: '1' },
-    scope: 'Real Auth through the desktop client with an in-memory credential store; no Electron or OS keychain'
+    scope:
+      'Real Auth through the desktop client with an in-memory credential store; no Electron or OS keychain'
   },
   semantic: {
-    required: [], files: [],
-    blockers: ['Current MemoryCore adapter supports verified L0 keyword retrieval only; semantic provenance and derived deletion require implementation and real verification'],
+    required: [],
+    files: [],
+    blockers: [
+      'Current MemoryCore adapter supports verified L0 keyword retrieval only; semantic provenance and derived deletion require implementation and real verification'
+    ],
     scope: 'A18/A19 semantic recall and derived memory deletion'
   },
   realtime: {
-    required: [], files: [],
-    blockers: ['No real deployed Realtime business acceptance entry; policy deployment, private join, publishing, and revocation remain unverified'],
+    required: [],
+    files: [],
+    blockers: [
+      'No real deployed Realtime business acceptance entry; policy deployment, private join, publishing, and revocation remain unverified'
+    ],
     scope: 'A20 real Auth, business API, deployed Realtime, and two clients'
   },
   electron: {
-    required: [], files: [],
+    required: [],
+    files: [],
     blockers: ['Project assistant hidden Electron end-to-end acceptance is not implemented'],
     scope: 'Hidden Playwright CDP, real backend, OS callbacks, keychain, themes, and two windows'
   }
@@ -72,7 +95,11 @@ export function inspectAcceptanceReadiness({
 } = {}) {
   const targets = target === 'all' ? Object.keys(definitions) : [target]
   if (targets.some((name) => !Object.hasOwn(definitions, name))) {
-    return { status: 'invalid-target', acceptance: 'not-executed', targets: Object.keys(definitions) }
+    return {
+      status: 'invalid-target',
+      acceptance: 'not-executed',
+      targets: Object.keys(definitions)
+    }
   }
   const checks = targets.map((name) => {
     const definition = definitions[name]
@@ -83,9 +110,13 @@ export function inspectAcceptanceReadiness({
     if (name === 'postgres' && !missing.length) {
       try {
         const url = new URL(env.PROJECT_ASSISTANT_TEST_DATABASE_URL)
-        if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
-            !/^\/project_assistant_p02_[a-zA-Z0-9_]+$/.test(url.pathname)) {
-          blockers.push('PostgreSQL test URL must name an isolated project_assistant_p02_* control database')
+        if (
+          !['postgres:', 'postgresql:'].includes(url.protocol) ||
+          !/^\/project_assistant_p02_[a-zA-Z0-9_]+$/.test(url.pathname)
+        ) {
+          blockers.push(
+            'PostgreSQL test URL must name an isolated project_assistant_p02_* control database'
+          )
         }
       } catch {
         blockers.push('PostgreSQL test URL is invalid')
@@ -96,16 +127,29 @@ export function inspectAcceptanceReadiness({
     }
     return {
       target: name,
-      status: missing.length || missingFiles.length || blockers.length ? 'blocked' : 'prerequisites-present',
-      missing, missingFiles, blockers,
+      status:
+        missing.length || missingFiles.length || blockers.length
+          ? 'blocked'
+          : 'prerequisites-present',
+      missing,
+      missingFiles,
+      blockers,
       scope: definition.scope,
-      ...(definition.command ? {
-        next: { cwd: definition.cwd, environment: { ORCA_BACKGROUND_LAUNCH: '1', ...definition.environment }, command: definition.command }
-      } : {})
+      ...(definition.command
+        ? {
+            next: {
+              cwd: definition.cwd,
+              environment: { ORCA_BACKGROUND_LAUNCH: '1', ...definition.environment },
+              command: definition.command
+            }
+          }
+        : {})
     }
   })
   return {
-    status: checks.some((check) => check.status === 'blocked') ? 'blocked' : 'prerequisites-present',
+    status: checks.some((check) => check.status === 'blocked')
+      ? 'blocked'
+      : 'prerequisites-present',
     acceptance: 'not-executed',
     note: 'Read-only prerequisite check. No configuration values are emitted. No network requests or child processes run. The real entry validates configuration and builds artifacts.',
     checks
