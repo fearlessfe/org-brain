@@ -38,3 +38,18 @@
 密钥不得输出、复制进任务文本或普通文件；不复制根 .env 给 worktree。真实模型配置由集成负责人后续安全注入；本轮 GLM 适配器已验证不等于本任务真实业务验收。MemoryCore embedding 未启用，P07 未开始，不伪造语义成功。
 
 交付本任务代码提交及 cloud/docs/project-assistant-evidence/Pxx.md：写清实现范围、具体测试和退出码、A 编号、未执行项、待集成文件/调用签名、清理情况；提交后发回 SHA。不得把 fixture、跳过测试、模块测试等同于完整 MVP 验收。没有明确分派不得再启动子任务或子 agent。
+
+## 本轮启动记录
+
+已创建并启动三个独立执行会话：`/root/p05_generation`、`/root/p06_context`、`/root/p12_realtime`，均已读交接并进入实现。P11 分支和工作目录已准备，但尚未启动会话；没有把它算作第四个同时执行者。
+
+分派提交 `9de1160758`；公共接口增量 `bb528f68fe` 已交三个执行者 cherry-pick。该增量把内部 complete 提交改为正文和用量，由数据库分配消息 ID/序号；新增有界 ProjectChangePageSchema。契约 8 项测试与服务 typecheck 通过。
+
+冻结的协作接口：
+- P05 已校验 claim 的事务内调用 P06 `applyContextPatch({client,identity,projectId,expectedVersion,patch})` 和 `persistContextSnapshot({client,identity,snapshot})`。
+- P06 最终快照持久化重新检查当前背景版本；SQL 003 的 attempt 外键依赖 P05 SQL 002。
+- P05/P06 注入 P12 `recordProjectChange({client,projectId,kind}):Promise<void>`，同事务写通知日志，后台发布；锁顺序为项目先于 turn/attempt。
+- P12 补读路由 `POST /v1/project-assistant/projects/:projectId/changes`，body `{after}`，返回 ProjectChangePageSchema；所有提醒都先重新鉴权补读后再更新 renderer。
+- 现有公开 Realtime 入口只转发 WebSocket。publisher 使用可信服务端 `PROJECT_ASSISTANT_REALTIME_PUBLISH_URL` 指向内网 `/api/broadcast`，不改共享 nginx。私有频道授权缓存限制单独记录，不能宣称撤权会立即断开服务端旧连接。
+
+本记录证明任务已经启动和接口已对齐，不是第二批开发完成报告。各任务最终证据和代码待执行者交回；本轮没有部署或修改共享服务。
