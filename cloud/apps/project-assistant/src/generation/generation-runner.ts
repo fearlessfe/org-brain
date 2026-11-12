@@ -67,7 +67,7 @@ export function createGenerationRunner(options: {
         identity: input.identity,
         input: { turnId: input.turnId }
       })
-      if (turn.kind === 'error') return turn
+      if (turn.kind === 'error') return failure(turn.error)
       if (turn.value.mode.kind !== 'chat') {
         if (!options.model.countTokens)
           return failure({
@@ -85,7 +85,7 @@ export function createGenerationRunner(options: {
         snapshot = planInput.value
       }
       const saved = await options.domain.commit({ claim, change: { kind: 'snapshot', snapshot } })
-      if (saved.kind === 'error') return saved
+      if (saved.kind === 'error') return failure(saved.error)
       let text = '',
         checkpoint = saved.value.sequence,
         lastCheckpoint = 0
@@ -119,7 +119,7 @@ export function createGenerationRunner(options: {
             })
           if (Date.now() - lastCheckpoint >= 100) {
             const saved = await flush()
-            if (saved.kind === 'error') return saved
+            if (saved.kind === 'error') return failure(saved.error)
           }
         } else if (event.kind === 'error') return failure(event.error)
         else {
@@ -130,7 +130,7 @@ export function createGenerationRunner(options: {
               retryable: true
             })
           const saved = await flush()
-          if (saved.kind === 'error') return saved
+          if (saved.kind === 'error') return failure(saved.error)
           const completed = await options.domain.commit({
             claim,
             change: { kind: 'complete', text, usage: event.usage, plan: null }
