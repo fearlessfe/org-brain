@@ -4,6 +4,7 @@ import {
   OperationSchemas,
   SessionSchema,
   TurnEventSchema,
+  ProjectChangeSchema,
   WatchTurnSchema,
   WatchProjectSchema,
   type ProjectAssistantBridge,
@@ -12,7 +13,8 @@ import {
 import {
   PROJECT_ASSISTANT_IPC,
   SubscriptionIdSchema,
-  TurnSubscriptionEventSchema
+  SubscriptionEventSchema,
+  isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
 
 type Parser<T> = { parse(value: unknown): T }
@@ -90,6 +92,72 @@ export function createProjectAssistantBridge(
       }
     }
   }
+  function watch<I, T>(options: {
+    channel: string
+    input: Parser<I>
+    output: Parser<T>
+    matches(value: T, input: I): boolean
+    terminal(value: T): boolean
+  }) {
+    return async (raw: unknown, listener: (value: Result<T>) => void) => {
+      let input: I
+      try {
+        input = options.input.parse(raw)
+      } catch {
+        return invalidResponse
+      }
+      const subscriptionId = crypto.randomUUID()
+      let active = true
+      function receive(_event: unknown, rawEvent: unknown) {
+        const envelope = SubscriptionEventSchema.safeParse(rawEvent)
+        if (!active || !envelope.success || envelope.data.subscriptionId !== subscriptionId) {
+          return
+        }
+        let result = parseResult(envelope.data.result, options.output)
+        if (result.kind === 'ok' && !options.matches(result.value, input)) {
+          result = invalidResponse
+        }
+        if (result.kind === 'error' || options.terminal(result.value)) {
+          unsubscribe()
+        }
+        listener(result)
+      }
+      function unsubscribe() {
+        if (!active) {
+          return
+        }
+        active = false
+        subscriptions.delete(unsubscribe)
+        ipc.removeListener(channels.event, receive)
+        void ipc.invoke(channels.unwatch, subscriptionId).catch(() => undefined)
+      }
+      subscriptions.add(unsubscribe)
+      ipc.on(channels.event, receive)
+      try {
+        const response: unknown = await ipc.invoke(options.channel, { subscriptionId, input })
+        const result = parseResult(response, {
+          parse(value) {
+            if (
+              typeof value !== 'object' ||
+              value === null ||
+              !('subscriptionId' in value) ||
+              SubscriptionIdSchema.parse(value.subscriptionId) !== subscriptionId
+            ) {
+              throw new Error('Invalid subscription')
+            }
+            return { unsubscribe }
+          }
+        })
+        if (result.kind === 'error') {
+          unsubscribe()
+        }
+        return result
+      } catch {
+        unsubscribe()
+        return invalidResponse
+      }
+    }
+  }
   return {
     getSession: operation('getSession', AuthOperationSchemas.getSession),
     signIn: operation('signIn', AuthOperationSchemas.signIn),
@@ -119,77 +187,20 @@ export function createProjectAssistantBridge(
     listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
     getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
     getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
-    async watchTurn(raw, listener) {
-      let input: ReturnType<typeof WatchTurnSchema.parse>
-      try {
-        input = WatchTurnSchema.parse(raw)
-      } catch {
-        return invalidResponse
-      }
-      const subscriptionId = crypto.randomUUID()
-      let active = true
-      function receive(_event: unknown, rawEvent: unknown) {
-        const envelope = TurnSubscriptionEventSchema.safeParse(rawEvent)
-        if (!active || !envelope.success || envelope.data.subscriptionId !== subscriptionId) {
-          return
-        }
-        const result = parseResult(envelope.data.result, TurnEventSchema)
-        if (result.kind === 'ok' && result.value.turnId !== input.turnId) {
-          listener(invalidResponse)
-          return
-        }
-        listener(result)
-      }
-      function unsubscribe() {
-        if (!active) {
-          return
-        }
-        active = false
-        subscriptions.delete(unsubscribe)
-        ipc.removeListener(channels.event, receive)
-        void ipc.invoke(channels.unwatch, subscriptionId).catch(() => undefined)
-      }
-      subscriptions.add(unsubscribe)
-      ipc.on(channels.event, receive)
-      try {
-        const response: unknown = await ipc.invoke(channels.watchTurn, { subscriptionId, input })
-        const result = parseResult(response, {
-          parse(value) {
-            if (
-              typeof value !== 'object' ||
-              value === null ||
-              !('subscriptionId' in value) ||
-              SubscriptionIdSchema.parse(value.subscriptionId) !== subscriptionId
-            ) {
-              throw new Error('Invalid subscription')
-            }
-            return { unsubscribe }
-          }
-        })
-        if (result.kind === 'error') {
-          unsubscribe()
-        }
-        return result
-      } catch {
-        unsubscribe()
-        return invalidResponse
-      }
-    },
-    async watchProject(raw) {
-      try {
-        WatchProjectSchema.parse(raw)
-      } catch {
-        return invalidResponse
-      }
-      return {
-        kind: 'error',
-        error: {
-          code: 'unsupported-capability',
-          message: 'Project notifications are not available',
-          retryable: false
-        }
-      }
-    },
+    watchTurn: watch({
+      channel: channels.watchTurn,
+      input: WatchTurnSchema,
+      output: TurnEventSchema,
+      matches: (value, input) => value.turnId === input.turnId,
+      terminal: isTerminalTurnEvent
+    }),
+    watchProject: watch({
+      channel: channels.watchProject,
+      input: WatchProjectSchema,
+      output: ProjectChangeSchema,
+      matches: (value, input) => value.projectId === input.projectId,
+      terminal: () => false
+    }),
     onSessionChanged(listener) {
       function receive(_event: unknown, raw: unknown) {
         const session = SessionSchema.safeParse(raw)

@@ -24,9 +24,9 @@
 
 领域动作使用 `POST /v1/project-assistant/operations/:operation`；输入/输出分别通过该 OperationSchemas 校验。JSON 读取复用有界 response-body 实现。字段、任意 URL、文件路径或身份不能穿透操作 schema。
 
-turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次无法恢复后返回可重试错误。连接超时也触发补读；账号切换与 unsubscribe 会关闭连接。P05 尚需提供真实持久化服务，当前回放行为由真实 loopback HTTP/SSE fixture 验证。
+turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次无法恢复后返回可重试错误。连接建立超时也触发补读；成功建立 SSE 后不再套用普通请求超时，JSON 请求仍限制完整响应读取时间；账号切换与 unsubscribe 会关闭连接。P05 尚需提供真实持久化服务，当前回放行为由真实 loopback HTTP/SSE fixture 验证。
 
-P12 的 watchProject 使用私有 Realtime 提醒并从业务 API 鉴权补读，周期补读恢复遗漏通知；账号切换和退出中止旧订阅。未配置 Realtime URL 时明确返回 unsupported-capability。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
+P12 的 watchProject 使用私有 Realtime 提醒并从业务 API 鉴权补读，周期补读恢复遗漏通知；账号切换和退出中止旧订阅。桌面 IPC/preload 复用 turn 的发送者校验、订阅限额和所有权清理；turn 终态或订阅错误自动移除 preload 监听器。未配置 Realtime URL 时明确返回 unsupported-capability。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
 
 ## 验证
 

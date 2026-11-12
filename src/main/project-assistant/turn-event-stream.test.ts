@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import { createProjectAssistantClient } from './project-assistant-client'
 import { describe, expect, it } from 'vitest'
 import {
   WatchTurnSchema,
@@ -66,6 +68,33 @@ describe('project assistant SSE', () => {
     expect(paths.every((path) => path.endsWith('/events'))).toBe(true)
     if (subscription.kind === 'ok') {
       subscription.value.unsubscribe()
+    }
+  })
+  it('delivers a delayed terminal event on one idle connection beyond the request timeout', async () => {
+    let connections = 0
+    const f = await fixture(async (_request, response) => {
+      connections++
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.flushHeaders()
+      await delay(600)
+      response.end(frame(1, true))
+    }, memoryStore(stored()))
+    const client = createProjectAssistantClient({
+      config: { ...f.config, timeoutMs: 100 },
+      credentialStore: memoryStore(stored())
+    })
+    try {
+      const result = await new Promise<Result<TurnEvent>>((resolve, reject) => {
+        void client.bridge.watchTurn({ turnId: TURN_ID }, resolve).then((subscription) => {
+          if (subscription.kind === 'error') {
+            reject(subscription.error)
+          }
+        }, reject)
+      })
+      expect(result).toEqual({ kind: 'ok', value: event(1, true) })
+      expect(connections).toBe(1)
+    } finally {
+      client.dispose()
     }
   })
   it('rejects a stream whose cursor belongs to another turn', async () => {

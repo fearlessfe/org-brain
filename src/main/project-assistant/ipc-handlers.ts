@@ -2,12 +2,16 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import {
   AuthOperationSchemas,
   OperationSchemas,
+  WatchProjectSchema,
+  type Result,
+  type ProjectChange,
   WatchTurnSchema
 } from '@orca-cloud/project-assistant-contract'
 import {
   PROJECT_ASSISTANT_IPC,
   SubscriptionIdSchema,
-  TurnSubscriptionRequestSchema
+  SubscriptionRequestSchema,
+  isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
 import type { ProjectAssistantClient } from './project-assistant-client'
 import { clientError, failure, parseInput, resultOf } from './client-protocol'
@@ -132,59 +136,82 @@ export function registerProjectAssistantIpc(input: {
       return failure(error)
     }
   })
-  input.ipcMain.handle(channels.watchTurn, (event, raw: unknown) =>
-    resultOf(async () => {
-      authorize(event)
-      if (!client) {
-        throw clientError('unsupported-capability', 'Project assistant is not configured')
-      }
-      const request = TurnSubscriptionRequestSchema.parse(raw)
-      const key = `${event.sender.id}:${request.subscriptionId}`
-      if (watches.size + pending.size >= 64) {
-        throw clientError('quota-exceeded', 'Too many event subscriptions')
-      }
-      if (watches.has(key) || pending.has(key)) {
-        throw clientError('invalid-input', 'Duplicate subscription')
-      }
-      pending.set(key, event.sender.id)
-      let finished = false
-      try {
-        const result = await client.bridge.watchTurn(
-          WatchTurnSchema.parse(request.input),
-          (value) => {
+  function registerWatch<T>(
+    channel: string,
+    subscribe: (
+      raw: unknown,
+      listener: (value: Result<T>) => void
+    ) => Promise<Result<{ unsubscribe(): void }>>,
+    terminal: (value: T) => boolean
+  ) {
+    input.ipcMain.handle(channel, (event, raw: unknown) =>
+      resultOf(async () => {
+        authorize(event)
+        if (!client) {
+          throw clientError('unsupported-capability', 'Project assistant is not configured')
+        }
+        const request = SubscriptionRequestSchema.parse(raw)
+        const key = `${event.sender.id}:${request.subscriptionId}`
+        if (watches.size + pending.size >= 64) {
+          throw clientError('quota-exceeded', 'Too many event subscriptions')
+        }
+        if (watches.has(key) || pending.has(key)) {
+          throw clientError('invalid-input', 'Duplicate subscription')
+        }
+        pending.set(key, event.sender.id)
+        let finished = false
+        try {
+          const result = await subscribe(request.input, (value) => {
             if ((pending.has(key) || watches.has(key)) && permitted(event)) {
               event.sender.send(channels.event, {
                 subscriptionId: request.subscriptionId,
                 result: value
               })
             }
-            if (
-              value.kind === 'error' ||
-              ((value.value.event.kind === 'state' || value.value.event.kind === 'checkpoint') &&
-                ['completed', 'cancelled', 'failed', 'interrupted'].includes(
-                  value.value.event.state.kind
-                ))
-            ) {
+            if (value.kind === 'error' || terminal(value.value)) {
               finished = true
+              watches.get(key)?.unsubscribe()
               watches.delete(key)
             }
+          })
+          if (result.kind === 'error') {
+            throw clientError(result.error.code, result.error.message, result.error.retryable)
           }
-        )
-        if (result.kind === 'error') {
-          throw clientError(result.error.code, result.error.message, result.error.retryable)
-        }
-        if (!pending.has(key) || !permitted(event)) {
-          result.value.unsubscribe()
-          throw clientError('cancelled', 'Subscription cancelled')
-        }
-        if (!finished) {
+          if (finished) {
+            result.value.unsubscribe()
+            return { subscriptionId: request.subscriptionId }
+          }
+          if (!pending.has(key) || !permitted(event)) {
+            result.value.unsubscribe()
+            throw clientError('cancelled', 'Subscription cancelled')
+          }
           watches.set(key, { owner: event.sender.id, unsubscribe: result.value.unsubscribe })
+          return { subscriptionId: request.subscriptionId }
+        } finally {
+          pending.delete(key)
         }
-        return { subscriptionId: request.subscriptionId }
-      } finally {
-        pending.delete(key)
+      })
+    )
+  }
+  registerWatch(
+    channels.watchTurn,
+    (raw, listener) => {
+      if (!client) {
+        throw clientError('unsupported-capability', 'Project assistant is not configured')
       }
-    })
+      return client.bridge.watchTurn(WatchTurnSchema.parse(raw), listener)
+    },
+    isTerminalTurnEvent
+  )
+  registerWatch<ProjectChange>(
+    channels.watchProject,
+    (raw, listener) => {
+      if (!client) {
+        throw clientError('unsupported-capability', 'Project assistant is not configured')
+      }
+      return client.bridge.watchProject(WatchProjectSchema.parse(raw), listener)
+    },
+    () => false
   )
   input.ipcMain.handle(channels.unwatch, (event, raw: unknown) =>
     resultOf(async () => {
@@ -227,6 +254,7 @@ export function registerProjectAssistantIpc(input: {
     for (const channel of [
       channels.invoke,
       channels.watchTurn,
+      channels.watchProject,
       channels.unwatch,
       channels.subscribeSession
     ]) {

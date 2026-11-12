@@ -123,6 +123,8 @@ export async function commitGeneration(input: {
   }
   if (change.kind === 'complete') {
     if (record.turn.attempt.state.kind !== 'streaming') fail('attempt-conflict')
+    if (record.turn.mode.kind === 'chat' && record.contextVersion !== project.contextVersion)
+      fail('version-conflict', project.contextVersion)
     const text = z.string().min(1).max(128_000).parse(change.text)
     if (text !== record.text) fail('invalid-input')
     const usage = UsageSchema.parse(change.usage)

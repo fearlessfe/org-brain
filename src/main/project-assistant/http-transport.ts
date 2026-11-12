@@ -12,47 +12,57 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
     headers?: Record<string, string>
     signal: AbortSignal
   }): Promise<Response> {
-    const base = input.kind === 'auth' ? config.authUrl : config.apiUrl
-    const response = await request(`${base}${input.path}`, {
-      method: input.method ?? 'POST',
-      redirect: 'error',
-      credentials: 'omit',
-      signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)]),
-      headers: {
-        ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),
-        ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
-        ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...input.headers
-      },
-      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) })
-    })
-    if (!response.ok) {
-      const value: unknown = await readFetchResponseTextWithinLimit(response, 64_000)
-        .then((text) => JSON.parse(text))
-        .catch(() => null)
-      const error = input.kind === 'api' ? parseApiError(value) : undefined
-      if (error) {
-        throw new AssistantClientError(error)
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), config.timeoutMs)
+    timer.unref()
+    try {
+      const base = input.kind === 'auth' ? config.authUrl : config.apiUrl
+      const response = await request(`${base}${input.path}`, {
+        method: input.method ?? 'POST',
+        redirect: 'error',
+        credentials: 'omit',
+        signal: AbortSignal.any([input.signal, deadline.signal]),
+        headers: {
+          ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),
+          ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
+          ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...input.headers
+        },
+        ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) })
+      })
+      if (!response.ok) {
+        const value: unknown = await readFetchResponseTextWithinLimit(response, 64_000)
+          .then((text) => JSON.parse(text))
+          .catch(() => null)
+        const error = input.kind === 'api' ? parseApiError(value) : undefined
+        if (error) {
+          throw new AssistantClientError(error)
+        }
+        if (
+          response.status === 401 ||
+          response.status === 403 ||
+          (input.kind === 'auth' && response.status === 400)
+        ) {
+          throw clientError('unauthenticated', 'Authentication required')
+        }
+        throw clientError(
+          'service-unavailable',
+          'Project assistant request failed',
+          response.status >= 500
+        )
       }
-      if (
-        response.status === 401 ||
-        response.status === 403 ||
-        (input.kind === 'auth' && response.status === 400)
-      ) {
-        throw clientError('unauthenticated', 'Authentication required')
-      }
-      throw clientError(
-        'service-unavailable',
-        'Project assistant request failed',
-        response.status >= 500
-      )
+      return response
+    } finally {
+      clearTimeout(timer)
     }
-    return response
   }
   return {
     open,
     async json(input: Parameters<typeof open>[0]): Promise<unknown> {
-      const response = await open(input)
+      const response = await open({
+        ...input,
+        signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)])
+      })
       const text = await readFetchResponseTextWithinLimit(response, 2_000_000)
       return text ? JSON.parse(text) : null
     }

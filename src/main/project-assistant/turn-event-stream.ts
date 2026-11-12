@@ -9,6 +9,7 @@ import {
   type TurnEvent
 } from '@orca-cloud/project-assistant-contract'
 import { AssistantClientError, clientError, failure, resultOf } from './client-protocol'
+import { isTerminalTurnEvent } from '../../shared/project-assistant-ipc'
 import type { HttpTransport } from './http-transport'
 import type { SessionOwner } from './session-owner'
 
@@ -124,10 +125,7 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
         }
         sequence = event.sequence
         retries = 0
-        if (
-          (event.event.kind === 'state' || event.event.kind === 'checkpoint') &&
-          ['completed', 'cancelled', 'failed', 'interrupted'].includes(event.event.state.kind)
-        ) {
+        if (isTerminalTurnEvent(event)) {
           terminal = true
         }
         listener({ kind: 'ok', value: event })
