@@ -1,0 +1,57 @@
+import {
+  ProjectIdSchema,
+  type ConversationId,
+  type Identity,
+  type ProjectId
+} from '@orca-cloud/project-assistant-contract'
+import type { PoolClient } from 'pg'
+import { z } from 'zod'
+import { fail } from './domain-error.js'
+import { PositionedProjectSchema, projectColumns } from './domain-rows.js'
+
+export async function requireProject(input: {
+  client: PoolClient
+  identity: Identity
+  projectId: ProjectId
+  write?: boolean
+}) {
+  const result = await input.client.query<Record<string, unknown>>(
+    `SELECT ${projectColumns} FROM project_assistant.projects p
+     JOIN project_assistant.project_members pm ON pm.project_id = p.id
+     WHERE p.id = $1 AND pm.subject = $2 AND pm.status = 'active'
+     FOR UPDATE OF p FOR SHARE OF pm`,
+    [input.projectId, input.identity.subject]
+  )
+  if (result.rows.length === 0) fail('not-found')
+  const project = PositionedProjectSchema.parse(result.rows[0])
+  if (input.write && project.status === 'archived') fail('project-archived')
+  return project
+}
+
+export async function requireConversation(input: {
+  client: PoolClient
+  identity: Identity
+  conversationId: ConversationId
+  write?: boolean
+}) {
+  const result = await input.client.query<Record<string, unknown>>(
+    `SELECT c.project_id AS "projectId" FROM project_assistant.conversations c
+     JOIN project_assistant.conversation_participants cp ON cp.conversation_id = c.id
+     WHERE c.id = $1 AND cp.kind = 'user' AND cp.subject = $2`,
+    [input.conversationId, input.identity.subject]
+  )
+  if (result.rows.length === 0) fail('not-found')
+  const { projectId } = z.object({ projectId: ProjectIdSchema }).parse(result.rows[0])
+  const project = await requireProject({ ...input, projectId })
+  // Recheck participation after acquiring the project lock used by membership mutations.
+  const participant = await input.client.query<Record<string, unknown>>(
+    `SELECT id FROM project_assistant.conversation_participants
+     WHERE conversation_id = $1 AND kind = 'user' AND subject = $2 FOR SHARE`,
+    [input.conversationId, input.identity.subject]
+  )
+  if (participant.rows.length === 0) fail('not-found')
+  return {
+    project,
+    participantId: z.object({ id: z.string().uuid() }).parse(participant.rows[0]).id
+  }
+}
