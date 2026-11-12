@@ -21,7 +21,12 @@ export async function listMessages(
 ) {
   const page = parseCommand(OperationSchemas.listMessages.input, input)
   await requireConversation({ client, identity, conversationId: page.conversationId })
-  const scope = { kind: 'messages', subject: identity.subject, scope: page.conversationId } as const
+  const latest = page.direction === 'latest'
+  const scope = {
+    kind: 'messages',
+    subject: identity.subject,
+    scope: latest ? `latest:${page.conversationId}` : page.conversationId
+  } as const
   const cursor = readPageCursor({ ...scope, cursor: page.cursor })
   const maximum =
     cursor?.upper ??
@@ -38,15 +43,16 @@ export async function listMessages(
       await client.query<Record<string, unknown>>(
         `SELECT ${messageColumns} FROM project_assistant.messages m
      JOIN project_assistant.conversation_participants cp ON cp.id = m.participant_id AND cp.conversation_id = m.conversation_id
-     WHERE m.conversation_id = $1 AND m.sequence > $2 AND m.sequence <= $3 ORDER BY m.sequence LIMIT $4`,
-        [page.conversationId, cursor?.after ?? 0, maximum, page.limit + 1]
+     WHERE m.conversation_id = $1 AND ${latest ? '($2::bigint IS NULL OR m.sequence < $2)' : 'm.sequence > $2'}
+     AND m.sequence <= $3 ORDER BY m.sequence ${latest ? 'DESC' : 'ASC'} LIMIT $4`,
+        [page.conversationId, cursor?.after ?? (latest ? null : 0), maximum, page.limit + 1]
       )
     ).rows
   )
   const items = rows.slice(0, page.limit)
   const last = items.at(-1)
   return {
-    items,
+    items: latest ? items.toReversed() : items,
     nextCursor:
       rows.length > page.limit && last
         ? nextPageCursor({ ...scope, after: last.sequence, upper: maximum })
