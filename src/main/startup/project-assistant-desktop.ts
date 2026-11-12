@@ -10,6 +10,7 @@ import { logStartupMilestone } from './startup-diagnostics'
 const EnvironmentSchema = z.object({
   PROJECT_ASSISTANT_API_URL: z.string().min(1),
   PROJECT_ASSISTANT_AUTH_URL: z.string().min(1),
+  PROJECT_ASSISTANT_REALTIME_URL: z.string().min(1).optional(),
   PROJECT_ASSISTANT_AUTH_ANON_KEY: z.string().min(1),
   PROJECT_ASSISTANT_AUTH_CALLBACK_URL: z.string().min(1),
   PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK: z.enum(['0', '1']).default('0'),
@@ -26,6 +27,7 @@ function loadDesktopConfiguration() {
     return parseClientConfig({
       apiUrl: env.PROJECT_ASSISTANT_API_URL,
       authUrl: env.PROJECT_ASSISTANT_AUTH_URL,
+      realtimeUrl: env.PROJECT_ASSISTANT_REALTIME_URL,
       anonKey: env.PROJECT_ASSISTANT_AUTH_ANON_KEY,
       callbackUrl: env.PROJECT_ASSISTANT_AUTH_CALLBACK_URL,
       allowDevelopmentLoopback: env.PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK === '1',

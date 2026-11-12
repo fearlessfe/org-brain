@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     value: { kind: 'signed-out' }
   })),
   disposeClient: vi.fn(),
+  createClient: vi.fn((_options: unknown) => {}),
   disposeIpc: vi.fn(),
   registerIpc: vi.fn((_options: unknown) => {}),
   credentialStore: vi.fn((_options: unknown) => ({})),
@@ -25,11 +26,14 @@ vi.mock('../project-assistant/credential-store', () => ({
   createProjectAssistantCredentialStore: mocks.credentialStore
 }))
 vi.mock('../project-assistant/project-assistant-client', () => ({
-  createProjectAssistantClient: () => ({
-    bridge: {},
-    acceptAuthCallback: mocks.acceptAuthCallback,
-    dispose: mocks.disposeClient
-  })
+  createProjectAssistantClient: (options: unknown) => {
+    mocks.createClient(options)
+    return {
+      bridge: {},
+      acceptAuthCallback: mocks.acceptAuthCallback,
+      dispose: mocks.disposeClient
+    }
+  }
 }))
 vi.mock('../project-assistant/ipc-handlers', () => ({
   registerProjectAssistantIpc: (options: unknown) => {
@@ -42,6 +46,7 @@ vi.mock('./startup-diagnostics', () => ({ logStartupMilestone: mocks.diagnostics
 const variables = [
   'PROJECT_ASSISTANT_API_URL',
   'PROJECT_ASSISTANT_AUTH_URL',
+  'PROJECT_ASSISTANT_REALTIME_URL',
   'PROJECT_ASSISTANT_AUTH_ANON_KEY',
   'PROJECT_ASSISTANT_AUTH_CALLBACK_URL',
   'PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK',
@@ -125,5 +130,29 @@ describe('project assistant desktop startup', () => {
       expect(mocks.registerIpc).toHaveBeenLastCalledWith(expect.objectContaining({ client: null }))
     }
     expect(mocks.credentialStore).not.toHaveBeenCalled()
+  })
+
+  it('passes the configured private notification endpoint to the desktop client', async () => {
+    configure()
+    vi.stubEnv('PROJECT_ASSISTANT_REALTIME_URL', 'https://auth.example.test/realtime/v1/')
+    const desktop = await import('./project-assistant-desktop')
+    desktop.registerProjectAssistantDesktop()
+    expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          realtimeUrl: 'https://auth.example.test/realtime/v1'
+        })
+      })
+    )
+  })
+
+  it('rejects a notification endpoint outside the configured identity origin', async () => {
+    configure()
+    vi.stubEnv('PROJECT_ASSISTANT_REALTIME_URL', 'https://other.example.test/realtime/v1')
+    const desktop = await import('./project-assistant-desktop')
+    desktop.registerProjectAssistantDesktop()
+    expect(mocks.createClient).not.toHaveBeenCalled()
+    expect(mocks.credentialStore).not.toHaveBeenCalled()
+    expect(mocks.registerIpc).toHaveBeenCalledWith(expect.objectContaining({ client: null }))
   })
 })

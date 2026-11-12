@@ -26,7 +26,7 @@
 
 turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次无法恢复后返回可重试错误。连接超时也触发补读；账号切换与 unsubscribe 会关闭连接。P05 尚需提供真实持久化服务，当前回放行为由真实 loopback HTTP/SSE fixture 验证。
 
-P12 尚未实现；watchProject 明确返回 unsupported-capability，未伪造通知。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
+P12 的 watchProject 使用私有 Realtime 提醒并从业务 API 鉴权补读，周期补读恢复遗漏通知；账号切换和退出中止旧订阅。未配置 Realtime URL 时明确返回 unsupported-capability。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
 
 ## 验证
 
@@ -50,6 +50,7 @@ ORCA_BACKGROUND_LAUNCH=1 pnpm run check:code-quality:changed
 | `PROJECT_ASSISTANT_AUTH_URL` | 自有 Auth 根地址；开发为 `http://localhost:18900/auth/v1` |
 | `PROJECT_ASSISTANT_AUTH_ANON_KEY` | 自有 Auth 的公开客户端 key；不要使用 service-role 或 JWT 签名密钥 |
 | `PROJECT_ASSISTANT_AUTH_CALLBACK_URL` | 精确回调地址，例如 `orca://project-assistant/auth-callback`；不能含 query/hash |
+| `PROJECT_ASSISTANT_REALTIME_URL` | 可选私有通知根地址；必须与 Auth 同源，例如 `http://localhost:18900/realtime/v1`，开发 HTTP 同样要求显式启用 |
 | `PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK` | 显式设为 `1` 才允许 literal loopback 的开发 HTTP，默认 `0` |
 | `PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS` | 请求超时，默认 30000 毫秒，仍受客户端配置校验 |
 
