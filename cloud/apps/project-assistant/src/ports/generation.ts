@@ -8,7 +8,8 @@ import type {
   Result,
   Snapshot,
   TurnEvent,
-  TurnId
+  TurnId,
+  Usage
 } from '@orca-cloud/project-assistant-contract'
 
 export type GenerationClaim = {
@@ -25,7 +26,7 @@ export type GenerationCommit =
   | { kind: 'proposal'; expectedVersion: number; patch: ContextPatch; messageId: Message['id'] }
   | { kind: 'snapshot'; snapshot: Snapshot }
   | { kind: 'checkpoint'; event: TurnEvent['event'] }
-  | { kind: 'complete'; message: Message; plan: PlanVersion | null }
+  | { kind: 'complete'; text: string; usage: Usage; plan: PlanVersion | null }
 
 export interface GenerationCommitPort {
   // Validate membership, active attempt, generation, cancellation and lease inside the write transaction.
