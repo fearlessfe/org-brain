@@ -11,6 +11,7 @@ import {
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { fail } from '../project-domain/domain-error.js'
+import { readPlanVersion } from '../project-domain/plans.js'
 import { requireConversation } from '../project-domain/project-access.js'
 
 export function patchContextEntries(context: ContextVersion, patch: ContextPatch) {
@@ -40,7 +41,10 @@ export async function assertContextSources(input: {
   const seen = new Set<string>()
   for (const source of input.sources) {
     if (source.kind === 'manual') continue
-    if (source.kind === 'plan') fail('unsupported-capability')
+    if (source.kind === 'plan') {
+      await readPlanVersion({ ...input, planId: source.planId, version: source.version })
+      continue
+    }
     if (seen.has(source.messageId)) continue
     seen.add(source.messageId)
     const rows = await input.client.query<Record<string, unknown>>(

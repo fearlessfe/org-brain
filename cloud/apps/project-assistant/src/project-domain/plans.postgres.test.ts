@@ -1,10 +1,12 @@
+import { fingerprintModelInput } from '../project-context/snapshot-input.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   type TurnMode,
   type PlanVersion,
-  MessageSchema
+  MessageSchema,
+  SnapshotSchema
 } from '@orca-cloud/project-assistant-contract'
 import {
   createContextDatabase,
@@ -28,7 +30,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         new URL('../postgres/sql/006-project-plans.sql', import.meta.url),
         'utf8'
       )
-      await db.pool.query(sql)
+      if (
+        !(await db.pool.query("SELECT to_regclass('project_assistant.plans') AS table_name"))
+          .rows[0].table_name
+      )
+        await db.pool.query(sql)
       await db.grantRuntime()
     })
     afterAll(async () => {
@@ -183,6 +189,104 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         ).items
       ).toHaveLength(2)
     })
+    it('adopts only an explicit plan-source patch and checks project, version and actor', async () => {
+      const item = await prepare()
+      ok(await complete(item))
+      const plan = await first(item)
+      const projectId = item.fixture.project.id
+      expect(
+        ok(await db.contextDomain.getContext({ identity, input: { projectId } })).entries
+      ).toEqual([])
+      const patch = [
+        {
+          kind: 'add' as const,
+          category: 'decision' as const,
+          text: 'Use the selected recommendation',
+          source: {
+            kind: 'plan' as const,
+            planId: plan.planId,
+            version: 1,
+            section: 'Architecture'
+          }
+        }
+      ]
+      const input = { projectId, expectedVersion: 0, requestId: randomUUID(), patch }
+      expect(await db.contextDomain.patchContext({ identity: other, input })).toMatchObject({
+        kind: 'error',
+        error: { code: 'not-found' }
+      })
+      const foreign = await db.project()
+      expect(
+        await db.contextDomain.patchContext({
+          identity,
+          input: { ...input, projectId: foreign.id }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      expect(
+        await db.contextDomain.patchContext({
+          identity,
+          input: {
+            ...input,
+            patch: [
+              {
+                kind: 'add',
+                category: 'decision',
+                text: 'Use recommendation',
+                source: { kind: 'plan', planId: plan.planId, version: 999, section: 'Architecture' }
+              }
+            ]
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      const adopted = ok(await db.contextDomain.patchContext({ identity, input }))
+      expect(adopted.entries).toHaveLength(1)
+      expect(adopted.entries[0]?.source).toEqual(patch[0]?.source)
+      expect(ok(await db.contextDomain.patchContext({ identity, input }))).toEqual(adopted)
+      expect(
+        await db.contextDomain.patchContext({
+          identity,
+          input: { ...input, requestId: randomUUID() }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'version-conflict' } })
+      expect(
+        (
+          await db.pool.query(
+            'SELECT id FROM project_assistant.context_sync_outbox WHERE project_id=$1',
+            [projectId]
+          )
+        ).rows
+      ).toHaveLength(1)
+      expect(
+        ok(
+          await createPlanDomain({ pool: db.applicationPool }).getPlanVersion({
+            identity,
+            input: { planId: plan.planId, version: 1 }
+          })
+        )
+      ).toEqual(plan)
+    })
+    it('rejects a revision whose selected snapshot document was changed', async () => {
+      const initial = await prepare()
+      ok(await complete(initial))
+      const v1 = await first(initial)
+      const revision = await prepare(
+        { kind: 'revise-plan', planId: v1.planId, expectedPlanVersion: 1 },
+        { ...v1, markdown: 'Forged document' },
+        initial.fixture
+      )
+      expect(await complete(revision)).toMatchObject({
+        kind: 'error',
+        error: { code: 'invalid-input' }
+      })
+      expect(
+        ok(
+          await createPlanDomain({ pool: db.applicationPool }).listPlanVersions({
+            identity,
+            input: { planId: v1.planId }
+          })
+        ).items
+      ).toHaveLength(1)
+    })
     it('rolls back plan and assistant message when notification transaction fails', async () => {
       const item = await prepare()
       expect((await complete(item, generation(true))).kind).toBe('error')
@@ -292,6 +396,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             async *stream({ snapshot }) {
               expect(snapshot.input.system).toContain('complete Markdown project plan')
               expect(snapshot.budget.countedInputTokens).toBe(30)
+              const stored = SnapshotSchema.parse(
+                (
+                  await db.pool.query(
+                    'SELECT payload FROM project_assistant.context_snapshots WHERE id=$1',
+                    [snapshot.id]
+                  )
+                ).rows[0].payload
+              )
+              expect(stored).toEqual(snapshot)
+              expect(stored.inputFingerprint).toBe(fingerprintModelInput(snapshot.input))
               yield { kind: 'delta', text: 'Partial' }
               yield { kind: 'finished', reason, usage }
             }

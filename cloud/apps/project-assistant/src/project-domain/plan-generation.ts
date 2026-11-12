@@ -11,7 +11,7 @@ import type { PoolClient } from 'pg'
 import { requireClaim, requireUnexpiredLease } from '../generation/generation-claims.js'
 import type { GenerationHooks } from '../generation/generation-hooks.js'
 import { fail } from './domain-error.js'
-import { requirePlan } from './plans.js'
+import { readPlanVersion, requirePlan } from './plans.js'
 
 export async function validatePlanMode(input: {
   client: PoolClient
@@ -62,6 +62,16 @@ export function createPlanGenerationHooks(
           snapshot.plan.version !== mode.expectedPlanVersion)
       )
         fail('invalid-input')
+      if (mode.kind === 'revise-plan') {
+        const original = await readPlanVersion({
+          client,
+          identity: claim.identity,
+          projectId: claim.projectId,
+          planId: mode.planId,
+          version: mode.expectedPlanVersion
+        })
+        if (snapshot.plan?.markdown !== original.markdown) fail('invalid-input')
+      }
       const planId = mode.kind === 'new-plan' ? PlanIdSchema.parse(randomUUID()) : mode.planId
       const version = mode.kind === 'new-plan' ? 1 : mode.expectedPlanVersion + 1
       const plan = PlanVersionSchema.parse({

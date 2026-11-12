@@ -4,7 +4,8 @@ import {
   PlanVersionSchema,
   type Identity,
   type OperationInput,
-  type PlanId
+  type PlanId,
+  type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
@@ -17,11 +18,12 @@ export async function requirePlan(input: {
   client: PoolClient
   identity: Identity
   planId: PlanId
+  projectId?: ProjectId
 }) {
   const row = (
     await input.client.query<Record<string, unknown>>(
-      'SELECT id, project_id AS "projectId", title, current_version AS "currentVersion", context_version AS "contextVersion" FROM project_assistant.plans WHERE id=$1',
-      [input.planId]
+      'SELECT id, project_id AS "projectId", title, current_version AS "currentVersion", context_version AS "contextVersion" FROM project_assistant.plans WHERE id=$1 AND ($2::uuid IS NULL OR project_id=$2)',
+      [input.planId, input.projectId ?? null]
     )
   ).rows[0]
   if (!row) fail('not-found')
@@ -48,6 +50,7 @@ export async function readPlanVersion(input: {
   client: PoolClient
   identity: Identity
   planId: PlanId
+  projectId?: ProjectId
   version: number
 }) {
   await requirePlan(input)

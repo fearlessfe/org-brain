@@ -16,7 +16,7 @@ These functions never open another transaction. P05 acquires the project lock be
 
 Every manual patch/restore commits its version, current pointer, operation receipt, and one `context_sync_outbox` row together. The outbox has a stable UUID, project/version, actor, all-prior-version invalidation boundary, and removed entry IDs. P07 can read the immutable context version by foreign key and add its processing state in its own migration. Failed notification recording also rolls back the entire change. Restoring a version creates a new version and preserves entry IDs.
 
-Manual sources require no external record. Message sources must be actual user messages in this project and a conversation visible to the caller. Assistant suggestions cannot be presented as user authorization. Plan sources return `unsupported-capability` until P09 provides the authorized plan-source implementation.
+Manual sources require no external record. Message sources must be actual user messages in this project and a conversation visible to the caller. Assistant suggestions cannot be presented as user authorization. Plan sources use P09 readPlanVersion with the same transaction client and target project. The source must name a real immutable version in that project, visible to the authenticated actor. The section is the user-provided source label; it is not interpreted as permission or proof of a verbatim quotation. Only an explicit patch/restore or the claim-protected generation patch path changes context; saving a plan alone does not adopt its suggestions.
 
 ## Snapshot assembly
 

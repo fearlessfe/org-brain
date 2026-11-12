@@ -279,7 +279,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
     })
 
-    it('rejects missing entries, archived writes and plan sources until P09 supplies verification', async () => {
+    it('rejects missing entries and archived writes', async () => {
       const project = await database.project()
       const input = OperationSchemas.patchContext.input.parse({
         projectId: project.id,
@@ -290,22 +290,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(await database.contextDomain.patchContext({ identity, input })).toMatchObject({
         kind: 'error',
         error: { code: 'invalid-input' }
-      })
-      const plan = OperationSchemas.patchContext.input.parse({
-        ...input,
-        requestId: randomUUID(),
-        patch: [
-          {
-            kind: 'add',
-            category: 'decision',
-            text: 'Plan source',
-            source: { kind: 'plan', planId: randomUUID(), version: 1, section: 'one' }
-          }
-        ]
-      })
-      expect(await database.contextDomain.patchContext({ identity, input: plan })).toMatchObject({
-        kind: 'error',
-        error: { code: 'unsupported-capability' }
       })
       await database.pool.query(
         "UPDATE project_assistant.projects SET status='archived' WHERE id=$1",
