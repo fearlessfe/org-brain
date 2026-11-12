@@ -9,6 +9,7 @@ import { requireClaim } from './generation/generation-claims.js'
 import { readCompletedTurns } from './generation/turn-events.js'
 import { createMastraModelPort } from './conversation-agent/mastra-model.js'
 import { createContextSnapshotPort } from './project-context/context-snapshot.js'
+import { extractTurnContext } from './project-context/context-turn-pipeline.js'
 import { getContextVersion } from './project-context/context-versions.js'
 import { CONTEXT_TEMPLATE_VERSION } from './project-context/snapshot-input.js'
 import { readPlanVersion } from './project-domain/plans.js'
@@ -68,43 +69,65 @@ export function createBackendGeneration(options: {
         leaseMs: options.config.limits.leaseMs,
         prepare: ({ claim, signal }) =>
           domainResult(async () => {
-            const source = await domainTransaction(options.pool, async (client) => {
-              const { record } = await requireClaim(client, claim)
-              const currentMessage = MessageRowsSchema.parse(
-                (
-                  await client.query<Record<string, unknown>>(
-                    `SELECT ${messageColumns} FROM project_assistant.messages m
+            const readSource = () =>
+              domainTransaction(options.pool, async (client) => {
+                const { record } = await requireClaim(client, claim)
+                const currentMessage = MessageRowsSchema.parse(
+                  (
+                    await client.query<Record<string, unknown>>(
+                      `SELECT ${messageColumns} FROM project_assistant.messages m
              JOIN project_assistant.conversation_participants cp ON cp.id=m.participant_id WHERE m.id=$1`,
-                    [record.turn.messageId]
-                  )
-                ).rows
-              )[0]
-              if (!currentMessage) fail('not-found')
-              const context = await getContextVersion({
-                client,
-                identity: claim.identity,
-                projectId: claim.projectId
+                      [record.turn.messageId]
+                    )
+                  ).rows
+                )[0]
+                if (!currentMessage) fail('not-found')
+                const context = await getContextVersion({
+                  client,
+                  identity: claim.identity,
+                  projectId: claim.projectId
+                })
+                const history = await readCompletedTurns({
+                  client,
+                  identity: claim.identity,
+                  conversationId: conversation.id,
+                  contextVersion: context.version,
+                  beforeSequence: currentMessage.sequence,
+                  limit: 100
+                })
+                const plan =
+                  record.turn.mode.kind === 'revise-plan'
+                    ? await readPlanVersion({
+                        client,
+                        identity: claim.identity,
+                        projectId: claim.projectId,
+                        planId: record.turn.mode.planId,
+                        version: record.turn.mode.expectedPlanVersion
+                      })
+                    : null
+                const effects = await client.query(
+                  'SELECT 1 FROM project_assistant.generation_effects WHERE turn_id=$1 LIMIT 1',
+                  [claim.turnId]
+                )
+                return {
+                  context,
+                  currentMessage,
+                  history,
+                  plan,
+                  extracted: effects.rows.length > 0
+                }
               })
-              const history = await readCompletedTurns({
-                client,
-                identity: claim.identity,
-                conversationId: conversation.id,
-                contextVersion: context.version,
-                beforeSequence: currentMessage.sequence,
-                limit: 100
+            const initial = await readSource()
+            if (!initial.extracted)
+              await extractTurnContext({
+                claim,
+                context: initial.context,
+                message: initial.currentMessage,
+                model,
+                domain: options.domain,
+                signal
               })
-              const plan =
-                record.turn.mode.kind === 'revise-plan'
-                  ? await readPlanVersion({
-                      client,
-                      identity: claim.identity,
-                      projectId: claim.projectId,
-                      planId: record.turn.mode.planId,
-                      version: record.turn.mode.expectedPlanVersion
-                    })
-                  : null
-              return { context, currentMessage, history, plan }
-            })
+            const source = await readSource()
             let memory: MemoryRecall = { kind: 'degraded', reason: 'unsupported', records: [] }
             if (options.recall) {
               const recalled = await options.recall.query({

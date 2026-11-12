@@ -2,6 +2,14 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { SignJWT } from 'jose'
+import { z } from 'zod'
+import {
+  ContextVersionSchema,
+  MessageSchema,
+  type ContextVersion,
+  type Message
+} from '@orca-cloud/project-assistant-contract'
+import type { Extraction } from '../src/ports/model.js'
 import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { startServer } from '../src/server.js'
 import { loadConfig } from '../src/config.js'
@@ -34,6 +42,10 @@ export async function createBackendHttpFixture() {
   const memory = await startMemoryCoreTestServer()
   const requests: Array<{ path: string; body: unknown }> = []
   const broadcasts: unknown[] = []
+  let extract: (input: {
+    context: ContextVersion
+    newMessage: Message
+  }) => Extraction | Promise<Extraction> = () => ({ kind: 'none', mode: { kind: 'chat' } })
   let workerFailed = false
   let mode: 'complete' | 'length' | 'hang' = 'complete'
   const upstream = createServer(async (request, response) => {
@@ -48,7 +60,37 @@ export async function createBackendHttpFixture() {
     } else {
       requests.push({ path, body })
       if (path.endsWith('/count_tokens')) response.end(JSON.stringify({ input_tokens: 40 }))
-      else if (mode === 'hang') {
+      else if (
+        z
+          .object({ output_config: z.unknown() })
+          .refine((value) => value.output_config !== undefined)
+          .safeParse(body).success
+      ) {
+        const parsed = z
+          .object({
+            messages: z.array(z.object({ content: z.array(z.object({ text: z.string() })) }))
+          })
+          .parse(body)
+        const fragment = parsed.messages[0]?.content[0]?.text
+        if (!fragment) throw new Error('Missing extraction input')
+        const source = z
+          .object({ context: ContextVersionSchema, newMessage: MessageSchema })
+          .parse(JSON.parse(fragment))
+        const result = await extract(source)
+        response.setHeader('Content-Type', 'application/json')
+        response.end(
+          JSON.stringify({
+            id: 'msg_extraction_fixture',
+            type: 'message',
+            role: 'assistant',
+            model: MODEL,
+            content: [{ type: 'text', text: JSON.stringify({ result }) }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 12, output_tokens: 2 }
+          })
+        )
+      } else if (mode === 'hang') {
         response.writeHead(200, { 'Content-Type': 'text/event-stream' })
         response.flushHeaders()
       } else {
@@ -111,6 +153,9 @@ export async function createBackendHttpFixture() {
       subject,
       secret,
       environment,
+      setExtraction(value: typeof extract) {
+        extract = value
+      },
       setModelMode(value: typeof mode) {
         mode = value
       },

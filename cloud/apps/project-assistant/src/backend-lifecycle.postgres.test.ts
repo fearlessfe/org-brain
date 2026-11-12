@@ -118,7 +118,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
               'SELECT version FROM public.project_assistant_migrations ORDER BY version'
             )
           ).rows.map((row) => row.version)
-        ).toEqual([1, 2, 3, 4, 5, 6])
+        ).toEqual(migrations.map((migration) => migration.version))
       } finally {
         await service?.stop()
         await database.close()
@@ -196,9 +196,15 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           ).body
         )
         await expect
-          .poll(() => fixture.requests.some((request) => request.path === '/v1/messages'), {
-            timeout: 10000
-          })
+          .poll(
+            async () =>
+              OperationSchemas.getTurn.output.parse(
+                (await fixture.call('getTurn', { turnId: turn.id })).body
+              ).attempt.state.kind === 'streaming',
+            {
+              timeout: 10000
+            }
+          )
           .toBe(true)
         expect(
           await fixture.call('updateProject', {

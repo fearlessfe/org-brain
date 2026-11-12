@@ -9,7 +9,7 @@ import { fail } from './domain-error.js'
 const CursorSchema = z
   .object({
     version: z.literal(1),
-    kind: z.enum(['projects', 'conversations', 'messages']),
+    kind: z.enum(['projects', 'conversations', 'messages', 'proposals']),
     subject: SubjectSchema,
     scope: z.string().max(128),
     after: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),

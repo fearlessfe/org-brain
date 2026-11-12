@@ -1,6 +1,6 @@
 # 持久化生成
 
-P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 HTTP/SSE factory；P09 复用该流程完成显式方案生成和修订。生产入口集中组合 P06/P07/P09/P12，服务启动只核验迁移，不自动迁移或发布共享服务。模块测试与生产入口组合测试分别记录，均不替代真实外部服务验收。
+P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 HTTP/SSE factory；P09 复用该流程完成显式方案生成和修订。生产入口集中组合 P06/P07/P08/P09/P12，服务启动只核验迁移，不自动迁移或发布共享服务。模块测试与生产入口组合测试分别记录，均不替代真实外部服务验收。
 
 ## 接线
 
@@ -8,10 +8,10 @@ P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 
 - `createGenerationDomain({pool, hooks})` 使用最小权限 runtime pool，提供 `submitTurn/getTurn/cancelTurn/retryTurn`、`claim/renew/commit/fail/interrupt`、`readEvents/recoverExpired`。
 - `createProjectDomain({pool, assertProjectCanArchive})` 的 guard 改用本目录 `turn-commands.ts` 导出的 `assertProjectCanArchive`，在 P02 已持有项目锁的事务中检查活动 turn。
 - `createTurnRoutes({domain, authBoundary, verifier, pollMs?})` 注册四项 operations 和 `GET /v1/project-assistant/turns/:turnId/events`。`authBoundary` 和 `verifier` 均复用 P01。SSE 初次读取和每批补读检查成员/参与者，发送前重新验 JWT。身份失效或成员撤权关闭连接，下一次连接由正常 HTTP 返回错误。
-- `createGenerationRunner({domain, model, workerId, leaseMs, prepare})` 返回 `run({identity, turnId, signal})`；它领取之后才调用 prepare/provider，并在外部计算期间续租。`prepare({claim,signal})` 必须返回真实 `Result<Snapshot>`，不能注入空背景冒充已组装快照。其内部可接 P06 assembler，P08 的提取管线后续扩展。
+- `createGenerationRunner({domain, model, workerId, leaseMs, prepare})` 返回 `run({identity, turnId, signal})`；它领取之后才调用 prepare/provider，并在外部计算期间续租。`prepare({claim,signal})` 必须返回真实 `Result<Snapshot>`，不能注入空背景冒充已组装快照。生产 prepare 先执行 P08 提取与提交，再用 P06 assembler 组装当前版本快照。
 - `createGenerationWorker({pool,domain,run,issuer,pollMs?})` 返回后台 `run(signal)`。显式调用后才轮询；每轮先恢复过期租约，再领取有权限的 queued turn。进程停止时 abort，等待任务结束并关闭 pool；中途进程丢失的 attempt 在租约过期后标 interrupted，不重新调用模型。worker 的循环异常由服务 supervisor 记录脱敏错误并处理，不能静默放弃后台循环。
 
-`GenerationCommitPort` 的 complete 变体已由集成负责人修改为 `{kind:'complete',text,usage,plan}`。最终消息的作者、ID、序号和时间由 P02 appendAssistantMessage 在事务内生成，调用者不能提供。chat、new-plan 和 revise-plan 复用同一个 runner。new-plan/revise-plan 需要 P09 的 validatePlanMode/completePlan 钩子；方案记录由完成事务生成，不接受调用者直接传入非 null plan。proposal 提交仍明确 unsupported，等待 P08。
+`GenerationCommitPort` 的 complete 变体已由集成负责人修改为 `{kind:'complete',text,usage,plan}`。最终消息的作者、ID、序号和时间由 P02 appendAssistantMessage 在事务内生成，调用者不能提供。chat、new-plan 和 revise-plan 复用同一个 runner。new-plan/revise-plan 需要 P09 的 validatePlanMode/completePlan 钩子；方案记录由完成事务生成，不接受调用者直接传入非 null plan。proposal 提交通过 P08 同事务保存候选，并复用 turn 事件和 effect 去重。
 
 ## 同事务钩子
 
@@ -19,11 +19,11 @@ P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 
 
 - `persistSnapshot({client,claim,snapshot}): Promise<void>`：接 P06 `persistContextSnapshot({client,identity:claim.identity,snapshot})`。
 - `patchContext({client,claim,kind:'context',expectedVersion,patch}): Promise<ContextVersion>`：接 P06 `applyContextPatch({client,identity:claim.identity,projectId:claim.projectId,expectedVersion,patch})`。
-- `recordChange({client,projectId,kind:'turn'}): Promise<void>`：接 P12 `recordProjectChange`，只写本事务的持久化通知记录，不能在此调用 Realtime 外部网络。
+- `recordChange({client,projectId,kind:'turn'|'proposal'}): Promise<void>`：接 P12 `recordProjectChange`，只写本事务的持久化通知记录，不能在此调用 Realtime 外部网络。
 
 P05 在同一 client 上先锁项目，再锁 turn/attempt，校验请求身份、项目、当前 attempt、worker、代次、取消和数据库租约。钩子不能开第二个事务；所有业务记录和通知一起提交。每次提交结束前再次检查租约，慢钩子越过期限会回滚。终态保留最后 worker/lease 字段用于审计，但不允许它续租或写入。
 
-`generation_effects` 保存每个 turn 的 context patch 指纹及已提交结果。相同 patch 的显式重试返回原回执；同 turn 更换 patch 拒绝，避免把已保存背景再应用一次。P08 后续仍需实现其完整提取/候选规则，不能仅靠该表宣称自动记忆完成。
+`generation_effects` 保存每个 turn 的 context patch 指纹及已提交结果。相同 patch 的显式重试返回原回执；同 turn 更换 patch 拒绝，避免把已保存背景再应用一次。P08 使用同一表记录候选 effect；失败回答后的重试跳过已经提交过背景或候选的提取。
 
 `readCompletedTurns({client,identity,conversationId,contextVersion,beforeSequence,limit})` 只读取指定版本中已经 completed 的完整 user/assistant 回合，且两条消息都早于本次用户原文；返回按消息序号排序的 Message[]。给 P06 assembler 的回调应通过 domainTransaction 包装此函数，数据库事务结束后再调用网络计数器。
 
@@ -47,4 +47,4 @@ pnpm --filter @orca-cloud/project-assistant typecheck
 pnpm --filter @orca-cloud/project-assistant test src/generation
 ```
 
-正式 `test:postgres` 入口包括 generation 数据库测试。测试数据库和角色由既有 createTestDatabase 创建并清理，测试按需要选择正式迁移范围。独立 hook fixture 只证明事务边界；生产组合测试负责验证实际 P06/P07/P09/P12 接线。
+正式 `test:postgres` 入口包括 generation 数据库测试。测试数据库和角色由既有 createTestDatabase 创建并清理，测试按需要选择正式迁移范围。独立 hook fixture 只证明事务边界；生产组合测试负责验证实际 P06/P07/P08/P09/P12 接线。

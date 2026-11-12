@@ -35,6 +35,8 @@ export function createContextRoutes(options: {
         : c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
     })
   }
+  route('listProposals', OperationSchemas.listProposals.input, options.domain.listProposals)
+  route('resolveProposal', OperationSchemas.resolveProposal.input, options.domain.resolveProposal)
   route('getContext', OperationSchemas.getContext.input, options.domain.getContext)
   route('patchContext', OperationSchemas.patchContext.input, options.domain.patchContext)
   route('restoreContext', OperationSchemas.restoreContext.input, options.domain.restoreContext)

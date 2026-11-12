@@ -37,6 +37,6 @@ export type GenerationHooks = {
   recordChange?: (input: {
     client: PoolClient
     projectId: ProjectId
-    kind: 'turn'
+    kind: 'turn' | 'proposal'
   }) => Promise<void>
 }

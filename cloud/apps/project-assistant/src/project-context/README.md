@@ -1,8 +1,8 @@
 # Versioned project context and request snapshots
 
-P06 owns manual context changes and immutable provider input snapshots. It does not run extraction, synchronize MemoryCore, or own generation leases. The existing project, conversation, receipt and transaction implementations enforce authorization and idempotency.
+P06 owns manual context changes and immutable provider input snapshots. P08 adds extraction from the current user message and candidate confirmation. P07 owns MemoryCore synchronization, and P05 owns generation leases. The existing project, conversation, receipt and transaction implementations enforce authorization and idempotency.
 
-`createContextDomain({ pool, recordChange })` exposes `getContext`, `patchContext`, `restoreContext` and `getSnapshot` using the public operation inputs. `createContextRoutes({ domain, authBoundary })` registers only those four authenticated routes; the service owner mounts it in the application. `recordChange` accepts `{ client, projectId, kind: 'context' }` and returns `Promise<void>`; production integration must inject P12's `recordProjectChange`. Omitting it is only for isolated P06 tests, not evidence of complete realtime delivery.
+`createContextDomain({ pool, recordChange })` exposes `getContext`, `patchContext`, `restoreContext`, `getSnapshot`, `listProposals` and `resolveProposal` using the public operation inputs. `createContextRoutes({ domain, authBoundary })` registers those authenticated routes; the service owner mounts it in the application. `recordChange` accepts `{ client, projectId, kind: 'context' | 'proposal' }` and returns `Promise<void>`; production integration must inject P12's `recordProjectChange`. Omitting it is only for isolated P06 tests, not evidence of complete realtime delivery.
 
 Migration `003-project-context.sql` follows P05's `002-generation.sql`. It backfills version zero, creates it transactionally for future projects, protects version/snapshot history against update or delete, and retains the current-version foreign key. The registry and runtime grants are applied explicitly by the integration owner; service startup never migrates.
 
@@ -36,3 +36,15 @@ The system message contains application rules. Project name/current context, the
 The context budget counts full current context plus fixed application framing using the provider counter. Total input is counted separately. Oversized mandatory context/current message/selected plan fails with `input-too-large`. Optional memory is trimmed from the end before removing oldest complete history turns. The final provider input, SHA-256, actual count and counter version are saved. Counter failure, inconsistent counter versions and cancellation fail closed; no character-based estimate is used. Output is explicitly bounded to 8,000 tokens. Limits are caller-supplied and must be wired to server configuration.
 
 Tests exercise actual PostgreSQL migrations/runtime permissions and P03's real SDK transport boundary with synthetic model responses. These do not prove deployed Auth, real GLM generation, P07 memory sync, P12 realtime or desktop UI integration.
+
+## Extraction and candidate confirmation
+
+`extractTurnContext` runs inside the existing runner preparation stage. It calls P03 structured extraction with only the current user message and current context. Automatic saves require an explicit model disposition, clear user intent, no tentative wording, and change text found verbatim in the current message. Unverifiable paraphrases become candidates. Model output cannot change the submitted generation mode.
+
+Context writes and candidate creation use P05 claim-protected commits. An edit during extraction converts the stale patch into a pending candidate. Accepting a candidate requires both its base version and the caller's expected version to match current context. Otherwise its status becomes `conflicted`, and context remains unchanged. Accept and reject use operation receipts. Repeated acceptance does not duplicate context or memory outbox rows.
+
+Migration `007-context-proposals.sql` adds candidate storage. Pending candidates never enter snapshots or memory sync. Preparation rereads context, eligible history, and the selected plan after extraction, so a same-turn plan uses the newly saved version. A failed answer retains an already saved context. Retrying a turn skips an extraction whose context or candidate effect was committed.
+
+`context-saved` is a committed P05 event. The transaction saves context, its memory outbox row, the event, and its effect receipt together. Save failure or a stopped, expired, replaced, or revoked claim cannot leave a successful effect or candidate.
+
+The automatic-save policy is deliberately conservative. Real model semantic evaluation and hidden Electron interaction remain separate acceptance work. Local SDK responses prove request structure and transaction behavior, not language-model accuracy.

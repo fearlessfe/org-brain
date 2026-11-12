@@ -273,14 +273,14 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       }
     })
 
-    it('reports adapter capabilities accurately and keeps P08 explicitly unavailable', async () => {
+    it('reports adapter capabilities accurately and exposes validated proposal operations', async () => {
       const capabilities = CapabilitiesSchema.parse(
         await (await fetch(`${fixture.base}${API_PREFIX}/capabilities`)).json()
       )
       expect(capabilities.model.kind).toBe('supported')
       expect(capabilities.semanticRecall.kind).toBe('unsupported')
-      expect((await fixture.call('listProposals', { projectId: randomUUID() })).status).toBe(501)
-      expect((await fixture.call('resolveProposal', {})).status).toBe(501)
+      expect((await fixture.call('listProposals', { projectId: randomUUID() })).status).toBe(404)
+      expect((await fixture.call('resolveProposal', {})).status).toBe(400)
     })
   }
 )

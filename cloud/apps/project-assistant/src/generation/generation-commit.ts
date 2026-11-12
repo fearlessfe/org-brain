@@ -9,6 +9,7 @@ import {
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import type { GenerationClaim, GenerationCommit } from '../ports/generation.js'
+import { createContextProposal } from '../project-context/context-proposals.js'
 import { fail } from '../project-domain/domain-error.js'
 import { appendAssistantMessage } from '../project-domain/messages.js'
 import { requireClaim, requireUnexpiredLease } from './generation-claims.js'
@@ -24,8 +25,40 @@ export async function commitGeneration(input: {
   const { client, claim, change, hooks } = input
   const { record, project } = await requireClaim(client, claim)
   const contextVersion = project.contextVersion
-  if (change.kind === 'proposal' || (change.kind === 'complete' && change.plan !== null))
-    fail('unsupported-capability')
+  if (change.kind === 'complete' && change.plan !== null) fail('unsupported-capability')
+  if (change.kind === 'proposal') {
+    if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
+    if (change.messageId !== record.turn.messageId) fail('invalid-input')
+    await createContextProposal({ client, claim, change })
+    const previous = (
+      await client.query<Record<string, unknown>>(
+        "SELECT event_sequence FROM project_assistant.generation_effects WHERE turn_id=$1 AND kind='proposal'",
+        [claim.turnId]
+      )
+    ).rows[0]
+    if (previous)
+      return {
+        sequence: z.object({ event_sequence: z.coerce.number() }).parse(previous).event_sequence,
+        contextVersion
+      }
+    const event = await appendTurnEvent({
+      client,
+      record,
+      event: { kind: 'state', state: record.turn.attempt.state }
+    })
+    await client.query(
+      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence) VALUES($1,'proposal',$2,$3,$4)",
+      [
+        claim.turnId,
+        createHash('sha256').update(JSON.stringify(change)).digest('hex'),
+        contextVersion,
+        event.sequence
+      ]
+    )
+    await hooks.recordChange?.({ client, projectId: claim.projectId, kind: 'proposal' })
+    await requireUnexpiredLease(client, claim)
+    return { sequence: event.sequence, contextVersion }
+  }
   if (change.kind === 'context') {
     if (!hooks.patchContext) fail('unsupported-capability')
     const patch = ContextPatchSchema.parse(change.patch)
