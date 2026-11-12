@@ -1,9 +1,52 @@
 import { z } from 'zod'
+import { loadIdentityConfig, type IdentityConfig } from './identity/supabase-identity.js'
 
 const ConfigSchema = z.object({
   PROJECT_ASSISTANT_HOST: z.enum(['127.0.0.1', '::1', '0.0.0.0']).default('127.0.0.1'),
   PROJECT_ASSISTANT_PORT: z.coerce.number().int().min(1).max(65535).default(4319)
 })
+
+const DatabaseUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    if (!URL.canParse(value)) return false
+    const url = new URL(value)
+    return (
+      ['postgres:', 'postgresql:'].includes(url.protocol) &&
+      url.username.length > 0 &&
+      url.pathname.length > 1 &&
+      !url.hash
+    )
+  })
+
+export type BackendConfig =
+  | { kind: 'disabled' }
+  | { kind: 'enabled'; databaseUrl: string; identity: IdentityConfig }
+
+function readDatabaseUrl(value: unknown, field: string): string {
+  const parsed = DatabaseUrlSchema.safeParse(value)
+  if (!parsed.success) throw new Error(`Invalid project assistant configuration: ${field}`)
+  return parsed.data
+}
+
+function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
+  const fields = [
+    'PROJECT_ASSISTANT_DATABASE_URL',
+    'PROJECT_ASSISTANT_AUTH_ISSUER',
+    'PROJECT_ASSISTANT_AUTH_AUDIENCE',
+    'PROJECT_ASSISTANT_AUTH_JWT_SECRET'
+  ]
+  if (!fields.some((field) => env[field] !== undefined)) return { kind: 'disabled' }
+  return {
+    kind: 'enabled',
+    databaseUrl: readDatabaseUrl(
+      env.PROJECT_ASSISTANT_DATABASE_URL,
+      'PROJECT_ASSISTANT_DATABASE_URL'
+    ),
+    identity: loadIdentityConfig(env)
+  }
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const result = ConfigSchema.safeParse(env)
@@ -11,5 +54,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     const fields = result.error.issues.map((issue) => issue.path.join('.'))
     throw new Error(`Invalid project assistant configuration: ${fields.join(', ')}`)
   }
-  return { host: result.data.PROJECT_ASSISTANT_HOST, port: result.data.PROJECT_ASSISTANT_PORT }
+  return {
+    host: result.data.PROJECT_ASSISTANT_HOST,
+    port: result.data.PROJECT_ASSISTANT_PORT,
+    backend: loadBackendConfig(env)
+  }
+}
+
+export function loadMigrationConfig(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    databaseUrl: readDatabaseUrl(
+      env.PROJECT_ASSISTANT_MIGRATION_DATABASE_URL,
+      'PROJECT_ASSISTANT_MIGRATION_DATABASE_URL'
+    )
+  }
 }

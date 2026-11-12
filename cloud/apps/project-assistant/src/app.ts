@@ -4,8 +4,12 @@ import {
   CONTRACT_VERSION
 } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
+import { createAuthBoundary } from './http/auth-boundary.js'
+import { createProjectDomainRoutes } from './http/project-domain-routes.js'
+import type { IdentityVerifier } from './identity/supabase-identity.js'
+import type { ProjectDomain } from './project-domain/project-domain.js'
 
-export function createApp() {
+export function createApp(backend?: { domain: ProjectDomain; verifier: IdentityVerifier }) {
   const app = new Hono()
   app.get('/healthz', (c) =>
     c.json({ status: 'ok', service: 'project-assistant', contractVersion: CONTRACT_VERSION })
@@ -22,6 +26,15 @@ export function createApp() {
       })
     )
   )
+  if (backend) {
+    app.route(
+      '/',
+      createProjectDomainRoutes({
+        domain: backend.domain,
+        authBoundary: createAuthBoundary({ verifier: backend.verifier })
+      })
+    )
+  }
   app.notFound((c) =>
     c.json({ error: { code: 'not-found', message: 'Route not available', retryable: false } }, 404)
   )

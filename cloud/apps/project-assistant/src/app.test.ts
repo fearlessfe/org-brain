@@ -1,4 +1,3 @@
-import { once } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   API_PREFIX,
@@ -31,7 +30,7 @@ describe('service skeleton', () => {
     expect(ApiErrorSchema.parse(body.error).code).toBe('not-found')
   })
   it('validates bind configuration without including supplied values in errors', () => {
-    expect(loadConfig({})).toEqual({ host: '127.0.0.1', port: 4319 })
+    expect(loadConfig({})).toEqual({ host: '127.0.0.1', port: 4319, backend: { kind: 'disabled' } })
     for (const port of ['0', '-1', '65536', '1.5', '', 'secret-token']) {
       expect(() => loadConfig({ PROJECT_ASSISTANT_PORT: port })).toThrow('PROJECT_ASSISTANT_PORT')
     }
@@ -41,23 +40,14 @@ describe('service skeleton', () => {
 })
 
 describe('Node HTTP listener', () => {
-  const servers: ReturnType<typeof startServer>[] = []
+  const servers: Awaited<ReturnType<typeof startServer>>[] = []
   afterEach(async () => {
-    await Promise.all(
-      servers.splice(0).map(
-        (server) =>
-          new Promise<void>((resolve, reject) => {
-            server.close((error) => (error ? reject(error) : resolve()))
-            server.closeAllConnections()
-          })
-      )
-    )
+    await Promise.all(servers.splice(0).map((service) => service.stop()))
   })
   it('serves health over an actual loopback socket', async () => {
-    const server = startServer({ host: '127.0.0.1', port: 0 })
-    servers.push(server)
-    await once(server, 'listening')
-    const address = server.address()
+    const service = await startServer({ host: '127.0.0.1', port: 0, backend: { kind: 'disabled' } })
+    servers.push(service)
+    const address = service.server.address()
     if (address === null || typeof address === 'string') throw new Error('Expected TCP listener')
     const response = await fetch(`http://127.0.0.1:${address.port}/healthz`)
     expect(response.status).toBe(200)
