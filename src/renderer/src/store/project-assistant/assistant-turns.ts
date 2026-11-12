@@ -1,0 +1,163 @@
+import { createBrowserUuid } from '@/lib/browser-uuid'
+import type { OperationInput, Turn } from '@orca-cloud/project-assistant-contract'
+import type { AssistantRuntime } from './assistant-runtime'
+import type { AssistantCatalog } from './assistant-catalog'
+import { isActiveTurn, safely } from './assistant-state'
+
+export function createAssistantTurns(runtime: AssistantRuntime, catalog: AssistantCatalog) {
+  const { bridge, get, set } = runtime
+  let watcher = 0
+  const watchTurn = async (turn: Turn, resume = false) => {
+    const valid = runtime.capture('conversation')
+    const ticket = ++watcher
+    runtime.close('turn')
+    const previous = get().turn
+    const preserve =
+      resume && previous?.turn.id === turn.id && previous.turn.attempt.id === turn.attempt.id
+    const view = preserve
+      ? { ...previous, turn, streamError: null }
+      : { turn, text: '', sequence: 0, savedContextVersion: null, streamError: null }
+    set({ turn: view })
+    const result = await safely(() =>
+      bridge.watchTurn(
+        { turnId: turn.id, after: { turnId: turn.id, sequence: view.sequence } },
+        (result) => {
+          if (!valid() || ticket !== watcher) {
+            return
+          }
+          const current = get().turn
+          if (!current || current.turn.id !== turn.id) {
+            return
+          }
+          if (result.kind === 'error') {
+            set({ turn: { ...current, streamError: result.error } })
+            return
+          }
+          const event = result.value
+          if (event.turnId !== turn.id || event.sequence <= current.sequence) {
+            return
+          }
+          if (event.attemptId !== current.turn.attempt.id) {
+            set({ turn: { ...current, sequence: event.sequence } })
+            return
+          }
+          if (event.event.kind === 'context-saved') {
+            set({
+              turn: {
+                ...current,
+                sequence: event.sequence,
+                savedContextVersion: event.event.version
+              }
+            })
+            void catalog.loadContext()
+            return
+          }
+          const updated = {
+            ...current.turn,
+            attempt: { ...current.turn.attempt, state: event.event.state }
+          }
+          set({
+            turn: {
+              ...current,
+              turn: updated,
+              sequence: event.sequence,
+              streamError: null,
+              text: event.event.kind === 'checkpoint' ? event.event.text : current.text
+            }
+          })
+          if (!isActiveTurn(updated)) {
+            void catalog.loadMessages()
+            void catalog.loadPlans()
+          }
+        }
+      )
+    )
+    if (!valid() || ticket !== watcher) {
+      if (result.kind === 'ok') {
+        result.value.unsubscribe()
+      }
+      return
+    }
+    if (result.kind === 'error') {
+      const current = get().turn
+      if (current) {
+        set({ turn: { ...current, streamError: result.error } })
+      }
+    } else {
+      runtime.retain('turn', result.value.unsubscribe)
+    }
+  }
+  const submit = (input: OperationInput<'submitTurn'>) =>
+    runtime.mutate(
+      'send',
+      () => bridge.submitTurn(input),
+      (turn) => {
+        void watchTurn(turn)
+        void catalog.loadMessages()
+      },
+      'conversation'
+    )
+  const reconnect = async () => {
+    const current = get().turn
+    if (!current) {
+      return
+    }
+    await runtime.mutate(
+      'reconnect',
+      () => bridge.getTurn({ turnId: current.turn.id }),
+      (turn) => {
+        void watchTurn(turn, true)
+      },
+      'conversation'
+    )
+  }
+  const restoreLatestTurn = async () => {
+    const valid = runtime.capture('conversation')
+    const messages = get().messages
+    if (messages.kind !== 'ready' || messages.value.nextCursor !== null) {
+      return
+    }
+    const message = messages.value.items.at(-1)
+    if (!message) {
+      return
+    }
+    const result = await safely(() => bridge.getTurn({ turnId: message.turnId }))
+    if (!valid() || result.kind !== 'ok') {
+      return
+    }
+    const current = get().turn
+    if (
+      !current ||
+      current.turn.id !== result.value.id ||
+      current.turn.attempt.id !== result.value.attempt.id
+    ) {
+      await watchTurn(result.value)
+    }
+  }
+  const command = (kind: 'cancel' | 'retry') => {
+    const current = get().turn
+    if (!current) {
+      return Promise.resolve(false)
+    }
+    const input = {
+      turnId: current.turn.id,
+      expectedAttemptId: current.turn.attempt.id,
+      requestId: createBrowserUuid()
+    }
+    return runtime.mutate(
+      kind,
+      () => (kind === 'cancel' ? bridge.cancelTurn(input) : bridge.retryTurn(input)),
+      (turn) => {
+        void watchTurn(turn, kind === 'cancel')
+      },
+      'conversation'
+    )
+  }
+  return {
+    submit,
+    reconnect,
+    restoreLatestTurn,
+    cancel: () => command('cancel'),
+    retry: () => command('retry')
+  }
+}

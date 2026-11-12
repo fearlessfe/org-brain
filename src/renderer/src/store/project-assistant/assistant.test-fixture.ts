@@ -1,0 +1,196 @@
+import type { Session } from './assistant-state'
+import {
+  ContextVersionSchema,
+  ConversationSchema,
+  MessageSchema,
+  PlanVersionSchema,
+  ProjectSchema,
+  SessionSchema,
+  TurnSchema,
+  type Project,
+  type Conversation,
+  type ContextVersion,
+  type Turn,
+  type Message,
+  type PlanVersion,
+  type ProjectAssistantBridge,
+  type Result,
+  type TurnEvent
+} from '@orca-cloud/project-assistant-contract'
+
+export const subject = '10000000-0000-4000-8000-000000000001'
+export const otherSubject = '10000000-0000-4000-8000-000000000002'
+export const project: Project = ProjectSchema.parse({
+  id: '20000000-0000-4000-8000-000000000001',
+  owner: subject,
+  name: 'Launch plan',
+  description: 'A project without a working directory',
+  status: 'active',
+  revision: 1,
+  contextVersion: 0,
+  updatedAt: '2026-11-12T00:00:00Z'
+})
+export const otherProject: Project = ProjectSchema.parse({
+  ...project,
+  id: '20000000-0000-4000-8000-000000000002',
+  name: 'Second project'
+})
+export const conversation: Conversation = ConversationSchema.parse({
+  id: '30000000-0000-4000-8000-000000000001',
+  projectId: project.id,
+  title: 'Initial discussion',
+  threadId: 'thread-1',
+  resourceId: 'resource-1',
+  createdAt: '2026-11-12T00:00:00Z'
+})
+export const context: ContextVersion = ContextVersionSchema.parse({
+  projectId: project.id,
+  version: 0,
+  entries: [],
+  actor: subject,
+  createdAt: '2026-11-12T00:00:00Z',
+  change: { kind: 'initial' }
+})
+export const turn: Turn = TurnSchema.parse({
+  id: '40000000-0000-4000-8000-000000000001',
+  conversationId: conversation.id,
+  messageId: '50000000-0000-4000-8000-000000000001',
+  requestedBy: subject,
+  requestId: '60000000-0000-4000-8000-000000000001',
+  inputFingerprint: 'a'.repeat(64),
+  mode: { kind: 'chat' },
+  attempt: {
+    id: '70000000-0000-4000-8000-000000000001',
+    turnId: '40000000-0000-4000-8000-000000000001',
+    number: 1,
+    state: { kind: 'queued' },
+    usage: null
+  }
+})
+export const message: Message = MessageSchema.parse({
+  id: turn.messageId,
+  conversationId: conversation.id,
+  turnId: turn.id,
+  author: { kind: 'user', subject },
+  text: 'Remember the deadline',
+  sequence: 1,
+  createdAt: '2026-11-12T00:00:00Z'
+})
+export const planVersion: PlanVersion = PlanVersionSchema.parse({
+  planId: '80000000-0000-4000-8000-000000000001',
+  version: 1,
+  markdown: '# Launch\nKeep scope small.',
+  projectId: project.id,
+  snapshotId: '90000000-0000-4000-8000-000000000001',
+  attemptId: turn.attempt.id,
+  contextVersion: 0,
+  usage: { inputTokens: 100, outputTokens: 20 }
+})
+export function ok<T>(value: T): Result<T> {
+  return { kind: 'ok', value }
+}
+export function unsupported(): Result<never> {
+  return {
+    kind: 'error',
+    error: { code: 'unsupported-capability', message: 'Not available', retryable: false }
+  }
+}
+export function deferred<T>() {
+  let resolve: (value: T) => void = () => {
+    throw new Error('Deferred has not initialized')
+  }
+  const promise = new Promise<T>((settle) => {
+    resolve = settle
+  })
+  return { promise, resolve }
+}
+type AssistantFixture = {
+  bridge: ProjectAssistantBridge
+  sessionListeners: Set<Parameters<ProjectAssistantBridge['onSessionChanged']>[0]>
+  turnListeners: Set<Parameters<ProjectAssistantBridge['watchTurn']>[1]>
+  projectListeners: Set<Parameters<ProjectAssistantBridge['watchProject']>[1]>
+  emitSession(value: Session): void
+  emitTurn(event: Result<TurnEvent>): void
+  emitProject(event: Parameters<Parameters<ProjectAssistantBridge['watchProject']>[1]>[0]): void
+}
+export function createAssistantFixture(): AssistantFixture {
+  let session: Session = SessionSchema.parse({
+    kind: 'signed-in',
+    subject,
+    email: 'fixture@example.test'
+  })
+  const sessionListeners = new Set<Parameters<ProjectAssistantBridge['onSessionChanged']>[0]>()
+  const turnListeners = new Set<Parameters<ProjectAssistantBridge['watchTurn']>[1]>()
+  const projectListeners = new Set<Parameters<ProjectAssistantBridge['watchProject']>[1]>()
+  const bridge: ProjectAssistantBridge = {
+    getSession: async () => ok(session),
+    signIn: async () => ok(session),
+    signUp: async () => ok({ kind: 'confirmation-required' }),
+    signOut: async () => {
+      session = { kind: 'signed-out' }
+      sessionListeners.forEach((listener) => listener(session))
+      return ok(session)
+    },
+    requestPasswordReset: async () => ok({ kind: 'requested' }),
+    updatePassword: async () => ok({ kind: 'updated' }),
+    onSessionChanged: (listener) => {
+      sessionListeners.add(listener)
+      return () => {
+        sessionListeners.delete(listener)
+      }
+    },
+    listProjects: async () => ok({ items: [project, otherProject], nextCursor: null }),
+    createProject: async () => ok(project),
+    updateProject: async () => ok(project),
+    listConversations: async ({ projectId }) =>
+      ok({ items: projectId === project.id ? [conversation] : [], nextCursor: null }),
+    createConversation: async () => ok(conversation),
+    listMessages: async () => ok({ items: [], nextCursor: null }),
+    submitTurn: async () => ok(turn),
+    getTurn: async () => ok(turn),
+    cancelTurn: async () =>
+      ok({ ...turn, attempt: { ...turn.attempt, state: { kind: 'cancelled', checkpoint: 0 } } }),
+    retryTurn: async () => ok(turn),
+    getContext: async () => ok(context),
+    patchContext: async () => unsupported(),
+    restoreContext: async () => unsupported(),
+    listProposals: async () => unsupported(),
+    resolveProposal: async () => unsupported(),
+    listPlans: async () => ok({ items: [], nextCursor: null }),
+    listPlanVersions: async () => ok({ items: [planVersion], nextCursor: null }),
+    getPlanVersion: async () => ok(planVersion),
+    getSnapshot: async () => unsupported(),
+    watchTurn: async (_, listener) => {
+      turnListeners.add(listener)
+      return ok({
+        unsubscribe: () => {
+          turnListeners.delete(listener)
+        }
+      })
+    },
+    watchProject: async (_, listener) => {
+      projectListeners.add(listener)
+      return ok({
+        unsubscribe: () => {
+          projectListeners.delete(listener)
+        }
+      })
+    }
+  }
+  return {
+    bridge,
+    sessionListeners,
+    turnListeners,
+    projectListeners,
+    emitSession(value: typeof session) {
+      session = value
+      sessionListeners.forEach((listener) => listener(value))
+    },
+    emitTurn(event: Result<TurnEvent>) {
+      turnListeners.forEach((listener) => listener(event))
+    },
+    emitProject(event: Parameters<Parameters<ProjectAssistantBridge['watchProject']>[1]>[0]) {
+      projectListeners.forEach((listener) => listener(event))
+    }
+  }
+}

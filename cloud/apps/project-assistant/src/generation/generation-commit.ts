@@ -126,6 +126,17 @@ export async function commitGeneration(input: {
     const text = z.string().min(1).max(128_000).parse(change.text)
     if (text !== record.text) fail('invalid-input')
     const usage = UsageSchema.parse(change.usage)
+    if (record.turn.mode.kind !== 'chat') {
+      if (!hooks.completePlan) fail('unsupported-capability')
+      const plan = await hooks.completePlan({ client, claim, text, usage })
+      if (
+        !plan ||
+        plan.markdown !== text ||
+        plan.attemptId !== claim.attemptId ||
+        plan.projectId !== claim.projectId
+      )
+        fail('invalid-input')
+    }
     const message = await appendAssistantMessage({
       client,
       identity: claim.identity,

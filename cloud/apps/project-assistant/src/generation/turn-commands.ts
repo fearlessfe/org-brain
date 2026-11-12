@@ -47,7 +47,8 @@ export async function submitTurn(
   hooks: GenerationHooks
 ) {
   const input = parseCommand(OperationSchemas.submitTurn.input, raw)
-  if (input.mode.kind !== 'chat') fail('unsupported-capability')
+  if (input.mode.kind !== 'chat' && (!hooks.validatePlanMode || !hooks.completePlan))
+    fail('unsupported-capability')
   return withOperationReceipt({
     client,
     subject: identity.subject,
@@ -65,6 +66,7 @@ export async function submitTurn(
         conversationId: input.conversationId,
         write: true
       })
+      await hooks.validatePlanMode?.({ client, identity, projectId: project.id, mode: input.mode })
       await assertConversationIdle(client, input.conversationId)
       const turnId = TurnIdSchema.parse(randomUUID()),
         attemptId = AttemptIdSchema.parse(randomUUID())

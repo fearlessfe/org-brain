@@ -1,0 +1,170 @@
+import {
+  OperationSchemas,
+  PlanSchema,
+  PlanVersionSchema,
+  type Identity,
+  type OperationInput,
+  type PlanId
+} from '@orca-cloud/project-assistant-contract'
+import type { Pool, PoolClient } from 'pg'
+import { z } from 'zod'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { domainResult, fail, parseCommand } from './domain-error.js'
+import { requireProject } from './project-access.js'
+import { nextPageCursor, readPageCursor } from './page-cursor.js'
+
+export async function requirePlan(input: {
+  client: PoolClient
+  identity: Identity
+  planId: PlanId
+}) {
+  const row = (
+    await input.client.query<Record<string, unknown>>(
+      'SELECT id, project_id AS "projectId", title, current_version AS "currentVersion", context_version AS "contextVersion" FROM project_assistant.plans WHERE id=$1',
+      [input.planId]
+    )
+  ).rows[0]
+  if (!row) fail('not-found')
+  const plan = PlanSchema.parse({
+    ...row,
+    currentVersion: Number(row.currentVersion),
+    contextVersion: Number(row.contextVersion)
+  })
+  await requireProject({ ...input, projectId: plan.projectId })
+  const current = (
+    await input.client.query<Record<string, unknown>>(
+      'SELECT current_version AS "currentVersion", context_version AS "contextVersion" FROM project_assistant.plans WHERE id=$1',
+      [input.planId]
+    )
+  ).rows[0]
+  if (!current) fail('not-found')
+  return PlanSchema.parse({
+    ...plan,
+    currentVersion: Number(current.currentVersion),
+    contextVersion: Number(current.contextVersion)
+  })
+}
+export async function readPlanVersion(input: {
+  client: PoolClient
+  identity: Identity
+  planId: PlanId
+  version: number
+}) {
+  await requirePlan(input)
+  const row = (
+    await input.client.query<Record<string, unknown>>(
+      'SELECT payload FROM project_assistant.plan_versions WHERE plan_id=$1 AND version=$2',
+      [input.planId, input.version]
+    )
+  ).rows[0]
+  if (!row) fail('not-found')
+  return PlanVersionSchema.parse(row.payload)
+}
+export function createPlanDomain(options: { pool: Pool }) {
+  function execute<T>(run: (client: PoolClient) => Promise<T>) {
+    return domainResult(() => domainTransaction(options.pool, run))
+  }
+  return {
+    getPlanVersion: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'getPlanVersion'>
+    }) =>
+      execute((client) =>
+        readPlanVersion({
+          client,
+          identity,
+          ...parseCommand(OperationSchemas.getPlanVersion.input, input)
+        })
+      ),
+    listPlans: ({
+      identity,
+      input: raw
+    }: {
+      identity: Identity
+      input: OperationInput<'listPlans'>
+    }) =>
+      execute(async (client) => {
+        const input = parseCommand(OperationSchemas.listPlans.input, raw)
+        await requireProject({ client, identity, projectId: input.projectId })
+        const scope = {
+          kind: 'projects' as const,
+          subject: identity.subject,
+          scope: `plans:${input.projectId}`
+        }
+        const cursor = readPageCursor({ ...scope, cursor: input.cursor })
+        const upper =
+          cursor?.upper ??
+          z.coerce
+            .number()
+            .parse(
+              (
+                await client.query(
+                  'SELECT COALESCE(MAX(position),0) AS upper FROM project_assistant.plans WHERE project_id=$1',
+                  [input.projectId]
+                )
+              ).rows[0].upper
+            )
+        const rows = (
+          await client.query<Record<string, unknown>>(
+            'SELECT id, project_id AS "projectId", title, current_version AS "currentVersion", context_version AS "contextVersion", position FROM project_assistant.plans WHERE project_id=$1 AND position>$2 AND position<=$3 ORDER BY position LIMIT $4',
+            [input.projectId, cursor?.after ?? 0, upper, input.limit + 1]
+          )
+        ).rows
+        const page = rows.slice(0, input.limit)
+        const items = page.map((row) =>
+          PlanSchema.parse({
+            id: row.id,
+            projectId: row.projectId,
+            title: row.title,
+            currentVersion: Number(row.currentVersion),
+            contextVersion: Number(row.contextVersion)
+          })
+        )
+        const last = page.at(-1)
+        return {
+          items,
+          nextCursor:
+            rows.length > input.limit && last
+              ? nextPageCursor({ ...scope, after: Number(last.position), upper })
+              : null
+        }
+      }),
+    listPlanVersions: ({
+      identity,
+      input: raw
+    }: {
+      identity: Identity
+      input: OperationInput<'listPlanVersions'>
+    }) =>
+      execute(async (client) => {
+        const input = parseCommand(OperationSchemas.listPlanVersions.input, raw)
+        const plan = await requirePlan({ client, identity, planId: input.planId })
+        const scope = {
+          kind: 'messages' as const,
+          subject: identity.subject,
+          scope: `plan-versions:${input.planId}`
+        }
+        const cursor = readPageCursor({ ...scope, cursor: input.cursor })
+        const upper = cursor?.upper ?? plan.currentVersion
+        const rows = (
+          await client.query<Record<string, unknown>>(
+            'SELECT payload FROM project_assistant.plan_versions WHERE plan_id=$1 AND version>$2 AND version<=$3 ORDER BY version LIMIT $4',
+            [input.planId, cursor?.after ?? 0, upper, input.limit + 1]
+          )
+        ).rows
+        const items = rows.slice(0, input.limit).map((row) => PlanVersionSchema.parse(row.payload))
+        const last = items.at(-1)
+        return {
+          items,
+          nextCursor:
+            rows.length > input.limit && last
+              ? nextPageCursor({ ...scope, after: last.version, upper })
+              : null
+        }
+      })
+  }
+}
+export type PlanDomain = ReturnType<typeof createPlanDomain>

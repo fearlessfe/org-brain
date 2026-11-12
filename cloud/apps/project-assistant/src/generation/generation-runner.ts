@@ -9,11 +9,12 @@ import {
 import type { ModelPort } from '../ports/model.js'
 import type { GenerationClaim } from '../ports/generation.js'
 import type { GenerationDomain } from './generation-domain.js'
+import { preparePlanInput } from '../project-domain/plan-input.js'
 import { LeaseSchema } from './generation-claims.js'
 
 export function createGenerationRunner(options: {
   domain: GenerationDomain
-  model: Pick<ModelPort, 'stream'>
+  model: Pick<ModelPort, 'stream'> & Partial<Pick<ModelPort, 'countTokens'>>
   workerId: string
   leaseMs: number
   prepare: (input: { claim: GenerationClaim; signal: AbortSignal }) => Promise<Result<Snapshot>>
@@ -61,7 +62,28 @@ export function createGenerationRunner(options: {
           error: { code: 'cancelled', message: 'Generation no longer active', retryable: false }
         }
       if (prepared.kind === 'error') return failure(prepared.error)
-      const snapshot = prepared.value
+      let snapshot = prepared.value
+      const turn = await options.domain.getTurn({
+        identity: input.identity,
+        input: { turnId: input.turnId }
+      })
+      if (turn.kind === 'error') return turn
+      if (turn.value.mode.kind !== 'chat') {
+        if (!options.model.countTokens)
+          return failure({
+            code: 'unsupported-capability',
+            message: 'Plan token counter required',
+            retryable: false
+          })
+        const planInput = await preparePlanInput({
+          snapshot,
+          mode: turn.value.mode,
+          model: { countTokens: options.model.countTokens.bind(options.model) },
+          signal
+        })
+        if (planInput.kind === 'error') return failure(planInput.error)
+        snapshot = planInput.value
+      }
       const saved = await options.domain.commit({ claim, change: { kind: 'snapshot', snapshot } })
       if (saved.kind === 'error') return saved
       let text = '',
@@ -114,7 +136,7 @@ export function createGenerationRunner(options: {
             change: { kind: 'complete', text, usage: event.usage, plan: null }
           })
           return completed.kind === 'error'
-            ? completed
+            ? failure(completed.error)
             : { kind: 'ok', value: { turnId: input.turnId } }
         }
       }

@@ -1,0 +1,15 @@
+# Plan versions
+
+P09 uses the existing generation state machine, leases, checkpoints, snapshots and completion transaction. It does not start another worker or store assistant output separately. The API and desktop contract are unchanged.
+
+Register `006-project-plans.sql` after migrations 001–005. It requires 002 and 003; 004/005 do not provide plan tables. This branch's isolated tests apply 001–003 through the existing fixture and then execute the actual 006 SQL. They do not claim the production migration registry is complete.
+
+Mount `createPlanRoutes({domain:createPlanDomain({pool}),authBoundary})` for the three existing listPlans/listPlanVersions/getPlanVersion operations. Reads recheck membership. Pagination reuses the existing bounded cursor implementation with distinct plan scopes. A plan's contextVersion describes its last saved version; compare it to the project's current contextVersion for the stale-background indicator.
+
+Compose `createPlanGenerationHooks({recordChange})` into the hooks passed to `createGenerationDomain`. The factory supplies validatePlanMode and completePlan. Use the actual P12 transaction-local recordProjectChange for production, and P06 persistContextSnapshot for persistSnapshot. Missing plan hooks reject plan submission. The completion hook independently rechecks the claim, requires the persisted snapshot for that attempt and saves the complete version and current pointer in the same transaction as the assistant message. Hook or lease failure rolls back everything. Ordinary chat never creates a plan.
+
+Pass a ModelPort with countTokens to createGenerationRunner. For new-plan/revise-plan the runner appends the plan instructions to the actual system input, recounts the result with the same counter version, checks the hard budget and recomputes its fingerprint before snapshot persistence. No provider call occurs when counting fails or mandatory input exceeds the budget. The unchanged prepare callback must supply P06's real assembled snapshot; for revise-plan it must fetch and explicitly select the expected version using readPlanVersion. Snapshot plan identity/version is checked again during completion.
+
+Plan revisions compare the requested version again under the project lock. A losing writer receives version-conflict and its already persisted checkpoint remains available through P05 events; the runner records failure so the attempt does not stay active until lease expiry. There is no second draft store. Resubmission must explicitly choose the latest version or new-plan. An intervening context change preserves the original snapshot version rather than mislabelling the result as current.
+
+P08 inferred plan intent and same-turn extraction are not implemented here. Only explicit modes create versions. Suggestions are not automatically adopted. P06 currently rejects plan-source patches; its source validator must be connected to the authorized readPlanVersion before that path is enabled. No production routes, migrations or server configuration are registered by this module.
