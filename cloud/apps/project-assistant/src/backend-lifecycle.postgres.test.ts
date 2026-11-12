@@ -135,16 +135,21 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         await fixture.service.stop()
         expect(fixture.didWorkerFail()).toBe(true)
         const role = new URL(fixture.database.runtimeUrl).username
-        expect(
-          Number(
-            (
-              await fixture.database.pool.query(
-                'SELECT count(*) FROM pg_stat_activity WHERE usename=$1',
-                [role]
-              )
-            ).rows[0]?.count
+        // pool.end() initiates client disconnects before PostgreSQL removes their activity rows.
+        await expect
+          .poll(
+            async () =>
+              Number(
+                (
+                  await fixture.database.pool.query(
+                    'SELECT count(*) FROM pg_stat_activity WHERE usename=$1',
+                    [role]
+                  )
+                ).rows[0]?.count
+              ),
+            { timeout: 5000 }
           )
-        ).toBe(0)
+          .toBe(0)
       } finally {
         await fixture.close()
       }
@@ -211,16 +216,21 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         await Promise.all([fixture.service.stop(), fixture.service.stop()])
         expect(fixture.service.server.listening).toBe(false)
         const role = new URL(fixture.database.runtimeUrl).username
-        expect(
-          Number(
-            (
-              await fixture.database.pool.query(
-                'SELECT count(*) FROM pg_stat_activity WHERE usename=$1',
-                [role]
-              )
-            ).rows[0]?.count
+        // pool.end() initiates client disconnects before PostgreSQL removes their activity rows.
+        await expect
+          .poll(
+            async () =>
+              Number(
+                (
+                  await fixture.database.pool.query(
+                    'SELECT count(*) FROM pg_stat_activity WHERE usename=$1',
+                    [role]
+                  )
+                ).rows[0]?.count
+              ),
+            { timeout: 5000 }
           )
-        ).toBe(0)
+          .toBe(0)
         expect(
           (
             await fixture.database.pool.query(
