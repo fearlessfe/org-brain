@@ -7,10 +7,10 @@
 
 | 任务 | 分支 | 会话 | 初始安排 |
 | --- | --- | --- | --- |
-| P01 身份鉴权 | `project-assistant/p01` | `p01_identity` | 第一批启动 |
+| P01 身份鉴权 | `project-assistant/p01` | `p01_identity` | 模块/真实 Auth 已验证，代码已集成；业务与桌面联调待后续 |
 | P02 项目与消息 | `project-assistant/p02` | `p02_domain` | 第一批启动；HTTP 鉴权集成依赖 P01 |
 | P03 Mastra/provider | `project-assistant/p03` | `p03_model` | 第一批启动；真实模型需独立 API key |
-| P04 MemoryCore | `project-assistant/p04` | 待空闲执行会话 | 工作区及上下文已备妥 |
+| P04 MemoryCore | `project-assistant/p04` | `p04_memory` | P01 收尾后已启动；实际版本探针进行中 |
 | P10 桌面 bridge | `project-assistant/p10` | 待空闲执行会话 | 工作区及上下文已备妥；真实鉴权联调依赖 P01 |
 
 任务卡见本目录 P01/P02/P03/P04/P10.md。会话并发上限为三个执行者加一个集成负责人，不能将“可并行的五项”误报为“五个同时运行的会话”。

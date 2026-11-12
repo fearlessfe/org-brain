@@ -16,7 +16,9 @@
     "start": "node dist/index.js",
     "test:postgres": "node scripts/real-integration-not-ready.mjs postgres",
     "test:real-model": "node scripts/real-integration-not-ready.mjs model",
-    "test:real-memory": "node scripts/real-integration-not-ready.mjs memory"
+    "test:real-memory": "node scripts/real-integration-not-ready.mjs memory",
+    "test:real-auth": "node scripts/real-auth.mjs",
+    "pretest:real-auth": "pnpm run build"
   },
   "dependencies": {
     "zod": "3.25.76",
