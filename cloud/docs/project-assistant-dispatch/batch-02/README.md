@@ -53,3 +53,7 @@
 - 现有公开 Realtime 入口只转发 WebSocket。publisher 使用可信服务端 `PROJECT_ASSISTANT_REALTIME_PUBLISH_URL` 指向内网 `/api/broadcast`，不改共享 nginx。私有频道授权缓存限制单独记录，不能宣称撤权会立即断开服务端旧连接。
 
 本记录证明任务已经启动和接口已对齐，不是第二批开发完成报告。各任务最终证据和代码待执行者交回；本轮没有部署或修改共享服务。
+
+## 分支交回与合并
+
+P05、P06、P12 已交付并按用户要求合入本地 main；各自实现与验证记录一起保留。合并工作区验证及未完成的全局接线见 [第二批合并记录](../../project-assistant-evidence/parallel-batch-02-merge.md)。P11 尚未启动，没有新增实现。

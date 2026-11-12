@@ -1,0 +1,164 @@
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  AttemptIdSchema,
+  OperationSchemas,
+  TurnIdSchema,
+  TurnSchema,
+  type Identity,
+  type OperationInput,
+  type ProjectId
+} from '@orca-cloud/project-assistant-contract'
+import type { PoolClient } from 'pg'
+import { fail, parseCommand } from '../project-domain/domain-error.js'
+import { appendUserMessage } from '../project-domain/messages.js'
+import { withOperationReceipt } from '../project-domain/operation-receipts.js'
+import { requireConversation } from '../project-domain/project-access.js'
+import {
+  appendTurnEvent,
+  authorizeTurn,
+  isActive,
+  readGeneration,
+  setGenerationState
+} from './generation-records.js'
+import type { GenerationHooks } from './generation-hooks.js'
+
+export async function assertProjectCanArchive(input: { client: PoolClient; projectId: ProjectId }) {
+  const result = await input.client.query(
+    'SELECT 1 FROM project_assistant.turns WHERE project_id=$1 AND active LIMIT 1',
+    [input.projectId]
+  )
+  if (result.rows.length) fail('active-turn')
+}
+async function assertConversationIdle(client: PoolClient, conversationId: string) {
+  if (
+    (
+      await client.query(
+        'SELECT 1 FROM project_assistant.turns WHERE conversation_id=$1 AND active LIMIT 1',
+        [conversationId]
+      )
+    ).rows.length
+  )
+    fail('active-turn')
+}
+export async function submitTurn(
+  client: PoolClient,
+  identity: Identity,
+  raw: OperationInput<'submitTurn'>,
+  hooks: GenerationHooks
+) {
+  const input = parseCommand(OperationSchemas.submitTurn.input, raw)
+  if (input.mode.kind !== 'chat') fail('unsupported-capability')
+  return withOperationReceipt({
+    client,
+    subject: identity.subject,
+    requestId: input.requestId,
+    operation: 'submitTurn',
+    payload: input,
+    response: TurnSchema,
+    authorizeReplay: async (turn) => {
+      await authorizeTurn({ client, identity, turnId: turn.id })
+    },
+    execute: async () => {
+      const { project } = await requireConversation({
+        client,
+        identity,
+        conversationId: input.conversationId,
+        write: true
+      })
+      await assertConversationIdle(client, input.conversationId)
+      const turnId = TurnIdSchema.parse(randomUUID()),
+        attemptId = AttemptIdSchema.parse(randomUUID())
+      const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+      await client.query(
+        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          turnId,
+          project.id,
+          input.conversationId,
+          identity.subject,
+          input.requestId,
+          fingerprint,
+          JSON.stringify(input.mode),
+          attemptId
+        ]
+      )
+      await client.query(
+        `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,1,'{"kind":"queued"}')`,
+        [attemptId, turnId]
+      )
+      const message = await appendUserMessage({
+        client,
+        identity,
+        conversationId: input.conversationId,
+        turnId,
+        text: input.text
+      })
+      await client.query('UPDATE project_assistant.turns SET message_id=$2 WHERE id=$1', [
+        turnId,
+        message.id
+      ])
+      const record = await readGeneration(client, turnId)
+      await appendTurnEvent({ client, record, event: { kind: 'state', state: { kind: 'queued' } } })
+      await hooks.recordChange?.({ client, projectId: project.id, kind: 'turn' })
+      return record.turn
+    }
+  })
+}
+export async function attemptCommand(
+  client: PoolClient,
+  identity: Identity,
+  operation: 'retryTurn' | 'cancelTurn',
+  raw: OperationInput<'retryTurn'>,
+  hooks: GenerationHooks
+) {
+  const input = parseCommand(OperationSchemas[operation].input, raw)
+  return withOperationReceipt({
+    client,
+    subject: identity.subject,
+    requestId: input.requestId,
+    operation,
+    payload: input,
+    response: TurnSchema,
+    authorizeReplay: async () => {
+      await authorizeTurn({ client, identity, turnId: input.turnId })
+    },
+    execute: async () => {
+      const { record } = await authorizeTurn({
+        client,
+        identity,
+        turnId: input.turnId,
+        write: true
+      })
+      if (record.turn.attempt.id !== input.expectedAttemptId) fail('attempt-conflict')
+      if (operation === 'cancelTurn') {
+        if (isActive(record.turn.attempt.state))
+          await setGenerationState(client, record, {
+            kind: 'cancelled',
+            checkpoint: record.checkpoint
+          })
+      } else {
+        if (isActive(record.turn.attempt.state) || record.turn.attempt.state.kind === 'completed')
+          fail('attempt-conflict')
+        await assertConversationIdle(client, record.turn.conversationId)
+        const id = AttemptIdSchema.parse(randomUUID())
+        await client.query(
+          `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,$3,'{"kind":"queued"}')`,
+          [id, input.turnId, record.turn.attempt.number + 1]
+        )
+        await client.query(
+          'UPDATE project_assistant.turns SET current_attempt_id=$2,active=true WHERE id=$1',
+          [input.turnId, id]
+        )
+        const next = await readGeneration(client, input.turnId)
+        await appendTurnEvent({
+          client,
+          record: next,
+          event: { kind: 'state', state: { kind: 'queued' } }
+        })
+      }
+      await hooks.recordChange?.({ client, projectId: record.projectId, kind: 'turn' })
+      return (await readGeneration(client, input.turnId)).turn
+    }
+  })
+}

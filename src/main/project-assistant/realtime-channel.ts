@@ -1,0 +1,160 @@
+import WebSocket from 'ws'
+import { z } from 'zod'
+import { ProjectChangeSchema, type ProjectId } from '@orca-cloud/project-assistant-contract'
+import { clientError } from './client-protocol'
+import type { ClientConfig } from './client-config'
+
+const FrameSchema = z.object({
+  topic: z.string(),
+  event: z.string(),
+  ref: z.string().nullable().optional(),
+  payload: z.unknown()
+})
+const ReplySchema = z.object({ status: z.enum(['ok', 'error']) })
+const BroadcastSchema = z.object({
+  type: z.literal('broadcast'),
+  event: z.literal('project-change'),
+  payload: z.unknown()
+})
+
+export function openPrivateProjectChannel(input: {
+  config: ClientConfig
+  projectId: ProjectId
+  token: string
+  signal: AbortSignal
+  wake(): void
+}) {
+  if (!input.config.realtimeUrl) {
+    throw clientError('unsupported-capability', 'Project notifications are not configured')
+  }
+  const url = new URL(`${input.config.realtimeUrl}/websocket`)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.searchParams.set('apikey', input.config.anonKey)
+  url.searchParams.set('vsn', '1.0.0')
+  const topic = `realtime:project-assistant:project:${input.projectId}`
+  const socket = new WebSocket(url, {
+    followRedirects: false,
+    handshakeTimeout: input.config.timeoutMs,
+    maxPayload: 16_384
+  })
+  let joined = false
+  let reference = 1
+  let heartbeat: ReturnType<typeof setInterval> | undefined
+  let pendingHeartbeat: string | undefined
+  let currentToken = input.token
+  const timeout = setTimeout(() => socket.terminate(), input.config.timeoutMs)
+  const close = () => socket.terminate()
+  input.signal.addEventListener('abort', close, { once: true })
+  if (input.signal.aborted) {
+    close()
+  }
+  function send(event: string, payload: unknown, target = topic) {
+    const ref = String(++reference)
+    socket.send(
+      JSON.stringify({
+        topic: target,
+        event,
+        payload,
+        ref,
+        join_ref: target === topic ? '1' : null
+      })
+    )
+    return ref
+  }
+  return new Promise<{
+    isOpen(): boolean
+    updateToken(token: string): void
+    close(): void
+  }>((resolve, reject) => {
+    function unavailable() {
+      reject(clientError('service-unavailable', 'Project notification channel unavailable', true))
+      socket.terminate()
+    }
+    socket.on('open', () => {
+      socket.send(
+        JSON.stringify({
+          topic,
+          event: 'phx_join',
+          ref: '1',
+          join_ref: '1',
+          payload: {
+            config: {
+              broadcast: { self: false, ack: false },
+              presence: { key: '' },
+              postgres_changes: [],
+              private: true
+            },
+            access_token: input.token
+          }
+        })
+      )
+    })
+    socket.on('message', (data, binary) => {
+      try {
+        if (binary) {
+          throw new Error('Invalid notification frame')
+        }
+        const frame = FrameSchema.parse(JSON.parse(data.toString()))
+        if (
+          frame.topic === 'phoenix' &&
+          frame.event === 'phx_reply' &&
+          frame.ref === pendingHeartbeat
+        ) {
+          if (ReplySchema.parse(frame.payload).status !== 'ok') {
+            throw new Error('Heartbeat rejected')
+          }
+          pendingHeartbeat = undefined
+          return
+        }
+        if (frame.topic !== topic) {
+          return
+        }
+        if (frame.event === 'phx_reply' && frame.ref === '1' && !joined) {
+          if (ReplySchema.parse(frame.payload).status !== 'ok') {
+            reject(clientError('unauthenticated', 'Private project channel denied'))
+            socket.terminate()
+            return
+          }
+          joined = true
+          clearTimeout(timeout)
+          heartbeat = setInterval(() => {
+            if (pendingHeartbeat) {
+              return socket.terminate()
+            }
+            pendingHeartbeat = send('heartbeat', {}, 'phoenix')
+          }, 25_000)
+          heartbeat.unref()
+          resolve({
+            isOpen: () => socket.readyState === WebSocket.OPEN,
+            updateToken(token) {
+              if (token !== currentToken && socket.readyState === WebSocket.OPEN) {
+                currentToken = token
+                send('access_token', { access_token: token })
+              }
+            },
+            close
+          })
+        } else if (frame.event === 'broadcast' && joined) {
+          const payload = BroadcastSchema.parse(frame.payload)
+          const change = ProjectChangeSchema.parse(payload.payload)
+          if (change.projectId !== input.projectId) {
+            throw new Error('Notification scope mismatch')
+          }
+          input.wake()
+        } else if (frame.event === 'phx_error' || frame.event === 'phx_close') {
+          socket.terminate()
+        }
+      } catch {
+        unavailable()
+      }
+    })
+    socket.on('error', unavailable)
+    socket.on('close', () => {
+      clearTimeout(timeout)
+      clearInterval(heartbeat)
+      input.signal.removeEventListener('abort', close)
+      unavailable()
+      input.wake()
+    })
+  })
+}

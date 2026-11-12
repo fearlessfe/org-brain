@@ -22,6 +22,7 @@ export const NODE_RUNTIME_INCLUDE = [
   // Auth refresh and SSE fixtures require Electron's Node HTTP socket shutdown semantics.
   'src/main/project-assistant/project-assistant-client.test.ts',
   'src/main/project-assistant/turn-event-stream.test.ts',
+  'src/main/project-assistant/realtime-subscription.test.ts',
   'src/main/project-assistant/project-assistant-real-auth.test.ts',
   'src/main/daemon/daemon-init-provider-installation.test.ts',
   'src/main/orcad/orcad-daemon-teardown-linux.test.ts',
