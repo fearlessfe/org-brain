@@ -1,0 +1,39 @@
+# 项目助手桌面客户端
+
+本目录为独立 Supabase Auth/业务服务提供 main 客户端，不读取或修改 Orca Cloud profile 会话。公共 renderer 接口来自 `@orca-cloud/project-assistant-contract`。P10 交付模块与工厂；全局启动、preload 聚合、协议入口由集成负责人接线，P11 提供界面。
+
+## 接线
+
+1. 从主进程可信配置构造 `ProjectAssistantClientConfig`，调用 `parseClientConfig`。字段为 `apiUrl`、`authUrl`、`anonKey`、`callbackUrl`，可选 `allowDevelopmentLoopback` 与 `timeoutMs`。生产服务必须 HTTPS；开发 HTTP 只允许明确开启的 localhost、127.0.0.1 或 ::1，禁止 URL 凭据、query/hash 和重定向。
+2. 在 Electron ready 后调用 `createProjectAssistantCredentialStore({userDataPath, serviceKey: config.serviceKey})`。它复用 guardedSafeStorage、durable secure-file 写入；独立存储在 `userData/project-assistant/<service hash>/`，不会访问 profile 凭据。没有 OS 加密时拒绝写入，不落明文。
+3. 创建全主进程唯一的 `createProjectAssistantClient({config, credentialStore})`，返回 `bridge`、`acceptAuthCallback(url)`、`dispose()`。所有窗口共享这一个会话/刷新协调者。
+4. `registerProjectAssistantIpc({ipcMain, client, authorizeSender})` 注册专用通道。发送者必须通过现有可信 renderer 判断，适配器还检查 mainFrame；窗口销毁、导航、退出时清理订阅。返回的函数移除注册及订阅，退出应用时还需 `client.dispose()`。没有配置时传 `client:null`，领域/身份调用明确返回 unsupported-capability，不阻止原 Orca 启动。
+5. preload 调用 `createProjectAssistantBridge(ipcRenderer)`，聚合为 `api.projectAssistant`；`PreloadApi` 对应类型为 `ProjectAssistantBridge`。main 的 `acceptAuthCallback` 不经过 renderer IPC，OS URL/argv 入口只能转交配置白名单匹配的 URL。
+
+## 身份、凭据与回调
+
+公共 session 只含 signed-in/out、subject 和邮箱。access/refresh token、服务配置及 PKCE verifier 仅在 main。签名鉴权由 P01 服务端承担，不把客户端 token 解析当作权限证明。
+
+注册/找回发送 SHA-256 PKCE challenge。待验证 verifier/state 加密存入独立文件，十分钟有效；重启后可恢复，一次性消费发生在 code exchange 前。只接受精确协议、主机、路径和 state，拒绝 fragment、重复参数、其他参数和重放。登录、退出使旧流程失效。这遵循 [Supabase PKCE 流程](https://supabase.com/docs/guides/auth/sessions/pkce-flow)；`s256` 与服务器请求形式参考其 [官方 auth-js 实现](https://github.com/supabase/auth-js/blob/master/src/lib/helpers.ts)。部署还必须配置[允许的回调 URL](https://supabase.com/docs/guides/auth/redirect-urls)，本任务未改变服务器白名单。
+
+刷新提前一分钟触发，并发请求共享一次 refresh。刷新失败时清除本地会话，要求重新登录；不会重复使用可能已经轮换的 refresh token。退出先清理本地会话并中止旧请求，再通知服务器；远端失败返回错误，但本地仍保持退出。已有 access JWT 的服务端有效期仍按 P01 的 exp 语义。
+
+所有 HTTP/SSE 请求绑定会话代次和 AbortSignal；旧登录、退出、读取和刷新响应不能覆盖新账号。preload 也在退出事件后丢弃尚未交付的旧领域响应。配置或凭据解析错误不会把原始异常、令牌或密码返回 renderer。
+
+## HTTP/SSE
+
+领域动作使用 `POST /v1/project-assistant/operations/:operation`；输入/输出分别通过该 OperationSchemas 校验。JSON 读取复用有界 response-body 实现。字段、任意 URL、文件路径或身份不能穿透操作 schema。
+
+turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次无法恢复后返回可重试错误。连接超时也触发补读；账号切换与 unsubscribe 会关闭连接。P05 尚需提供真实持久化服务，当前回放行为由真实 loopback HTTP/SSE fixture 验证。
+
+P12 尚未实现；watchProject 明确返回 unsupported-capability，未伪造通知。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
+
+## 验证
+
+```sh
+ORCA_BACKGROUND_LAUNCH=1 pnpm tc:node
+ORCA_BACKGROUND_LAUNCH=1 pnpm exec vitest run --config config/vitest.config.ts src/main/project-assistant
+ORCA_BACKGROUND_LAUNCH=1 pnpm run check:code-quality:changed
+```
+
+真实 Auth 测试须显式设置 `ORCA_REAL_PROJECT_ASSISTANT_AUTH_TEST=1`、`PROJECT_ASSISTANT_AUTH_URL`、`PROJECT_ASSISTANT_AUTH_ANON_KEY`、`PROJECT_ASSISTANT_AUTH_SERVICE_ROLE_KEY`，仅运行 `project-assistant-real-auth.test.ts`。service-role 只供测试建立/清理随机 P10 用户，不属于产品客户端配置。默认测试明确 skip 该用例，不代表真实验证通过。真实结果及未执行项见 `cloud/docs/project-assistant-evidence/P10.md`。

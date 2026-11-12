@@ -1,0 +1,61 @@
+import { readFetchResponseTextWithinLimit } from '../../shared/fetch-response-body'
+import { AssistantClientError, clientError, parseApiError } from './client-protocol'
+import type { ClientConfig } from './client-config'
+
+export function createHttpTransport(config: ClientConfig, request: typeof fetch = fetch) {
+  async function open(input: {
+    kind: 'auth' | 'api'
+    path: string
+    method?: string
+    body?: unknown
+    token?: string
+    headers?: Record<string, string>
+    signal: AbortSignal
+  }): Promise<Response> {
+    const base = input.kind === 'auth' ? config.authUrl : config.apiUrl
+    const response = await request(`${base}${input.path}`, {
+      method: input.method ?? 'POST',
+      redirect: 'error',
+      credentials: 'omit',
+      signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)]),
+      headers: {
+        ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),
+        ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
+        ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...input.headers
+      },
+      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) })
+    })
+    if (!response.ok) {
+      const value: unknown = await readFetchResponseTextWithinLimit(response, 64_000)
+        .then((text) => JSON.parse(text))
+        .catch(() => null)
+      const error = input.kind === 'api' ? parseApiError(value) : undefined
+      if (error) {
+        throw new AssistantClientError(error)
+      }
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        (input.kind === 'auth' && response.status === 400)
+      ) {
+        throw clientError('unauthenticated', 'Authentication required')
+      }
+      throw clientError(
+        'service-unavailable',
+        'Project assistant request failed',
+        response.status >= 500
+      )
+    }
+    return response
+  }
+  return {
+    open,
+    async json(input: Parameters<typeof open>[0]): Promise<unknown> {
+      const response = await open(input)
+      const text = await readFetchResponseTextWithinLimit(response, 2_000_000)
+      return text ? JSON.parse(text) : null
+    }
+  }
+}
+export type HttpTransport = ReturnType<typeof createHttpTransport>
