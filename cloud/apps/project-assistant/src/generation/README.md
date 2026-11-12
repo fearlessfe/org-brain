@@ -1,6 +1,6 @@
 # 持久化生成
 
-P05 提供 PostgreSQL turn/attempt/event 状态机、聊天 runner、队列 worker 和 HTTP/SSE factory。生产入口、迁移注册及 P06/P12 的实际钩子由集成负责人接线。本模块不自动迁移，不发布共享服务，也不把独立 fixture 当成上下文或通知业务交付。
+P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 HTTP/SSE factory；P09 复用该流程完成显式方案生成和修订。生产入口集中组合 P06/P07/P09/P12，服务启动只核验迁移，不自动迁移或发布共享服务。模块测试与生产入口组合测试分别记录，均不替代真实外部服务验收。
 
 ## 接线
 
@@ -11,7 +11,7 @@ P05 提供 PostgreSQL turn/attempt/event 状态机、聊天 runner、队列 work
 - `createGenerationRunner({domain, model, workerId, leaseMs, prepare})` 返回 `run({identity, turnId, signal})`；它领取之后才调用 prepare/provider，并在外部计算期间续租。`prepare({claim,signal})` 必须返回真实 `Result<Snapshot>`，不能注入空背景冒充已组装快照。其内部可接 P06 assembler，P08 的提取管线后续扩展。
 - `createGenerationWorker({pool,domain,run,issuer,pollMs?})` 返回后台 `run(signal)`。显式调用后才轮询；每轮先恢复过期租约，再领取有权限的 queued turn。进程停止时 abort，等待任务结束并关闭 pool；中途进程丢失的 attempt 在租约过期后标 interrupted，不重新调用模型。worker 的循环异常由服务 supervisor 记录脱敏错误并处理，不能静默放弃后台循环。
 
-`GenerationCommitPort` 的 complete 变体已由集成负责人修改为 `{kind:'complete',text,usage,plan}`。最终消息的作者、ID、序号和时间由 P02 appendAssistantMessage 在事务内生成，调用者不能提供。P05 只开放 chat；new-plan/revise-plan、proposal 提交或非 null plan 仍明确 unsupported，等待 P08/P09。
+`GenerationCommitPort` 的 complete 变体已由集成负责人修改为 `{kind:'complete',text,usage,plan}`。最终消息的作者、ID、序号和时间由 P02 appendAssistantMessage 在事务内生成，调用者不能提供。chat、new-plan 和 revise-plan 复用同一个 runner。new-plan/revise-plan 需要 P09 的 validatePlanMode/completePlan 钩子；方案记录由完成事务生成，不接受调用者直接传入非 null plan。proposal 提交仍明确 unsupported，等待 P08。
 
 ## 同事务钩子
 
@@ -47,4 +47,4 @@ pnpm --filter @orca-cloud/project-assistant typecheck
 pnpm --filter @orca-cloud/project-assistant test src/generation
 ```
 
-正式 `test:postgres` 脚本需由负责人补上 `src/generation/*.postgres.test.ts`。测试数据库和角色由既有 createTestDatabase 创建并清理。generation fixture 在 002 尚未正式注册时显式应用它；正式注册后复用注册表。snapshot/notification/context hook fixture 只验证同事务约束，不代表 P06/P12 业务已经接通。
+正式 `test:postgres` 入口包括 generation 数据库测试。测试数据库和角色由既有 createTestDatabase 创建并清理，测试按需要选择正式迁移范围。独立 hook fixture 只证明事务边界；生产组合测试负责验证实际 P06/P07/P09/P12 接线。
