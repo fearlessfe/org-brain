@@ -31,7 +31,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const second = await db.project()
       await db.update(first.id, 0)
       await db.update(second.id, 0)
-      const sync = createMemorySync({ pool: db.applicationPool, memory: db.memory })
+      const sync = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
+        pool: db.applicationPool,
+        memory: db.memory
+      })
       const worker = createMemorySyncWorker({
         pool: db.applicationPool,
         sync,
@@ -101,7 +105,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         )
         await applyMigrations(prior.pool, memoryMigrations())
         await prior.grantRuntime()
-        const sync = createMemorySync({ pool: prior.applicationPool, memory: db.memory })
+        const sync = createMemorySync({
+          fitsWrite: db.memory.fitsWrite,
+          pool: prior.applicationPool,
+          memory: db.memory
+        })
         const worker = createMemorySyncWorker({
           pool: prior.applicationPool,
           sync,

@@ -223,7 +223,7 @@ describe('SidebarNav', () => {
     async ({ repos }) => {
       setSidebarState({ repos })
       const container = await renderSidebarNav()
-      await clickButton(getButtonByText(container, 'Project assistant'))
+      await clickButton(getButtonByText(container, 'Workspaces'))
       expect(mocks.openProjectAssistantPage).toHaveBeenCalledOnce()
     }
   )
@@ -231,9 +231,7 @@ describe('SidebarNav', () => {
   it('marks the project assistant as the current page', async () => {
     mocks.state.activeView = 'project-assistant'
     const container = await renderSidebarNav()
-    expect(getButtonByText(container, 'Project assistant').getAttribute('aria-current')).toBe(
-      'page'
-    )
+    expect(getButtonByText(container, 'Workspaces').getAttribute('aria-current')).toBe('page')
   })
 
   it('keeps the Agent Dashboard row unmounted while its experiment is off', async () => {

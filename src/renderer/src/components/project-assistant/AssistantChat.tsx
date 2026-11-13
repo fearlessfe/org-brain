@@ -1,16 +1,8 @@
-import { useId, useState } from 'react'
-import type { TurnMode } from '@orca-cloud/project-assistant-contract'
+import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
+import { Bot } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { translate } from '@/i18n/i18n'
+import { cn } from '@/lib/utils'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
@@ -29,110 +21,40 @@ export function AssistantChat({
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
-  const id = useId()
-  const [title, setTitle] = useState('')
-  const [creating, setCreating] = useState(false)
+  const room =
+    state.conversations.kind === 'ready'
+      ? state.conversations.value.items.find((item) => item.id === state.conversationId)
+      : undefined
   const busy = state.pending !== null
+  const workspaceAgent = room !== undefined && isWorkspaceAgentConversation(room)
   return (
     <section
       className="space-y-4"
       aria-label={translate('projectAssistant.conversation', 'Conversation')}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <AssistantResource
-          resource={state.conversations}
-          retry={() => {
-            void store.loadConversations()
-          }}
-        >
-          {(page) => (
-            <>
-              <Select
-                value={state.conversationId ?? ''}
-                onValueChange={(value) => {
-                  const conversation = page.items.find((item) => item.id === value)
-                  if (conversation) {
-                    void store.selectConversation(conversation.id)
-                  }
-                }}
-              >
-                <SelectTrigger
-                  aria-label={translate(
-                    'projectAssistant.chooseConversation',
-                    'Choose conversation'
-                  )}
-                >
-                  <SelectValue
-                    placeholder={translate(
-                      'projectAssistant.chooseConversation',
-                      'Choose conversation'
-                    )}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {page.items.map((conversation) => (
-                    <SelectItem key={conversation.id} value={conversation.id}>
-                      {conversation.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {page.nextCursor && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void store.loadConversations(true)
-                  }}
-                >
-                  {translate('projectAssistant.moreConversations', 'More conversations')}
-                </Button>
-              )}
-            </>
+      {room && (
+        <div className="flex items-center gap-2">
+          {workspaceAgent && <Bot className="size-4 text-muted-foreground" />}
+          <h3 className="text-sm font-semibold">
+            {workspaceAgent
+              ? translate('projectAssistant.workspaceAgent', 'Cloud agent')
+              : `# ${room.title}`}
+          </h3>
+        </div>
+      )}
+      {workspaceAgent && (
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          {translate(
+            'projectAssistant.workspaceAgentDescription',
+            'Chat directly with your cloud agent. Completed discussions become project context for this workspace and can inform its other conversations.'
           )}
-        </AssistantResource>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || readOnly}
-          onClick={() => setCreating(!creating)}
-        >
-          {translate('projectAssistant.newConversation', 'New conversation')}
-        </Button>
-      </div>
-      {creating && (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={async (event) => {
-            event.preventDefault()
-            if (await store.createConversation(title)) {
-              setTitle('')
-              setCreating(false)
-            }
-          }}
-        >
-          <div className="space-y-2">
-            <Label htmlFor={id}>
-              {translate('projectAssistant.conversationTitle', 'Conversation title')}
-            </Label>
-            <Input
-              id={id}
-              required
-              maxLength={200}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <Button disabled={busy || !title.trim()} type="submit">
-            {translate('projectAssistant.create', 'Create')}
-          </Button>
-        </form>
+        </p>
       )}
       {!state.conversationId ? (
         <AssistantEmpty>
           {translate(
             'projectAssistant.startConversation',
-            'Choose or create a conversation. Saved context carries across conversations in this project.'
+            'Choose or create a conversation. Saved context carries across conversations in this workspace.'
           )}
         </AssistantEmpty>
       ) : (
@@ -159,29 +81,50 @@ export function AssistantChat({
                   aria-label={translate('projectAssistant.messages', 'Messages')}
                   aria-live="off"
                 >
-                  {page.items.map((message) => (
-                    <article
-                      key={message.id}
-                      id={`assistant-message-${message.id}`}
-                      className="space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span>
-                          {message.author.kind === 'user'
-                            ? translate('projectAssistant.you', 'You')
-                            : translate('projectAssistant.assistant', 'Assistant')}
-                        </span>
-                        <time dateTime={message.createdAt}>
-                          {new Date(message.createdAt).toLocaleString()}
-                        </time>
-                      </div>
-                      {message.author.kind === 'user' ? (
-                        <p className="whitespace-pre-wrap text-sm">{message.text}</p>
-                      ) : (
-                        <AssistantMarkdown text={message.text} />
-                      )}
-                    </article>
-                  ))}
+                  {page.items.map((message) => {
+                    const fromUser = message.author.kind === 'user'
+                    return (
+                      <article
+                        key={message.id}
+                        id={`assistant-message-${message.id}`}
+                        className={cn(
+                          'space-y-2',
+                          workspaceAgent && 'flex flex-col',
+                          workspaceAgent && fromUser && 'items-end'
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span>
+                            {fromUser
+                              ? translate('projectAssistant.you', 'You')
+                              : workspaceAgent
+                                ? translate('projectAssistant.workspaceAgent', 'Cloud agent')
+                                : translate('projectAssistant.assistant', 'Assistant')}
+                          </span>
+                          <time dateTime={message.createdAt}>
+                            {new Date(message.createdAt).toLocaleString()}
+                          </time>
+                        </div>
+                        {fromUser ? (
+                          <p
+                            className={cn(
+                              'whitespace-pre-wrap text-sm',
+                              workspaceAgent &&
+                                'max-w-2xl rounded-xl bg-primary px-4 py-2.5 text-primary-foreground'
+                            )}
+                          >
+                            {message.text}
+                          </p>
+                        ) : workspaceAgent ? (
+                          <div className="max-w-3xl rounded-xl bg-muted px-4 py-3">
+                            <AssistantMarkdown text={message.text} />
+                          </div>
+                        ) : (
+                          <AssistantMarkdown text={message.text} />
+                        )}
+                      </article>
+                    )
+                  })}
                 </div>
                 {page.items.length === 0 && (
                   <AssistantEmpty>

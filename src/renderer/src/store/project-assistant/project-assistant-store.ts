@@ -121,10 +121,10 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     async loadMessages(more = false) {
       await catalog.loadMessages(more)
     },
-    createProject: (name: string, description: string) =>
+    createWorkspace: (name: string) =>
       mutate(
         'create-project',
-        () => bridge.createProject({ name, description, requestId: createBrowserUuid() }),
+        () => bridge.createProject({ name, requestId: createBrowserUuid() }),
         (project) => {
           set({ projects: { kind: 'ready', value: { items: [project], nextCursor: null } } })
           void catalog.selectProject(project.id)

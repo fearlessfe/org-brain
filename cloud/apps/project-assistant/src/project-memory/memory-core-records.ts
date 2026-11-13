@@ -10,6 +10,7 @@ import {
   type ValidMemoryCoreConfig
 } from './memory-core-contract.js'
 import { MemoryCoreFailure, type MemoryCoreHttp } from './memory-core-http.js'
+import { requireIndexedRecords } from './memory-core-semantic-proof.js'
 
 export function decodeMemoryRecord(
   message: MemoryCoreMessage,
@@ -51,6 +52,7 @@ export async function readMemoryInventory(input: {
   scope: MemoryScope
   signal: AbortSignal
   sessionId?: string
+  requireSemanticIndex?: boolean
 }) {
   const { config, request, scope, signal, sessionId } = input
   const wireScope = memoryCoreScope(config, scope)
@@ -65,6 +67,7 @@ export async function readMemoryInventory(input: {
         '/v3/conversation/query',
         {
           ...wireScope,
+          ...(input.requireSemanticIndex ? { orca_semantic_v1: true } : {}),
           ...(sessionId === undefined ? {} : { session_id: sessionId }),
           limit,
           offset
@@ -73,6 +76,11 @@ export async function readMemoryInventory(input: {
       )
     )
     if (!result.success) throw new MemoryCoreFailure('invalid-source')
+    if (input.requireSemanticIndex)
+      requireIndexedRecords(
+        result.data.orca_semantic_v1,
+        result.data.messages.map((message) => message.id)
+      )
     if (
       result.data.messages.length > limit ||
       result.data.total < records.length + result.data.messages.length

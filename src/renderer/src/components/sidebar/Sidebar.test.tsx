@@ -145,6 +145,25 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Sidebar', () => {
+  it('keeps local project creation and worktrees out of context workspaces', () => {
+    setSidebarState(getDefaultSettings(tmpdir()))
+    mocks.state = { ...mocks.state, activeView: 'project-assistant' }
+    const view = render(sidebarElement())
+    expect(view.queryByTestId('sidebar-nav')).not.toBeNull()
+    expect(view.queryByTestId('sidebar-header')).toBeNull()
+    expect(view.queryByTestId('worktree-list')).toBeNull()
+    expect(view.queryByTestId('setup-script-prompt-card')).toBeNull()
+    expect(view.queryByTestId('workspace-kanban-drawer')).toBeNull()
+    expect(mocks.dropOwnerRef).toHaveBeenLastCalledWith(null)
+
+    mocks.state = { ...mocks.state, activeView: 'terminal' }
+    view.rerender(sidebarElement())
+    expect(view.queryByTestId('sidebar-header')).not.toBeNull()
+    expect(view.queryByTestId('worktree-list')).not.toBeNull()
+    expect(view.queryByTestId('workspace-kanban-drawer')).not.toBeNull()
+    expect(mocks.dropOwnerRef).toHaveBeenLastCalledWith(expect.any(HTMLDivElement))
+  })
+
   it('anchors the setup script popup to the bottom toolbar', () => {
     setSidebarState(getDefaultSettings(tmpdir()))
     const view = render(sidebarElement())

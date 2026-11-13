@@ -10,6 +10,7 @@ const RequestSchema = z.object({
   limit: z.number().optional(),
   offset: z.number().optional(),
   query: z.string().optional(),
+  orca_semantic_v1: z.boolean().optional(),
   messages: z.array(z.object({ role: z.literal('user'), content: z.string() })).optional(),
   message_ids: z.array(z.string()).optional()
 })
@@ -27,7 +28,7 @@ type Fault =
   | { path: string; kind: 'disconnect' | 'delay' }
   | { path: string; kind: 'response'; status: number; body: unknown }
 
-export async function startMemoryCoreTestServer() {
+export async function startMemoryCoreTestServer(options: { semanticProtocol?: boolean } = {}) {
   const rows: Row[] = []
   const calls: Array<{ path: string; body: RequestBody }> = []
   let nextId = 1
@@ -76,18 +77,31 @@ export async function startMemoryCoreTestServer() {
         session_id: body.session_id ?? ''
       }))
       rows.push(...inserted)
-      data = { accepted_ids: inserted.map((row) => row.id), total_count: inserted.length }
-    } else if (path.endsWith('/query')) {
       data = {
-        messages: scoped.slice(body.offset ?? 0, (body.offset ?? 0) + (body.limit ?? 100)),
-        total: scoped.length
+        accepted_ids: inserted.map((row) => row.id),
+        total_count: inserted.length,
+        ...(options.semanticProtocol && body.orca_semantic_v1
+          ? { orca_semantic_v1: { indexed_ids: inserted.map((row) => row.id) } }
+          : {})
+      }
+    } else if (path.endsWith('/query')) {
+      const messages = scoped.slice(body.offset ?? 0, (body.offset ?? 0) + (body.limit ?? 100))
+      data = {
+        messages,
+        total: scoped.length,
+        ...(options.semanticProtocol && body.orca_semantic_v1
+          ? { orca_semantic_v1: { indexed_ids: messages.map((row) => row.id) } }
+          : {})
       }
     } else if (path.endsWith('/search')) {
       data = {
         messages: scoped
           .filter((row) => row.content.includes(body.query ?? ''))
           .slice(0, body.limit ?? 100)
-          .map(({ id, role, content }) => ({ id, role, content }))
+          .map(({ id, role, content }) => ({ id, role, content })),
+        ...(options.semanticProtocol && body.orca_semantic_v1
+          ? { orca_semantic_v1: { status: 'completed' } }
+          : {})
       }
     } else if (path.endsWith('/delete')) {
       const target = new Set(

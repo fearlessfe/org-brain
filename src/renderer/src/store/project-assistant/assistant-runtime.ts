@@ -1,4 +1,8 @@
-import type { ProjectAssistantBridge, Result } from '@orca-cloud/project-assistant-contract'
+import type {
+  ApiError,
+  ProjectAssistantBridge,
+  Result
+} from '@orca-cloud/project-assistant-contract'
 import {
   initialAssistantState,
   safely,
@@ -41,6 +45,29 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     for (const key of subscriptions.keys()) {
       close(key)
     }
+  }
+  const leaveUnavailableProject = (error: ApiError) => {
+    const { projectId, projects, session } = state
+    projectEpoch++
+    conversationEpoch++
+    close('project')
+    close('turn')
+    requests.set('projects', (requests.get('projects') ?? 0) + 1)
+    set({
+      ...initialAssistantState(),
+      session,
+      projects:
+        projects.kind === 'ready'
+          ? {
+              kind: 'ready',
+              value: {
+                ...projects.value,
+                items: projects.value.items.filter((item) => item.id !== projectId)
+              }
+            }
+          : projects,
+      actionError: error
+    })
   }
   return {
     bridge,
@@ -104,6 +131,10 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
       }
       const result = await safely(request)
       if (!valid() || requests.get(key) !== sequence) {
+        return
+      }
+      if (key === 'context' && result.kind === 'error' && result.error.code === 'not-found') {
+        leaveUnavailableProject(result.error)
         return
       }
       commit(result.kind === 'ok' ? { kind: 'ready', value: result.value } : result)

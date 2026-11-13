@@ -15,7 +15,7 @@ export function ProjectAssistantSidebarEntry() {
       onClick={openProjectAssistantPage}
     >
       <MessageSquareText />
-      {translate('projectAssistant.title', 'Project assistant')}
+      {translate('projectAssistant.title', 'Workspaces')}
     </Button>
   )
 }

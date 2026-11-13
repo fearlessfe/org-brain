@@ -40,7 +40,7 @@ export function AssistantPlans({
         <p className="mr-auto text-sm text-muted-foreground">
           {translate(
             'projectAssistant.plansExplanation',
-            'Plans keep every completed version. Suggestions are not project facts until you accept them.'
+            'Plans keep every completed version. Suggestions are not workspace facts until you accept them.'
           )}
         </p>
         <Button
@@ -202,7 +202,7 @@ export function AssistantPlans({
               <p role="status" className="text-sm text-muted-foreground">
                 {translate(
                   'projectAssistant.planStale',
-                  'Project context has changed since this plan was generated. Review the plan before using it.'
+                  'Workspace context has changed since this plan was generated. Review the plan before using it.'
                 )}
               </p>
             )}

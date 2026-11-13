@@ -28,12 +28,12 @@ values = {
     'JWT_SECRET': secret, 'JWT_EXPIRY': '3600', 'ANON_KEY': jwt('anon'), 'SERVICE_ROLE_KEY': jwt('service_role'),
     'SECRET_KEY_BASE': secrets.token_hex(64), 'REALTIME_DB_ENC_KEY': secrets.token_hex(8),
     'API_EXTERNAL_URL': 'http://localhost:18900/auth/v1', 'SITE_URL': 'http://localhost:18900',
-    'ADDITIONAL_REDIRECT_URLS': 'http://localhost:18900', 'DISABLE_SIGNUP': 'false',
+    'ADDITIONAL_REDIRECT_URLS': 'http://localhost:18900,orca://project-assistant/auth-callback[?]state=*', 'DISABLE_SIGNUP': 'false',
     'ENABLE_EMAIL_SIGNUP': 'true', 'ENABLE_ANONYMOUS_USERS': 'false', 'ENABLE_EMAIL_AUTOCONFIRM': 'false',
     'SMTP_ADMIN_EMAIL': 'noreply@assistant.test', 'SMTP_HOST': 'mailpit', 'SMTP_PORT': '1025',
     'SMTP_USER': '', 'SMTP_PASS': '', 'SMTP_SENDER_NAME': 'Project Assistant Development',
-    'MAILER_URLPATHS_INVITE': '/verify', 'MAILER_URLPATHS_CONFIRMATION': '/verify',
-    'MAILER_URLPATHS_RECOVERY': '/verify', 'MAILER_URLPATHS_EMAIL_CHANGE': '/verify',
+    'MAILER_URLPATHS_INVITE': '/auth/v1/verify', 'MAILER_URLPATHS_CONFIRMATION': '/auth/v1/verify',
+    'MAILER_URLPATHS_RECOVERY': '/auth/v1/verify', 'MAILER_URLPATHS_EMAIL_CHANGE': '/auth/v1/verify',
     'ENABLE_PHONE_SIGNUP': 'false', 'ENABLE_PHONE_AUTOCONFIRM': 'false', 'PGRST_DB_SCHEMAS': 'public',
 }
 with target.open('x') as f:

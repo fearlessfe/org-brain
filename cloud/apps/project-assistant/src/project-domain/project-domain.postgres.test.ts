@@ -243,7 +243,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         [conversation.id]
       )
       expect(participants.rows).toEqual([
-        { kind: 'assistant', subject: null, assistant_id: `project-assistant:${project.id}` },
+        {
+          kind: 'assistant',
+          subject: null,
+          assistant_id: `project-assistant:room:${conversation.id}`
+        },
         { kind: 'user', subject: identity.subject, assistant_id: null }
       ])
       const next = ok(
@@ -252,9 +256,21 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           input: { ...input, requestId: requestId(), title: 'Next' }
         })
       )
-      const firstPage = ok(
-        await domain.listConversations({ identity, input: { projectId: project.id, limit: 1 } })
+      const roomAgents = await database.pool.query(
+        "SELECT conversation_id,assistant_id FROM project_assistant.conversation_participants WHERE conversation_id IN ($1,$2) AND kind='assistant' ORDER BY conversation_id",
+        [conversation.id, next.id]
       )
+      expect(roomAgents.rows).toEqual([
+        {
+          conversation_id: conversation.id,
+          assistant_id: `project-assistant:room:${conversation.id}`
+        },
+        { conversation_id: next.id, assistant_id: `project-assistant:room:${next.id}` }
+      ])
+      const firstPage = ok(
+        await domain.listConversations({ identity, input: { projectId: project.id, limit: 2 } })
+      )
+      expect(firstPage.items.map((item) => item.title)).toEqual(['Workspace agent', 'General'])
       if (!firstPage.nextCursor) throw new Error('Missing cursor')
       const anotherProject = await create('Other project')
       expect(
@@ -270,7 +286,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             input: { projectId: project.id, cursor: firstPage.nextCursor }
           })
         ).items.map((item) => item.id)
-      ).toEqual([next.id])
+      ).toEqual([conversation.id, next.id])
     })
 
     it('HTTP routes reject forged authors/participants and use only middleware identity', async () => {

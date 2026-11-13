@@ -29,16 +29,16 @@ export function AssistantAuth({
   return (
     <section
       className="mx-auto w-full max-w-md space-y-6 p-6"
-      aria-label={translate('projectAssistant.account', 'Project assistant account')}
+      aria-label={translate('projectAssistant.account', 'Workspace account')}
     >
       <div className="space-y-2">
         <h1 className="text-lg font-semibold">
-          {translate('projectAssistant.title', 'Project assistant')}
+          {translate('projectAssistant.title', 'Workspaces')}
         </h1>
         <p className="text-sm text-muted-foreground">
           {translate(
             'projectAssistant.accountDescription',
-            'Discuss ideas, keep project context, and develop plans. Sign in with your project assistant account.'
+            'Discuss ideas, keep workspace context, and develop plans. Sign in with your workspace account.'
           )}
         </p>
       </div>

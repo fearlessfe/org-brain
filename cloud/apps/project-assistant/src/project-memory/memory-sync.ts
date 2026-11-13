@@ -8,8 +8,13 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { domainResult, fail, parseCommand } from '../project-domain/domain-error.js'
-import type { MemoryMutationResult } from '../ports/memory.js'
-import type { createMemoryCoreClient } from './memory-core-client.js'
+import {
+  MemoryObservationSchema,
+  type MemoryMutationResult,
+  type MemoryPort,
+  type MemoryBackend
+} from '../ports/memory.js'
+import { prepareDiscussionSources } from './discussion-sources.js'
 import {
   acquireMemorySyncClaim,
   memoryClaimTransaction,
@@ -24,10 +29,6 @@ import {
   type MemoryFailure
 } from './memory-source-state.js'
 
-export type MemorySyncTransport = Pick<
-  ReturnType<typeof createMemoryCoreClient>,
-  'write' | 'delete' | 'query' | 'reconcileWrite'
->
 const ConfigSchema = z
   .object({
     leaseMs: z.number().int().min(1000).max(300_000).default(60_000),
@@ -63,7 +64,8 @@ function failed(
 
 export function createMemorySync(options: {
   pool: Pool
-  memory: MemorySyncTransport
+  memory: MemoryPort
+  fitsWrite: MemoryBackend['fitsWrite']
   config?: z.input<typeof ConfigSchema>
 }) {
   const config = ConfigSchema.parse(options.config ?? {})
@@ -97,7 +99,16 @@ export function createMemorySync(options: {
         const transaction = <T>(operation: Parameters<typeof memoryClaimTransaction<T>>[1]) =>
           memoryClaimTransaction({ pool: options.pool, claim, leaseMs: config.leaseMs }, operation)
         try {
-          await transaction((client) => prepareMemorySources({ client, identity, projectId }))
+          await transaction(async (client) => {
+            const context = await prepareMemorySources({ client, identity, projectId })
+            await prepareDiscussionSources({
+              client,
+              identity,
+              projectId,
+              context,
+              fitsWrite: options.fitsWrite
+            })
+          })
           const due = await transaction(async (client) => {
             const rows = await client.query<Record<string, unknown>>(
               `SELECT ${bindingColumns} FROM project_assistant.memory_bindings
@@ -131,7 +142,9 @@ export function createMemorySync(options: {
             let outcome: Outcome
             try {
               const observed = await remote((signal) =>
-                options.memory.reconcileWrite({ ...write, signal })
+                options.memory
+                  .read({ kind: 'lookup', ...write, signal })
+                  .then((result) => MemoryObservationSchema.parse(result))
               )
               if (obsolete) {
                 if (observed.kind === 'not-observed') outcome = { kind: 'retired', recordIds: [] }
@@ -151,7 +164,9 @@ export function createMemorySync(options: {
                     outcome = failed(deleted, binding)
                   else {
                     const after = await remote((signal) =>
-                      options.memory.reconcileWrite({ ...write, signal })
+                      options.memory
+                        .read({ kind: 'lookup', ...write, signal })
+                        .then((result) => MemoryObservationSchema.parse(result))
                     )
                     outcome =
                       after.kind === 'not-observed'

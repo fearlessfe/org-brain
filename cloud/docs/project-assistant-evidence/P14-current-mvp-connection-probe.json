@@ -1,0 +1,79 @@
+{
+  "scope": "Standalone model/count replay with post-stream cancellation; not a business acceptance run",
+  "events": [
+    {
+      "event": "beforeConnect",
+      "index": 1
+    },
+    {
+      "event": "connected",
+      "index": 1
+    },
+    {
+      "event": "request",
+      "index": 1,
+      "stage": "count-tokens",
+      "httpStatus": 200,
+      "durationMs": 1211
+    },
+    {
+      "event": "beforeConnect",
+      "index": 3
+    },
+    {
+      "event": "connected",
+      "index": 3
+    },
+    {
+      "event": "request",
+      "index": 3,
+      "stage": "answer",
+      "httpStatus": 200,
+      "durationMs": 37915
+    },
+    {
+      "event": "beforeConnect",
+      "index": 4
+    },
+    {
+      "event": "connected",
+      "index": 4
+    },
+    {
+      "event": "request",
+      "index": 4,
+      "stage": "extraction",
+      "httpStatus": 200,
+      "durationMs": 16600
+    },
+    {
+      "event": "beforeConnect",
+      "index": 5
+    },
+    {
+      "event": "connected",
+      "index": 5
+    },
+    {
+      "event": "request",
+      "index": 5,
+      "stage": "count-tokens",
+      "httpStatus": 200,
+      "durationMs": 1161
+    },
+    {
+      "event": "request",
+      "index": 6,
+      "stage": "count-tokens",
+      "httpStatus": 200,
+      "durationMs": 802
+    },
+    {
+      "event": "request",
+      "index": 7,
+      "stage": "count-tokens",
+      "httpStatus": 200,
+      "durationMs": 747
+    }
+  ]
+}

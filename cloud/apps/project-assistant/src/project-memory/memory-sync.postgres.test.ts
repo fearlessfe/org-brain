@@ -96,6 +96,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         release = resolve
       })
       const slow = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
         pool: db.applicationPool,
         memory: {
           ...db.memory,
@@ -130,6 +131,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         release = resolve
       })
       const slow = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
         pool: db.applicationPool,
         memory: {
           ...db.memory,
@@ -169,6 +171,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         release = resolve
       })
       const slow = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
         pool: db.applicationPool,
         memory: {
           ...db.memory,
@@ -348,6 +351,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         }))
       )
       const bounded = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
         pool: db.applicationPool,
         memory: db.memory,
         config: { maxRecordsPerRun: 1 }

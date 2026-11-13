@@ -1,0 +1,27 @@
+{"name":"owned-test-scope","email":"p14-0e876ef0e62d47f5ac0b6b618a407154@example.test","databaseName":"project_assistant_p02_0e876ef0e62d47f5ac0b6b618a407154","runtimeRole":"p02_runtime_0e876ef0e62d47f5ac0b6b618a407154"}
+{"name":"real-auth-and-business-server","passed":true}
+{"name":"model-request","stage":"extraction","httpStatus":200,"finishReason":"end_turn","inputTokens":868,"outputTokens":4545,"extractionKind":"patch","disposition":"explicit"}
+{"name":"model-request","stage":"count-tokens","httpStatus":200}
+{"name":"model-request","stage":"count-tokens","httpStatus":200}
+{"name":"model-request","stage":"answer","httpStatus":200}
+{"name":"business-turn-completed","passed":true,"durationMs":67895,"mode":"chat","attempt":1,"usage":{"inputTokens":3660,"outputTokens":1703}}
+{"name":"A02-context-persisted","passed":true,"repetition":1,"version":1}
+{"name":"acceptance-baseline-persisted","passed":true,"repetition":1,"contextVersion":2}
+{"name":"model-request","stage":"extraction","httpStatus":200,"finishReason":"end_turn","inputTokens":3943,"outputTokens":3279,"extractionKind":"patch","disposition":"proposal"}
+{"name":"model-request","stage":"count-tokens","httpStatus":200}
+{"name":"model-request","stage":"count-tokens","result":"transport-failed","transportCode":"ECONNRESET"}
+{"name":"model-request","stage":"count-tokens","result":"transport-failed","transportCode":"ECONNRESET"}
+{"name":"turn-failure","state":"failed","errorCode":"model-failed"}
+{"name":"test-explicit-retry","priorFailure":"model-failed","attempt":2}
+{"name":"model-request","stage":"count-tokens","result":"transport-failed","transportCode":"ECONNRESET"}
+{"name":"model-request","stage":"count-tokens","result":"transport-failed","transportCode":"ECONNRESET"}
+{"name":"turn-failure","state":"failed","errorCode":"model-failed"}
+{"status":"failed","step":"business-repetition-1","reason":"request-or-assertion-failed"}
+{"name":"service-stopped","passed":true}
+{"name":"private-model-requests-saved","passed":true}
+{"name":"database-pool-closed","passed":true}
+{"name":"isolated-database-deleted","passed":true}
+{"name":"isolated-role-deleted","passed":true}
+{"name":"test-user-deleted","passed":true}
+{"name":"test-mail-deleted","passed":true}
+{"status":"failed","scenario":"orca-project-assistant-mvp-full-baseline","repetitions":1,"privateReviewArtifacts":true,"scope":"Real Auth/model and isolated PostgreSQL HTTP business flow; document content requires separate review; no Electron, semantic memory or Realtime","results":[{"name":"real-auth-and-business-server","passed":true},{"name":"business-turn-completed","passed":true,"durationMs":67895,"mode":"chat","attempt":1,"usage":{"inputTokens":3660,"outputTokens":1703}},{"name":"A02-context-persisted","passed":true,"repetition":1,"version":1},{"name":"acceptance-baseline-persisted","passed":true,"repetition":1,"contextVersion":2},{"name":"service-stopped","passed":true},{"name":"private-model-requests-saved","passed":true},{"name":"database-pool-closed","passed":true},{"name":"isolated-database-deleted","passed":true},{"name":"isolated-role-deleted","passed":true},{"name":"test-user-deleted","passed":true},{"name":"test-mail-deleted","passed":true}]}

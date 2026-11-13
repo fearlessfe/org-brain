@@ -91,7 +91,11 @@ function ok<T>(result: Result<T>): T {
   if (result.kind === 'error') throw new Error(result.error.code)
   return result.value
 }
-function assembler(eligible: Message[] = [], count?: (input: ModelInput) => number) {
+function assembler(
+  eligible: Message[] = [],
+  count?: (input: ModelInput) => number,
+  resourceId = conversation.resourceId
+) {
   const inputs: ModelInput[] = []
   const model: Pick<ModelPort, 'countTokens'> = {
     async countTokens({ input }) {
@@ -102,6 +106,12 @@ function assembler(eligible: Message[] = [], count?: (input: ModelInput) => numb
   return {
     inputs,
     port: createContextSnapshotPort({
+      conversation: {
+        ...conversation,
+        id: current.conversationId,
+        projectId: project.id,
+        resourceId
+      },
       model,
       readProject: async () => project,
       readCompletedTurns: async () => eligible
@@ -110,6 +120,16 @@ function assembler(eligible: Message[] = [], count?: (input: ModelInput) => numb
 }
 
 describe('P06 input snapshots', () => {
+  it('gives only the reserved workspace conversation the context-agent role', async () => {
+    const agent = assembler([], undefined, `project-assistant:workspace-agent:${project.id}`)
+    const snapshot = ok(await agent.port.assemble(request()))
+    expect(snapshot.input.system).toContain('cloud context agent')
+    expect(snapshot.input.system).toContain('Your own suggestions remain unconfirmed discussion')
+    expect(snapshot.input.system).toContain('no email, scheduling')
+    expect(ok(await assembler().port.assemble(request())).input.system).not.toContain(
+      'cloud context agent'
+    )
+  })
   it('keeps the current background and current message exactly once with its provider input hash', async () => {
     const { port, inputs } = assembler()
     const value = ok(await port.assemble(request()))

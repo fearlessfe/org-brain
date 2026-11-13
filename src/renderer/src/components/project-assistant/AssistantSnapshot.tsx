@@ -52,7 +52,7 @@ export function AssistantSnapshot({
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">
-                      {translate('projectAssistant.context', 'Project context')}
+                      {translate('projectAssistant.context', 'Context')}
                     </dt>
                     <dd>v{snapshot.context.version}</dd>
                   </div>
@@ -67,7 +67,7 @@ export function AssistantSnapshot({
                   {snapshot.memory.kind === 'degraded'
                     ? translate(
                         'projectAssistant.memoryDegraded',
-                        'Additional memory was unavailable or could not be verified. Saved project context remains in this input.'
+                        'Additional memory was unavailable or could not be verified. Saved workspace context remains in this input.'
                       )
                     : snapshot.memory.mode === 'keyword'
                       ? translate(

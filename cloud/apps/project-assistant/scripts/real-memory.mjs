@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createMemoryCoreClient } from '../dist/project-memory/memory-core-client.js'
-import {
-  MemoryWriteSchema,
-  memoryCoreSession
-} from '../dist/project-memory/memory-core-contract.js'
+import { MemoryWriteSchema } from '../dist/ports/memory.js'
+import { memoryCoreSession } from '../dist/project-memory/memory-core-contract.js'
 
 const required = [
   'PROJECT_ASSISTANT_MEMORY_URL',
@@ -103,7 +101,13 @@ try {
     'rejected'
   )
   checks.changedReplayRejected = true
-  const found = await client.query({ scope, text: marker, limit: 100, signal: signal() })
+  const found = await client.read({
+    kind: 'search',
+    scope,
+    text: marker,
+    limit: 100,
+    signal: signal()
+  })
   assert.equal(found.kind, 'available')
   assert.equal(found.mode, 'keyword')
   assert.deepEqual(found.records[0]?.sources, [source])
@@ -112,7 +116,8 @@ try {
     { ...scope, projectId: randomUUID() },
     { ...scope, subject: randomUUID() }
   ]) {
-    const isolated = await client.query({
+    const isolated = await client.read({
+      kind: 'search',
       scope: changedScope,
       text: marker,
       limit: 100,
@@ -139,7 +144,7 @@ try {
   const one = await raw('add', payload)
   const two = await raw('add', payload)
   assert.notEqual(one.accepted_ids[0], two.accepted_ids[0])
-  const reconciled = await client.reconcileWrite({ ...duplicate, signal: signal() })
+  const reconciled = await client.read({ kind: 'lookup', ...duplicate, signal: signal() })
   assert.equal(reconciled.kind, 'applied')
   assert.equal(reconciled.recordIds.length, 2)
   checks.rawDuplicatesHaveDistinctIds = true
@@ -167,14 +172,15 @@ try {
     globalThis.fetch = realFetch
   }
   assert.equal(discarded, true)
-  const afterLoss = await client.reconcileWrite({ ...lost, signal: signal() })
+  const afterLoss = await client.read({ kind: 'lookup', ...lost, signal: signal() })
   assert.equal(afterLoss.kind, 'applied')
   assert.equal(afterLoss.recordIds.length, 1)
   checks.actualCommittedResponseLossReconciled = true
 
   const semantic = createMemoryCoreClient({ ...config, recallMode: 'semantic' })
   assert.deepEqual(
-    await semantic.query({
+    await semantic.read({
+      kind: 'search',
       scope,
       text: 'What transit technology was selected?',
       limit: 10,
@@ -189,7 +195,7 @@ try {
   try {
     cleanupStage = 'conversation-delete'
     for (const value of pending) {
-      const observed = await client.reconcileWrite({ ...value, signal: signal() })
+      const observed = await client.read({ kind: 'lookup', ...value, signal: signal() })
       if (observed.kind === 'not-observed') continue
       assert.equal(observed.kind, 'applied')
       const deleted = await client.delete({
@@ -203,7 +209,13 @@ try {
       assert.equal(deleted.kind, 'applied')
     }
     cleanupStage = 'conversation-recheck'
-    const remaining = await client.query({ scope, text: marker, limit: 100, signal: signal() })
+    const remaining = await client.read({
+      kind: 'search',
+      scope,
+      text: marker,
+      limit: 100,
+      signal: signal()
+    })
     assert.equal(remaining.kind, 'available')
     assert.equal(remaining.records.length, 0)
     checks.ownedRecordsDeletedAndNotRecalled = true

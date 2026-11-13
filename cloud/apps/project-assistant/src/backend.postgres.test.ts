@@ -154,7 +154,13 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       expect(await call('listConversations', { projectId: project.id, limit: 10 })).toMatchObject({
         status: 200,
-        body: { items: [conversation] }
+        body: {
+          items: [
+            { title: 'Workspace agent', projectId: project.id },
+            { title: 'General', projectId: project.id },
+            conversation
+          ]
+        }
       })
       expect(
         await call('listConversations', { projectId: project.id, limit: 10 }, outsiderToken)

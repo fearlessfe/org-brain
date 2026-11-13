@@ -3,7 +3,12 @@ import '@testing-library/jest-dom/vitest'
 import { StrictMode, useState, useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PlanSchema, type TurnMode } from '@orca-cloud/project-assistant-contract'
+import {
+  ConversationSchema,
+  MessageSchema,
+  PlanSchema,
+  type TurnMode
+} from '@orca-cloud/project-assistant-contract'
 import {
   createProjectAssistantStore,
   type ProjectAssistantStore
@@ -12,6 +17,7 @@ import {
   context,
   deferred,
   conversation,
+  message,
   createAssistantFixture,
   ok,
   planVersion,
@@ -65,6 +71,60 @@ function submit(button: HTMLElement) {
   fireEvent.submit(form)
 }
 describe('project assistant user flows', () => {
+  it('creates a workspace with only a name and opens its context', async () => {
+    const fixture = createAssistantFixture()
+    const create = vi.spyOn(fixture.bridge, 'createProject')
+    render(<ProjectAssistantView bridge={fixture.bridge} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }))
+    const name = screen.getByLabelText('Workspace name')
+    const form = name.closest('form')
+    expect(form?.querySelectorAll('input, textarea, select')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+    fireEvent.change(name, { target: { value: project.name } })
+    submit(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith({ name: project.name, requestId: expect.any(String) })
+    expect(await screen.findByRole('heading', { name: project.name })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
+    expect(await screen.findByRole('button', { name: 'Add context' })).toBeInTheDocument()
+  })
+
+  it('opens the dedicated cloud agent with a project-scoped chat layout', async () => {
+    const fixture = createAssistantFixture()
+    const agent = ConversationSchema.parse({
+      ...conversation,
+      id: '30000000-0000-4000-8000-000000000004',
+      title: 'Cloud agent',
+      resourceId: `project-assistant:workspace-agent:${project.id}`
+    })
+    const reply = MessageSchema.parse({
+      ...message,
+      id: '50000000-0000-4000-8000-000000000002',
+      conversationId: agent.id,
+      author: { kind: 'assistant', assistantId: agent.resourceId },
+      text: 'I will use the workspace context.',
+      sequence: 2
+    })
+    vi.spyOn(fixture.bridge, 'listConversations').mockResolvedValue(
+      ok({ items: [agent, conversation], nextCursor: null })
+    )
+    vi.spyOn(fixture.bridge, 'listMessages').mockResolvedValue(
+      ok({
+        items: [{ ...message, conversationId: agent.id }, reply],
+        nextCursor: null
+      })
+    )
+    render(<ProjectAssistantView bridge={fixture.bridge} />)
+    fireEvent.click(await screen.findByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: project.name }))
+    const entry = await screen.findByRole('button', { name: 'Cloud agent' })
+    expect(entry).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { name: 'Cloud agent' })).toBeInTheDocument()
+    expect(screen.getByText(/Completed discussions become project context/)).toBeInTheDocument()
+    expect(screen.getByText(message.text).closest('article')).toHaveClass('items-end')
+    expect(screen.getByText(reply.text).closest('article')).not.toHaveClass('items-end')
+  })
+
   it('keeps context draft and original base version after conflict and reload', async () => {
     const { bridge, store } = await setup()
     const patch = vi.spyOn(bridge, 'patchContext').mockResolvedValue({
@@ -201,7 +261,7 @@ describe('project assistant user flows', () => {
     render(<AssistantPlans store={store} state={state} readOnly={false} compose={compose} />)
     expect(
       screen.getByText(
-        'Project context has changed since this plan was generated. Review the plan before using it.'
+        'Workspace context has changed since this plan was generated. Review the plan before using it.'
       )
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Revise this version' }))
@@ -240,7 +300,8 @@ describe('project assistant user flows', () => {
         <ProjectAssistantView bridge={fixture.bridge} />
       </StrictMode>
     )
-    fireEvent.click(await screen.findByRole('button', { name: project.name }))
+    fireEvent.click(await screen.findByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: project.name }))
     expect(await screen.findByRole('heading', { name: project.name })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()

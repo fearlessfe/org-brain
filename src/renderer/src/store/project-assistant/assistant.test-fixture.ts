@@ -152,6 +152,12 @@ export function createAssistantFixture(): AssistantFixture {
       ok({ ...turn, attempt: { ...turn.attempt, state: { kind: 'cancelled', checkpoint: 0 } } }),
     retryTurn: async () => ok(turn),
     getContext: async () => ok(context),
+    getMemoryStatus: async () =>
+      ok({
+        kind: 'synced',
+        contextVersion: context.version,
+        cleanup: { kind: 'clear-at-last-check' }
+      }),
     patchContext: async () => unsupported(),
     restoreContext: async () => unsupported(),
     listProposals: async () => unsupported(),

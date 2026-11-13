@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { setTimeout } from 'node:timers/promises'
 import {
   ModelInputSchema,
   type ModelInput,
@@ -11,6 +12,11 @@ import { providerMessages } from './model-request.js'
 const CountResponseSchema = z.object({
   input_tokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 })
+const ConnectionResetSchema = z.object({ code: z.enum(['ECONNRESET', 'UND_ERR_SOCKET']) })
+const RetryableConnectionSchema = z.union([
+  ConnectionResetSchema,
+  z.object({ cause: ConnectionResetSchema })
+])
 export const TOKEN_COUNTER_VERSION = 'anthropic-messages-count-tokens-2023-06-01'
 
 export async function countModelTokens(options: {
@@ -26,7 +32,8 @@ export async function countModelTokens(options: {
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(configuration.timeoutMs)])
   try {
     signal.throwIfAborted()
-    const response = await transport(`${configuration.baseUrl}/messages/count_tokens`, {
+    const url = `${configuration.baseUrl}/messages/count_tokens`
+    const request: RequestInit = {
       method: 'POST',
       signal,
       redirect: 'error',
@@ -40,7 +47,16 @@ export async function countModelTokens(options: {
         system: [{ type: 'text', text: parsed.data.system }],
         messages: providerMessages(parsed.data)
       })
-    })
+    }
+    let response: Response
+    try {
+      response = await transport(url, request)
+    } catch (error) {
+      if (signal.aborted || !RetryableConnectionSchema.safeParse(error).success) throw error
+      // Counting is read-only; reuse the original deadline and never retry a generation call.
+      await setTimeout(100, undefined, { signal })
+      response = await transport(url, request)
+    }
     if (!response.ok) throw new Error('Token count failed')
     const result = CountResponseSchema.parse(await response.json())
     signal.throwIfAborted()

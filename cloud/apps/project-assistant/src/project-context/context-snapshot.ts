@@ -4,11 +4,14 @@ import {
   MemoryRecallSchema,
   MessageSchema,
   PlanVersionSchema,
+  isWorkspaceAgentConversation,
+  type Conversation,
   SnapshotSchema,
   type ConversationId,
   type Identity,
   type Message,
   type ModelInput,
+  type MemoryRecord,
   type Project,
   type PlanId,
   type PlanVersion,
@@ -51,9 +54,16 @@ const CountSchema = z.object({
 })
 
 export function createContextSnapshotPort(options: {
+  conversation?: Conversation
   model: Pick<ModelPort, 'countTokens'>
   readCompletedTurns: CompletedTurnsReader
   readProject: SnapshotProjectReader
+  verifyDiscussionRecords?: (input: {
+    identity: Identity
+    projectId: ProjectId
+    version: number
+    records: MemoryRecord[]
+  }) => Promise<boolean>
   readPlanVersion?: (input: {
     identity: Identity
     planId: PlanId
@@ -76,6 +86,9 @@ export function createContextSnapshotPort(options: {
         if (request.templateVersion !== CONTEXT_TEMPLATE_VERSION) fail('unsupported-capability')
         if (
           context.projectId !== request.projectId ||
+          (options.conversation !== undefined &&
+            (options.conversation.id !== currentMessage.conversationId ||
+              options.conversation.projectId !== request.projectId)) ||
           currentMessage.author.kind !== 'user' ||
           currentMessage.author.subject !== request.identity.subject ||
           history.some((message) => message.conversationId !== currentMessage.conversationId) ||
@@ -86,6 +99,21 @@ export function createContextSnapshotPort(options: {
           if (request.signal.aborted) fail('cancelled')
         }
         checkCancelled()
+        if (
+          memory.kind === 'available' &&
+          memory.records.some((record) => record.sources.some((source) => 'kind' in source))
+        ) {
+          if (
+            !options.verifyDiscussionRecords ||
+            !(await options.verifyDiscussionRecords({
+              identity: request.identity,
+              projectId: request.projectId,
+              version: context.version,
+              records: memory.records
+            }))
+          )
+            memory = { kind: 'degraded', reason: 'invalid-source', records: [] }
+        }
         const project = await options.readProject({
           identity: request.identity,
           projectId: request.projectId
@@ -141,7 +169,10 @@ export function createContextSnapshotPort(options: {
             plan,
             model: request.model,
             templateVersion: request.templateVersion,
-            outputTokens: budget.outputTokens
+            outputTokens: budget.outputTokens,
+            workspaceAgent:
+              options.conversation !== undefined &&
+              isWorkspaceAgentConversation(options.conversation)
           })
         // Count the full context with fixed framing; its hard budget never depends on optional history.
         const contextInput = makeInput()

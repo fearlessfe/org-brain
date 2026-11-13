@@ -37,9 +37,9 @@ export async function fixtureToken(secret: string, subject: string) {
     .sign(new TextEncoder().encode(secret))
 }
 
-export async function createBackendHttpFixture() {
+export async function createBackendHttpFixture(options: { semanticProtocol?: boolean } = {}) {
   const database = await createTestDatabase()
-  const memory = await startMemoryCoreTestServer()
+  const memory = await startMemoryCoreTestServer(options)
   const requests: Array<{ path: string; body: unknown }> = []
   const broadcasts: unknown[] = []
   let extract: (input: {
@@ -119,6 +119,9 @@ export async function createBackendHttpFixture() {
     PROJECT_ASSISTANT_MEMORY_URL: memory.url,
     PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
     PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'composition-fixture',
+    ...(options.semanticProtocol
+      ? { PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' }
+      : {}),
     PROJECT_ASSISTANT_REALTIME_PUBLISH_URL: `${upstreamUrl}/api/broadcast`,
     PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY: 'fixture-publisher-key',
     PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP: 'true'

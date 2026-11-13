@@ -1,16 +1,24 @@
+import { Plus } from 'lucide-react'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useId, useState } from 'react'
 import type { Project } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Badge } from '@/components/ui/badge'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
+import { AssistantRooms } from './AssistantRooms'
 import { translate } from '@/i18n/i18n'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 
-export function AssistantProjects({
+export function AssistantWorkspaces({
   store,
   state
 }: {
@@ -20,60 +28,57 @@ export function AssistantProjects({
   const id = useId()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [filter, setFilter] = useState('')
   const busy = state.pending !== null
   return (
     <aside
-      className="w-full shrink-0 space-y-4 border-b border-border p-4 lg:w-64 lg:border-r lg:border-b-0"
-      aria-label={translate('projectAssistant.projects', 'Projects')}
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scrollbar-sleek p-3"
+      aria-label={translate('projectAssistant.workspaces', 'Workspaces')}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">
-          {translate('projectAssistant.projects', 'Projects')}
+          {translate('projectAssistant.workspaces', 'Workspaces')}
         </h2>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => setCreating(!creating)}>
-          {translate('projectAssistant.newProject', 'New project')}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy}
+              aria-label={translate('projectAssistant.newWorkspace', 'New workspace')}
+              onClick={() => setCreating(!creating)}
+            >
+              <Plus />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={4}>
+            {translate('projectAssistant.newWorkspace', 'New workspace')}
+          </TooltipContent>
+        </Tooltip>
       </div>
       {creating && (
         <form
           className="space-y-3"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (await store.createProject(name, description)) {
+            if (await store.createWorkspace(name)) {
               setName('')
-              setDescription('')
               setCreating(false)
             }
           }}
         >
           <div className="space-y-2">
             <Label htmlFor={`${id}-name`}>
-              {translate('projectAssistant.projectName', 'Project name')}
+              {translate('projectAssistant.workspaceName', 'Workspace name')}
             </Label>
             <Input
               id={`${id}-name`}
               value={name}
               required
+              autoFocus
               maxLength={200}
               onChange={(event) => setName(event.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-description`}>
-              {translate('projectAssistant.description', 'Description')}
-            </Label>
-            <Textarea
-              id={`${id}-description`}
-              value={description}
-              maxLength={4000}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {translate('projectAssistant.noFolder', 'No folder or repository is needed.')}
-          </p>
           <div className="flex gap-2">
             <Button type="submit" disabled={busy || !name.trim()}>
               {translate('projectAssistant.create', 'Create')}
@@ -84,12 +89,6 @@ export function AssistantProjects({
           </div>
         </form>
       )}
-      <Input
-        aria-label={translate('projectAssistant.searchProjects', 'Search projects')}
-        placeholder={translate('projectAssistant.searchProjects', 'Search projects')}
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-      />
       <AssistantResource
         resource={state.projects}
         retry={() => {
@@ -101,37 +100,41 @@ export function AssistantProjects({
             {page.items.length === 0 && (
               <AssistantEmpty>
                 {translate(
-                  'projectAssistant.noProjects',
-                  'Create a project to start a conversation.'
+                  'projectAssistant.noWorkspaces',
+                  'Create a workspace to start a conversation.'
                 )}
               </AssistantEmpty>
             )}
-            <nav className="flex flex-col gap-1">
-              {page.items
-                .filter((project) =>
-                  project.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase())
-                )
-                .map((project) => (
-                  <div key={project.id} className="flex items-center gap-2">
-                    <Button
-                      variant={state.projectId === project.id ? 'secondary' : 'ghost'}
-                      size="sm"
-                      className="w-full justify-start"
-                      aria-pressed={state.projectId === project.id}
-                      onClick={() => {
-                        void store.selectProject(project.id)
-                      }}
-                    >
+            {page.items.length > 0 && (
+              <Select
+                value={state.projectId ?? ''}
+                onValueChange={(value) => {
+                  const project = page.items.find((item) => item.id === value)
+                  if (project) {
+                    void store.selectProject(project.id)
+                  }
+                }}
+              >
+                <SelectTrigger
+                  className="w-full"
+                  aria-label={translate('projectAssistant.switchWorkspace', 'Switch workspace')}
+                >
+                  <SelectValue
+                    placeholder={translate('projectAssistant.workspaces', 'Workspaces')}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {page.items.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>
                       {project.name}
-                    </Button>
-                    {project.status === 'archived' && (
-                      <Badge variant="outline">
-                        {translate('projectAssistant.archived', 'Archived')}
-                      </Badge>
-                    )}
-                  </div>
-                ))}
-            </nav>
+                      {project.status === 'archived'
+                        ? ` · ${translate('projectAssistant.archived', 'Archived')}`
+                        : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             {page.nextCursor && (
               <Button
                 variant="ghost"
@@ -146,10 +149,13 @@ export function AssistantProjects({
           </>
         )}
       </AssistantResource>
+      {state.selectedProject && (
+        <AssistantRooms key={state.projectId} store={store} state={state} />
+      )}
     </aside>
   )
 }
-export function AssistantProjectHeader({
+export function AssistantWorkspaceHeader({
   project,
   store,
   busy
@@ -187,8 +193,8 @@ export function AssistantProjectHeader({
           }}
         >
           {project.status === 'active'
-            ? translate('projectAssistant.archive', 'Archive project')
-            : translate('projectAssistant.restoreProject', 'Restore project')}
+            ? translate('projectAssistant.archive', 'Archive workspace')
+            : translate('projectAssistant.restoreWorkspace', 'Restore workspace')}
         </Button>
       </div>
       {project.description && (
@@ -198,7 +204,7 @@ export function AssistantProjectHeader({
         <p role="status" className="text-sm text-muted-foreground">
           {translate(
             'projectAssistant.readOnly',
-            'This project is archived. Restore it to make changes.'
+            'This workspace is archived. Restore it to make changes.'
           )}
         </p>
       )}
@@ -213,7 +219,9 @@ export function AssistantProjectHeader({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor={id}>{translate('projectAssistant.projectName', 'Project name')}</Label>
+            <Label htmlFor={id}>
+              {translate('projectAssistant.workspaceName', 'Workspace name')}
+            </Label>
             <Input
               id={id}
               required

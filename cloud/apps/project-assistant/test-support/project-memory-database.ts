@@ -29,6 +29,7 @@ export async function createMemoryDatabase() {
       recallMode: 'keyword'
     })
     const sync = createMemorySync({
+      fitsWrite: memory.fitsWrite,
       pool: database.applicationPool,
       memory,
       config: { retryDelayMs: 0, recheckDelayMs: 0 }

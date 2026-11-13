@@ -69,7 +69,7 @@ test('does not equate keyword transport with semantic readiness', (t) => {
   const semantic = report.checks.find((check) => check.target === 'semantic')
   assert.match(transport.next.command, /--transport-only$/)
   assert.equal(semantic.status, 'blocked')
-  assert.match(semantic.blockers[0], /semantic provenance/)
+  assert.match(semantic.blockers[0], /derived deletion\/rebuild and the complete failure matrix/)
 })
 
 test('keeps absent Electron skill and real Realtime verification visible', (t) => {

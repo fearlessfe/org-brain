@@ -65,6 +65,8 @@ export function registerProjectAssistantIpc(input: {
           client.bridge.cancelTurn(parseInput(OperationSchemas.cancelTurn.input, raw)),
         getContext: (raw) =>
           client.bridge.getContext(parseInput(OperationSchemas.getContext.input, raw)),
+        getMemoryStatus: (raw) =>
+          client.bridge.getMemoryStatus(parseInput(OperationSchemas.getMemoryStatus.input, raw)),
         patchContext: (raw) =>
           client.bridge.patchContext(parseInput(OperationSchemas.patchContext.input, raw)),
         restoreContext: (raw) =>

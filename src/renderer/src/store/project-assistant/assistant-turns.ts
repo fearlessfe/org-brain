@@ -69,6 +69,8 @@ export function createAssistantTurns(runtime: AssistantRuntime, catalog: Assista
           if (!isActiveTurn(updated)) {
             void catalog.loadMessages()
             void catalog.loadPlans()
+            void catalog.loadProposals()
+            void catalog.loadMemoryStatus()
           }
         }
       )

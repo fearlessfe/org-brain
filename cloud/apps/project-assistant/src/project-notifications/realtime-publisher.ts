@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { fail } from '../project-domain/domain-error.js'
+import { requestRealtimePublication } from './realtime-http.js'
 
 const PublisherConfigSchema = z
   .object({
@@ -41,7 +42,7 @@ export function createRealtimePublisher(input: {
 }) {
   const config = parseRealtimePublisherConfiguration(input.config)
   const url = new URL(config.publishUrl)
-  const request = input.request ?? fetch
+  const request = input.request ?? requestRealtimePublication
 
   async function publishOne(signal: AbortSignal) {
     return domainTransaction(input.pool, async (client) => {

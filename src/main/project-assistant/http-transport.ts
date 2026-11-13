@@ -1,6 +1,10 @@
 import { readFetchResponseTextWithinLimit } from '../../shared/fetch-response-body'
 import { AssistantClientError, clientError, parseApiError } from './client-protocol'
 import type { ClientConfig } from './client-config'
+import {
+  DISCUSSION_MEMORY_CAPABILITY,
+  MEMORY_SOURCES_HEADER
+} from '@orca-cloud/project-assistant-contract'
 
 export function createHttpTransport(config: ClientConfig, request: typeof fetch = fetch) {
   async function open(input: {
@@ -23,6 +27,9 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
         credentials: 'omit',
         signal: AbortSignal.any([input.signal, deadline.signal]),
         headers: {
+          ...(input.kind === 'api'
+            ? { [MEMORY_SOURCES_HEADER]: DISCUSSION_MEMORY_CAPABILITY }
+            : {}),
           ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),
           ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
           ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }),

@@ -10,7 +10,7 @@ import {
 import type { Extraction } from '../ports/model.js'
 import type { ModelConfiguration } from './model-configuration.js'
 
-export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v2'
+export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v3'
 export const ExtractionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none'), mode: TurnModeSchema }).strict(),
   z
@@ -44,6 +44,7 @@ export function extractionInput(input: {
       'Return kind none when there is no new decision to save. Do not relearn existing context.',
       'Only clear user decisions or explicit remember/correct/delete instructions are explicit.',
       'Tentative language and unaccepted assistant suggestions must be proposal, never explicit.',
+      'For add/replace, copy each text as an exact contiguous fragment of the new user message, preserving its wording, punctuation and whitespace. Never paraphrase, summarize or combine disjoint fragments: automatic saving requires an exact source match.',
       'Every patch source must be kind message with the new messageId; baseVersion must equal context.version.',
       'Replace/remove may only target existing entry IDs. Never invent IDs, authors, sources or plan versions.',
       'Select chat unless the user explicitly requests a new plan or revision of an identified plan.',

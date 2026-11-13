@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-11-12T16:01:54.017Z",
+  "model": "doubao-embedding-vision-251215",
+  "dimensions": 1024,
+  "sourceSha256": "ff544a6b51c8fc274847c1176f0b48138dbf17ad6bf89d869fa7bf5edfa1af3f",
+  "fullMemoryAcceptance": false,
+  "status": "passed",
+  "actualMemoryCoreEmbeddingClass": true,
+  "batchCount": 3,
+  "normalizedVectors": true,
+  "syntheticCrossLanguageRanking": [0.664659, 0.47468, 0.498362],
+  "arkHttpStatuses": [200, 200, 200, 200]
+}

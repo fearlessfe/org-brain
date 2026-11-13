@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MessageSchema, PageCursorSchema, PlanSchema } from '@orca-cloud/project-assistant-contract'
+import {
+  MessageSchema,
+  PageCursorSchema,
+  PlanIdSchema,
+  PlanSchema
+} from '@orca-cloud/project-assistant-contract'
 import { createBrowserUuid } from '@/lib/browser-uuid'
 import { createProjectAssistantStore, type ProjectAssistantStore } from './project-assistant-store'
 import {
@@ -159,6 +164,41 @@ describe('message refresh and turn recovery', () => {
 })
 
 describe('plan notification selection', () => {
+  it('removes the old document and version actions while a different plan is loading', async () => {
+    const { bridge, store } = await setup()
+    await store.loadPlanVersion(plan.id, 1)
+    await store.loadPlanVersions(plan.id)
+    const nextId = PlanIdSchema.parse(createBrowserUuid())
+    const pendingVersion = deferred<Awaited<ReturnType<typeof bridge.getPlanVersion>>>()
+    const pendingVersions = deferred<Awaited<ReturnType<typeof bridge.listPlanVersions>>>()
+    vi.spyOn(bridge, 'getPlanVersion').mockReturnValue(pendingVersion.promise)
+    vi.spyOn(bridge, 'listPlanVersions').mockReturnValue(pendingVersions.promise)
+    const versions = store.loadPlanVersions(nextId)
+    const detail = store.loadPlanVersion(nextId, 1)
+    expect(store.getState().planVersion).toEqual({ kind: 'loading' })
+    expect(store.getState().planVersions).toEqual({ kind: 'loading' })
+    const next = { ...planVersion, planId: nextId }
+    pendingVersions.resolve(ok({ items: [next], nextCursor: null }))
+    pendingVersion.resolve(ok(next))
+    await Promise.all([versions, detail])
+    expect(store.getState().planVersion).toEqual({ kind: 'ready', value: next })
+  })
+
+  it('removes the old document while switching versions of the same plan', async () => {
+    const { bridge, store } = await setup()
+    await store.loadPlanVersion(plan.id, 1)
+    const pending = deferred<Awaited<ReturnType<typeof bridge.getPlanVersion>>>()
+    vi.spyOn(bridge, 'getPlanVersion').mockReturnValue(pending.promise)
+    const loading = store.loadPlanVersion(plan.id, 2)
+    expect(store.getState().planVersion).toEqual({ kind: 'loading' })
+    pending.resolve(ok({ ...planVersion, version: 2 }))
+    await loading
+    expect(store.getState().planVersion).toEqual({
+      kind: 'ready',
+      value: { ...planVersion, version: 2 }
+    })
+  })
+
   it('refreshes an opened latest version and version list after a remote revision', async () => {
     const { bridge, store, emitProject } = await setup()
     vi.spyOn(bridge, 'listPlans').mockResolvedValue(

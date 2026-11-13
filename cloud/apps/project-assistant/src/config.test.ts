@@ -59,6 +59,24 @@ describe('explicit backend and migration configuration', () => {
 })
 
 describe('runtime component configuration', () => {
+  it('selects the memory backend explicitly and rejects unknown providers', () => {
+    const memory = {
+      ...runtime,
+      PROJECT_ASSISTANT_MEMORY_URL: 'http://127.0.0.1:18914',
+      PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
+      PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'fixture-service'
+    }
+    expect(loadConfig(memory).backend).toMatchObject({ memory: { provider: 'memory-core' } })
+    expect(
+      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'memory-core' }).backend
+    ).toEqual(loadConfig(memory).backend)
+    expect(() =>
+      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'other-backend' })
+    ).toThrow('configuration')
+    expect(() =>
+      loadConfig({ ...runtime, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'memory-core' })
+    ).toThrow('configuration')
+  })
   it('keeps model, memory and realtime explicitly disabled without component credentials', () => {
     expect(loadConfig(runtime).backend).toMatchObject({
       model: { kind: 'disabled' },
@@ -69,12 +87,56 @@ describe('runtime component configuration', () => {
   })
   it.each([
     { PROJECT_ASSISTANT_MODEL: 'model-only' },
+    { PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS: '8000' },
     { PROJECT_ASSISTANT_MEMORY_URL: 'https://memory.invalid' },
+    { PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' },
     { PROJECT_ASSISTANT_REALTIME_PUBLISH_URL: 'https://realtime.invalid/api/broadcast' },
     { PROJECT_ASSISTANT_OUTPUT_TOKENS: '8001' },
     { PROJECT_ASSISTANT_INPUT_TOKENS: '100', PROJECT_ASSISTANT_CONTEXT_TOKENS: '101' }
   ])('rejects partial components and invalid limits', (component) => {
     expect(() => loadConfig({ ...runtime, ...component })).toThrow('configuration')
+  })
+  it('requires an explicit supported semantic protocol while retaining the old configuration', () => {
+    const memory = {
+      ...runtime,
+      PROJECT_ASSISTANT_MEMORY_URL: 'http://127.0.0.1:18914',
+      PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
+      PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'fixture-service'
+    }
+    expect(loadConfig(memory).backend).toMatchObject({
+      memory: { configuration: { recallMode: 'semantic' } }
+    })
+    expect(
+      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' })
+        .backend
+    ).toMatchObject({ memory: { configuration: { semanticProtocol: 'orca-semantic-v1' } } })
+    expect(() =>
+      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'unknown' })
+    ).toThrow('configuration')
+  })
+  it('configures extraction output separately while preserving the existing default', () => {
+    const model = {
+      ...runtime,
+      PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
+      PROJECT_ASSISTANT_MODEL: 'model'
+    }
+    expect(loadConfig(model).backend).toMatchObject({
+      model: { configuration: { extractionMaxOutputTokens: 4000 } }
+    })
+    expect(
+      loadConfig({ ...model, PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS: '8000' }).backend
+    ).toMatchObject({
+      model: { configuration: { extractionMaxOutputTokens: 8000 } },
+      limits: { outputTokens: 8000 }
+    })
+    for (const value of ['0', '8001', '1.5', '', 'private-invalid-value']) {
+      expect(() =>
+        loadConfig({ ...model, PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS: value })
+      ).toThrow('configuration')
+      expect(() =>
+        loadConfig({ ...model, PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS: value })
+      ).not.toThrow(value || 'fixture-key')
+    }
   })
   it('does not echo component credentials or accept insecure model endpoints', () => {
     expect(() =>

@@ -3,6 +3,7 @@ import type { ProjectChangeRecorder } from './projects.js'
 import {
   ConversationSchema,
   OperationSchemas,
+  isWorkspaceAgentConversation,
   type Identity,
   type OperationInput
 } from '@orca-cloud/project-assistant-contract'
@@ -26,6 +27,7 @@ export async function listConversations(
   await requireProject({ client, identity, projectId: page.projectId })
   const scope = { kind: 'conversations', subject: identity.subject, scope: page.projectId } as const
   const cursor = readPageCursor({ ...scope, cursor: page.cursor })
+  const order = `CASE WHEN c.resource_id = 'project-assistant:workspace-agent:' || c.project_id::text THEN 0 ELSE c.position END`
   const maximum =
     cursor?.upper ??
     MaximumPositionSchema.parse(
@@ -43,9 +45,9 @@ export async function listConversations(
       await client.query<Record<string, unknown>>(
         `SELECT ${conversationColumns} FROM project_assistant.conversations c
      JOIN project_assistant.conversation_participants cp ON cp.conversation_id = c.id
-     WHERE c.project_id = $1 AND cp.kind = 'user' AND cp.subject = $2 AND c.position > $3 AND c.position <= $4
-     ORDER BY c.position LIMIT $5`,
-        [page.projectId, identity.subject, cursor?.after ?? 0, maximum, page.limit + 1]
+     WHERE c.project_id = $1 AND cp.kind = 'user' AND cp.subject = $2 AND (${order}) > $3 AND c.position <= $4
+     ORDER BY ${order} LIMIT $5`,
+        [page.projectId, identity.subject, cursor?.after ?? -1, maximum, page.limit + 1]
       )
     ).rows
   )
@@ -55,7 +57,11 @@ export async function listConversations(
     items: items.map(({ position: _, ...conversation }) => ConversationSchema.parse(conversation)),
     nextCursor:
       rows.length > page.limit && last
-        ? nextPageCursor({ ...scope, after: last.position, upper: maximum })
+        ? nextPageCursor({
+            ...scope,
+            after: isWorkspaceAgentConversation(last) ? 0 : last.position,
+            upper: maximum
+          })
         : null
   }
 }
@@ -104,7 +110,7 @@ export async function createConversation(
           project.id,
           identity.subject,
           randomUUID(),
-          `project-assistant:${project.id}`
+          `project-assistant:room:${id}`
         ]
       )
       const first = ConversationRowsSchema.parse(

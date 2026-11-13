@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   MemoryRecordSchema,
+  MemoryFailureSchema,
   ProjectIdSchema,
   RequestIdSchema,
   SubjectSchema,
@@ -12,14 +13,9 @@ import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { getContextVersion } from '../project-context/context-versions.js'
 import { fail } from '../project-domain/domain-error.js'
+import { hasUnindexedDiscussion } from './discussion-sources.js'
 
-export const MemoryFailureSchema = z.enum([
-  'unverified',
-  'unsupported',
-  'unavailable',
-  'timeout',
-  'invalid-source'
-])
+export { MemoryFailureSchema } from '@orca-cloud/project-assistant-contract'
 export type MemoryFailure = z.infer<typeof MemoryFailureSchema>
 export const MemoryBindingSchema = z.object({
   id: RequestIdSchema,
@@ -122,8 +118,10 @@ export async function readMemoryStatus(input: MemoryTransaction) {
   if (failure)
     return { kind: 'degraded' as const, contextVersion: context.version, reason: failure, cleanup }
   if (
-    bindings.length !== context.entries.length ||
-    bindings.some((binding) => binding.state !== 'synced')
+    bindings.filter((binding) => binding.record.sources.every((source) => !('kind' in source)))
+      .length !== context.entries.length ||
+    bindings.some((binding) => binding.state !== 'synced') ||
+    (await hasUnindexedDiscussion({ ...input, version: context.version }))
   )
     return { kind: 'pending' as const, contextVersion: context.version, cleanup }
   return { kind: 'synced' as const, contextVersion: context.version, cleanup }

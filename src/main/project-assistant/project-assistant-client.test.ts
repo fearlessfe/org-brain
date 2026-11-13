@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
+import {
+  MEMORY_SOURCES_HEADER,
+  DISCUSSION_MEMORY_CAPABILITY
+} from '@orca-cloud/project-assistant-contract'
 import { parseClientConfig } from './client-config'
 import { createProjectAssistantClient } from './project-assistant-client'
 import {
@@ -47,8 +51,10 @@ describe('project assistant identity client', () => {
     const { client } = await fixture(async (request, response) => {
       requests.push(request.url ?? '')
       if (request.url?.startsWith('/auth/v1/token')) {
+        expect(request.headers[MEMORY_SOURCES_HEADER]).toBeUndefined()
         return json(response, token())
       }
+      expect(request.headers[MEMORY_SOURCES_HEADER]).toBe(DISCUSSION_MEMORY_CAPABILITY)
       expect(request.headers.authorization).toBe(`Bearer access-${SUBJECT_A}`)
       const body = await requestJson(request)
       expect(body).toEqual({ limit: 50 })

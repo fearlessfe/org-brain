@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   API_PREFIX,
+  OperationSchemas,
   SseEventIdSchema,
   TurnEventSchema,
   WatchTurnSchema,
@@ -30,7 +31,17 @@ async function readFrames(
   let frameSize = 0
   try {
     while (!signal.aborted) {
-      const chunk = await reader.read()
+      let idle = false
+      const deadline = setTimeout(() => {
+        idle = true
+        void reader.cancel().catch(() => undefined)
+      }, 30_000)
+      deadline.unref()
+      const chunk = await reader.read().finally(() => clearTimeout(deadline))
+      if (idle) {
+        // A silent connection says nothing about generation; replay the same persisted cursor.
+        throw clientError('service-unavailable', 'Event stream stopped responding', true)
+      }
       if (chunk.done) {
         break
       }
@@ -81,6 +92,20 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
       let sequence = input.after?.sequence ?? 0
       let terminal = false
       let retries = 0
+      const session = await owner.fresh(ticket.generation)
+      const turn = OperationSchemas.getTurn.output.parse(
+        await http.json({
+          kind: 'api',
+          path: `${API_PREFIX}/operations/getTurn`,
+          body: { turnId: input.turnId },
+          token: session.accessToken,
+          signal
+        })
+      )
+      owner.check(ticket.generation)
+      if (turn.id !== input.turnId) {
+        throw clientError('service-unavailable', 'Event turn mismatch')
+      }
       async function connect() {
         const session = await owner.fresh(ticket.generation)
         const response = await http.open({
@@ -125,6 +150,10 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
         }
         sequence = event.sequence
         retries = 0
+        // Advance the persisted cursor across old attempts without closing the current stream.
+        if (event.attemptId !== turn.attempt.id) {
+          return
+        }
         if (isTerminalTurnEvent(event)) {
           terminal = true
         }

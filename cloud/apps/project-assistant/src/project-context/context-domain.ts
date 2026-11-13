@@ -1,7 +1,8 @@
 import {
   OperationSchemas,
   type Identity,
-  type OperationInput
+  type OperationInput,
+  MemoryIndexStatusSchema
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import { domainTransaction } from '../postgres/domain-transaction.js'
@@ -13,15 +14,38 @@ import {
 } from './context-proposals.js'
 import { getContextSnapshot } from './context-snapshot-store.js'
 import { getContextVersion, patchContext, restoreContext } from './context-versions.js'
+import { readMemoryStatus } from '../project-memory/memory-source-state.js'
 
 export function createContextDomain(options: {
   pool: Pool
   recordChange?: ProposalChangeRecorder
+  memoryIndexEnabled?: boolean
 }) {
   function execute<T>(operation: Parameters<typeof domainTransaction<T>>[1]) {
     return domainResult(() => domainTransaction(options.pool, operation))
   }
   return {
+    getMemoryStatus: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'getMemoryStatus'>
+    }) =>
+      execute(async (client) => {
+        const { projectId } = parseCommand(OperationSchemas.getMemoryStatus.input, input)
+        const context = await getContextVersion({ client, identity, projectId })
+        return MemoryIndexStatusSchema.parse(
+          options.memoryIndexEnabled
+            ? await readMemoryStatus({ client, identity, projectId })
+            : {
+                kind: 'degraded',
+                contextVersion: context.version,
+                reason: 'unsupported',
+                cleanup: { kind: 'degraded', reason: 'unsupported' }
+              }
+        )
+      }),
     listProposals: (input: { identity: Identity; input: OperationInput<'listProposals'> }) =>
       execute((client) => listContextProposals({ ...input, client })),
     resolveProposal: (input: { identity: Identity; input: OperationInput<'resolveProposal'> }) =>

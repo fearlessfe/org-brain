@@ -6,7 +6,45 @@ import {
   type Result,
   type TurnEvent
 } from '@orca-cloud/project-assistant-contract'
-import { fixture, memoryStore, stored, TURN_ID, ATTEMPT_ID } from './client-test-fixture'
+import {
+  fixture as httpFixture,
+  json,
+  memoryStore,
+  stored,
+  TURN_ID,
+  ATTEMPT_ID,
+  SUBJECT_A,
+  SUBJECT_B
+} from './client-test-fixture'
+
+function fixture(
+  handler: Parameters<typeof httpFixture>[0],
+  store = memoryStore(stored()),
+  attemptId = ATTEMPT_ID
+) {
+  return httpFixture((request, response) => {
+    if (request.url === '/v1/project-assistant/operations/getTurn') {
+      json(response, {
+        id: TURN_ID,
+        conversationId: SUBJECT_B,
+        messageId: SUBJECT_A,
+        requestedBy: SUBJECT_A,
+        requestId: SUBJECT_B,
+        inputFingerprint: 'a'.repeat(64),
+        mode: { kind: 'chat' },
+        attempt: {
+          id: attemptId,
+          turnId: TURN_ID,
+          number: 2,
+          state: { kind: 'queued' },
+          usage: null
+        }
+      })
+      return
+    }
+    return handler(request, response)
+  }, store)
+}
 
 function event(sequence: number, terminal = false) {
   return {
@@ -25,6 +63,42 @@ function frame(sequence: number, terminal = false) {
   return `id: ${TURN_ID}:${sequence}\r\ndata: ${JSON.stringify(event(sequence, terminal))}\r\n\r\n`
 }
 describe('project assistant SSE', () => {
+  it.each([false, true])(
+    'keeps a retried attempt alive after an old cancellation (reconnect=%s)',
+    async (reconnect) => {
+      const cursors: unknown[] = []
+      const latest = { ...event(2, true), attemptId: SUBJECT_B }
+      const latestFrame = `id: ${TURN_ID}:2\ndata: ${JSON.stringify(latest)}\n\n`
+      const { client } = await fixture(
+        (request, response) => {
+          cursors.push(request.headers['last-event-id'])
+          response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+          response.end(
+            cursors.length === 1 ? frame(1, true) + (reconnect ? '' : latestFrame) : latestFrame
+          )
+        },
+        memoryStore(stored()),
+        SUBJECT_B
+      )
+      const events: Result<TurnEvent>[] = []
+      await new Promise<void>((resolve, reject) => {
+        void client.bridge
+          .watchTurn({ turnId: TURN_ID }, (result) => {
+            events.push(result)
+            if (result.kind === 'error' || result.value.sequence === 2) {
+              resolve()
+            }
+          })
+          .then((result) => {
+            if (result.kind === 'error') {
+              reject(result.error)
+            }
+          }, reject)
+      })
+      expect(events).toEqual([{ kind: 'ok', value: latest }])
+      expect(cursors).toEqual(reconnect ? [`${TURN_ID}:0`, `${TURN_ID}:1`] : [`${TURN_ID}:0`])
+    }
+  )
   it('reconnects with the persisted cursor, deduplicates and delivers full checkpoint text', async () => {
     const cursors: (string | undefined)[] = []
     const paths: string[] = []
@@ -107,6 +181,43 @@ describe('project assistant SSE', () => {
     })
     expect(result).toMatchObject({ kind: 'error', error: { code: 'service-unavailable' } })
   })
+  it('replays the same turn from its last cursor after a silent stream stalls', async () => {
+    const cursors: unknown[] = []
+    let firstClosed = false
+    const { client } = await fixture((request, response) => {
+      cursors.push(request.headers['last-event-id'])
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      if (cursors.length === 1) {
+        response.once('close', () => {
+          firstClosed = true
+        })
+        response.write(frame(1))
+      } else {
+        response.end(frame(1) + frame(2, true))
+      }
+    })
+    const seen: Result<TurnEvent>[] = []
+    await new Promise<void>((resolve, reject) => {
+      void client.bridge
+        .watchTurn({ turnId: TURN_ID }, (result) => {
+          seen.push(result)
+          if (result.kind === 'error' || result.value.sequence === 2) {
+            resolve()
+          }
+        })
+        .then((result) => {
+          if (result.kind === 'error') {
+            reject(result.error)
+          }
+        }, reject)
+    })
+    expect(cursors).toEqual([`${TURN_ID}:0`, `${TURN_ID}:1`])
+    expect(seen).toEqual([
+      { kind: 'ok', value: event(1) },
+      { kind: 'ok', value: event(2, true) }
+    ])
+    expect(firstClosed).toBe(true)
+  }, 45_000)
   it('exposes cursor expiration instead of silently replaying history', async () => {
     const { client } = await fixture((_request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })

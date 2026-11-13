@@ -1,3 +1,4 @@
+import { ProjectAssistantProvider } from '@/components/project-assistant/ProjectAssistantProvider'
 import { useCallback, useEffect } from 'react'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -95,7 +96,9 @@ function App(): React.JSX.Element {
           <LinkRoutingPreferenceDialogProvider>
             <AppBackgroundServices />
             <SpaceWindowStatePublisher />
-            <AppWorkspaceShell layout={layout} floatingWorkspace={floatingWorkspace} />
+            <ProjectAssistantProvider enabled={layout.activeView === 'project-assistant'}>
+              <AppWorkspaceShell layout={layout} floatingWorkspace={floatingWorkspace} />
+            </ProjectAssistantProvider>
             <AppRootSurfaces
               floatingWorkspace={floatingWorkspace}
               onboardingGate={onboardingGate}

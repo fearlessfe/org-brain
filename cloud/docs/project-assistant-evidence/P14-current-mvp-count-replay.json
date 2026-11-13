@@ -1,0 +1,20 @@
+{
+  "note": "Independent replay of the failed count request; does not recover the original exception cause",
+  "events": [
+    {
+      "name": "model-request",
+      "stage": "count-tokens",
+      "httpStatus": 200
+    },
+    {
+      "name": "model-request",
+      "stage": "count-tokens",
+      "httpStatus": 200
+    },
+    {
+      "name": "model-request",
+      "stage": "count-tokens",
+      "httpStatus": 200
+    }
+  ]
+}

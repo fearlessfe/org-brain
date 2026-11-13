@@ -1,0 +1,16 @@
+{"name":"owned-test-scope","email":"p14-f79b2ed91ab94846ab5c42e264c601a5@example.test","databaseName":"project_assistant_p02_f79b2ed91ab94846ab5c42e264c601a5","runtimeRole":"p02_runtime_f79b2ed91ab94846ab5c42e264c601a5"}
+{"name":"real-auth-and-business-server","passed":true}
+{"name":"model-request","stage":"extraction","httpStatus":200,"finishReason":"max_tokens","inputTokens":2154,"outputTokens":4000,"diagnosticBody":"unavailable"}
+{"name":"turn-failure","state":"failed","errorCode":"model-failed"}
+{"name":"test-explicit-retry","priorFailure":"model-failed","attempt":2}
+{"name":"model-request","stage":"extraction","result":"aborted"}
+{"name":"turn-failure","state":"failed","errorCode":"service-unavailable"}
+{"status":"failed","step":"business-repetition-1","reason":"request-or-assertion-failed"}
+{"name":"service-stopped","passed":true}
+{"name":"private-model-requests-saved","passed":true}
+{"name":"database-pool-closed","passed":true}
+{"name":"isolated-database-deleted","passed":true}
+{"name":"isolated-role-deleted","passed":true}
+{"name":"test-user-deleted","passed":true}
+{"name":"test-mail-deleted","passed":true}
+{"status":"failed","scenario":"orca-project-assistant-mvp","privateReviewArtifacts":true,"scope":"Real Auth/model and isolated PostgreSQL HTTP business flow; document content requires separate review; no Electron, semantic memory or Realtime","results":[{"name":"real-auth-and-business-server","passed":true},{"name":"service-stopped","passed":true},{"name":"private-model-requests-saved","passed":true},{"name":"database-pool-closed","passed":true},{"name":"isolated-database-deleted","passed":true},{"name":"isolated-role-deleted","passed":true},{"name":"test-user-deleted","passed":true},{"name":"test-mail-deleted","passed":true}]}

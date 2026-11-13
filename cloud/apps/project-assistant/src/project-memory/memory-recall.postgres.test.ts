@@ -140,7 +140,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const stale = createMemoryRecall({
         pool: db.applicationPool,
         memory: {
-          async query() {
+          async read() {
             return previous
           }
         }
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const recall = createMemoryRecall({
           pool: db.applicationPool,
           memory: {
-            async query() {
+            async read() {
               return result
             }
           }
@@ -217,7 +217,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const faulty = createMemoryRecall({
         pool: db.applicationPool,
         memory: {
-          async query() {
+          async read() {
             return records
           }
         }
@@ -253,8 +253,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const delayed = createMemoryRecall({
         pool: db.applicationPool,
         memory: {
-          async query(input) {
-            const result = await db.memory.query(input)
+          async read(input) {
+            const result = await db.memory.read(input)
             await db.update(project.id, 1, [
               {
                 kind: 'replace',
@@ -294,8 +294,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const revoked = createMemoryRecall({
         pool: db.applicationPool,
         memory: {
-          async query(input) {
-            const result = await db.memory.query(input)
+          async read(input) {
+            const result = await db.memory.read(input)
             await db.pool.query(
               "UPDATE project_assistant.project_members SET status='revoked' WHERE project_id=$1",
               [fixture.project.id]
@@ -354,7 +354,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const context = await db.update(project.id, 0, [
         { kind: 'add', category: 'background', text: 'x'.repeat(9000), source: { kind: 'manual' } }
       ])
-      const current = createMemorySync({ pool: db.applicationPool, memory: db.memory })
+      const current = createMemorySync({
+        fitsWrite: db.memory.fitsWrite,
+        pool: db.applicationPool,
+        memory: db.memory
+      })
       expect(
         ok(await current.syncProject({ identity, projectId: project.id, signal: signal() }))
       ).toMatchObject({ status: { kind: 'degraded', reason: 'unsupported' } })

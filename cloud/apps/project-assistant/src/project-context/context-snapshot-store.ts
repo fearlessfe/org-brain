@@ -13,6 +13,7 @@ import { MessageRowsSchema, messageColumns } from '../project-domain/domain-rows
 import { requireConversation, requireProject } from '../project-domain/project-access.js'
 import { getContextVersion } from './context-versions.js'
 import { fingerprintModelInput } from './snapshot-input.js'
+import { verifyDiscussionRecords } from '../project-memory/discussion-sources.js'
 
 const SnapshotRowSchema = z.object({ payload: SnapshotSchema })
 
@@ -33,6 +34,16 @@ export async function persistContextSnapshot(input: {
     fail('version-conflict', project.contextVersion)
   const context = await getContextVersion({ ...input, projectId: snapshot.projectId })
   if (JSON.stringify(context) !== JSON.stringify(snapshot.context)) fail('invalid-input')
+  if (
+    snapshot.memory.kind === 'available' &&
+    !(await verifyDiscussionRecords({
+      ...input,
+      projectId: snapshot.projectId,
+      version: context.version,
+      records: snapshot.memory.records
+    }))
+  )
+    fail('invalid-input')
   const access = await requireConversation({
     ...input,
     conversationId: snapshot.currentMessage.conversationId,

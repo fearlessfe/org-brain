@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { createMemoryCoreClient } from './memory-core-client.js'
-import { MemoryWriteSchema } from './memory-core-contract.js'
+import { MemoryWriteSchema } from '../ports/memory.js'
 import { startMemoryCoreTestServer } from './memory-core-test-server.js'
+import { DiscussionMessageSchema, discussionMemoryRecords } from './discussion-memory-records.js'
 
 const value = MemoryWriteSchema.parse({
   scope: {
@@ -60,10 +62,42 @@ describe('MemoryCore HTTP adapter', () => {
     }
   }
 
+  it('fits escaped discussion quotations to its wire limit without losing text', async () => {
+    const adapter = client()
+    const message = DiscussionMessageSchema.parse({
+      attemptId: randomUUID(),
+      messageId: randomUUID(),
+      conversationId: randomUUID(),
+      turnId: randomUUID(),
+      text: '\u0001\\"\n😀'.repeat(2000),
+      author: { kind: 'assistant', assistantId: 'project-assistant' }
+    })
+    const records = discussionMemoryRecords({
+      scope: value.scope,
+      version: 1,
+      message,
+      fitsWrite: adapter.fitsWrite
+    })
+    expect(records.length).toBeGreaterThan(1)
+    expect(records.map((record) => record.text).join('')).toBe(message.text)
+    for (const record of records) {
+      const write = MemoryWriteSchema.parse({
+        scope: value.scope,
+        requestId: record.recordId,
+        generation: 1,
+        record
+      })
+      expect(record.text.isWellFormed()).toBe(true)
+      expect((await adapter.write({ ...write, signal: signal() })).kind).toBe('applied')
+    }
+    expect(server.rows).toHaveLength(records.length)
+    expect(server.rows.every((row) => row.content.length <= 8192)).toBe(true)
+  })
+
   it('round-trips validated sources and versions across sessions through keyword search', async () => {
     const adapter = client()
     expect(await adapter.write(write())).toEqual({ kind: 'applied', recordIds: ['msg-1'] })
-    expect(await adapter.query(query())).toEqual({
+    expect(await adapter.read({ kind: 'search', ...query() })).toEqual({
       kind: 'available',
       mode: 'keyword',
       records: [{ ...value.record, recordId: 'msg-1' }]
@@ -78,11 +112,12 @@ describe('MemoryCore HTTP adapter', () => {
       apiKey: 'fixture-key',
       serviceId: 'p04-test'
     })
-    expect(await adapter.query(query())).toEqual({
+    expect(await adapter.read({ kind: 'search', ...query() })).toEqual({
       kind: 'degraded',
       reason: 'unsupported',
       records: []
     })
+    expect(await adapter.write(write())).toMatchObject({ kind: 'unsupported' })
     expect(server.calls).toHaveLength(0)
   })
 
@@ -100,7 +135,10 @@ describe('MemoryCore HTTP adapter', () => {
     const adapter = client()
     server.failNext({ path: '/v3/conversation/add', kind: 'disconnect' })
     expect(await adapter.write(write())).toEqual({ kind: 'unverifiable', reason: 'unavailable' })
-    expect(await adapter.reconcileWrite(write())).toEqual({ kind: 'applied', recordIds: ['msg-1'] })
+    expect(await adapter.read({ kind: 'lookup', ...write() })).toEqual({
+      kind: 'applied',
+      recordIds: ['msg-1']
+    })
     expect(await adapter.write(write())).toEqual({ kind: 'applied', recordIds: ['msg-1'] })
     expect(server.rows).toHaveLength(1)
   })
@@ -109,14 +147,17 @@ describe('MemoryCore HTTP adapter', () => {
     const adapter = client({ timeoutMs: 20 })
     server.failNext({ path: '/v3/conversation/add', kind: 'delay' })
     expect(await adapter.write(write())).toEqual({ kind: 'unverifiable', reason: 'timeout' })
-    expect(await adapter.reconcileWrite(write())).toEqual({ kind: 'applied', recordIds: ['msg-1'] })
+    expect(await adapter.read({ kind: 'lookup', ...write() })).toEqual({
+      kind: 'applied',
+      recordIds: ['msg-1']
+    })
     expect(server.calls.filter((call) => call.path.endsWith('/add'))).toHaveLength(1)
   })
 
   it('rejects wrong credentials and never exposes remote response text', async () => {
     const adapter = client({ apiKey: 'wrong-key' })
     expect(await adapter.write(write())).toEqual({ kind: 'rejected', reason: 'unauthenticated' })
-    expect(await adapter.query(query())).toEqual({
+    expect(await adapter.read({ kind: 'search', ...query() })).toEqual({
       kind: 'degraded',
       reason: 'unavailable',
       records: []
@@ -157,7 +198,7 @@ describe('MemoryCore HTTP adapter', () => {
         }
       }
     })
-    expect(await client().query(query())).toEqual({
+    expect(await client().read({ kind: 'search', ...query() })).toEqual({
       kind: 'degraded',
       reason: 'invalid-source',
       records: []
@@ -171,7 +212,7 @@ describe('MemoryCore HTTP adapter', () => {
       recordIds: ['msg-1']
     })
     expect(server.calls.at(-1)?.body.session_id).toBe(`orca-memory:${value.requestId}:2`)
-    expect(await client().query(query())).toEqual({
+    expect(await client().read({ kind: 'search', ...query() })).toEqual({
       kind: 'available',
       mode: 'keyword',
       records: []
@@ -240,7 +281,7 @@ describe('MemoryCore HTTP adapter', () => {
       status: 200,
       body: { code: 0, data: { messages: [{ ...row, team_id: 'foreign-project' }] } }
     })
-    expect(await client().query(query())).toEqual({
+    expect(await client().read({ kind: 'search', ...query() })).toEqual({
       kind: 'degraded',
       reason: 'invalid-source',
       records: []
@@ -252,7 +293,7 @@ describe('MemoryCore HTTP adapter', () => {
     const row = server.rows[0]
     if (!row) throw new Error('Expected stored fixture')
     server.rows.push({ ...row, id: 'msg-concurrent-duplicate' })
-    expect(await client().reconcileWrite(write())).toEqual({
+    expect(await client().read({ kind: 'lookup', ...write() })).toEqual({
       kind: 'applied',
       recordIds: ['msg-1', 'msg-concurrent-duplicate']
     })
@@ -290,7 +331,7 @@ describe('MemoryCore HTTP adapter', () => {
     const row = server.rows[0]
     if (!row) throw new Error('Expected stored fixture')
     row.content = JSON.stringify({ ...JSON.parse(row.content), unverified: true })
-    expect(await client().query(query())).toEqual({
+    expect(await client().read({ kind: 'search', ...query() })).toEqual({
       kind: 'degraded',
       reason: 'invalid-source',
       records: []

@@ -1,39 +1,69 @@
-import type {
-  MemoryRecall,
-  MemoryRecord,
-  MemorySource,
-  ProjectId,
-  RequestId,
-  Subject
+import type { CapabilitiesSchema } from '@orca-cloud/project-assistant-contract'
+import {
+  MemoryRecordSchema,
+  ProjectIdSchema,
+  RequestIdSchema,
+  SubjectSchema,
+  type MemoryRecall,
+  type MemorySource
 } from '@orca-cloud/project-assistant-contract'
+import { z } from 'zod'
 
-export type MemoryScope = { subject: Subject; projectId: ProjectId }
-export type MemoryMutationResult =
-  | { kind: 'applied'; recordIds: string[] }
-  | { kind: 'unverifiable'; reason: 'timeout' | 'unavailable' }
-  | { kind: 'unsupported'; reason: string }
-  | { kind: 'rejected'; reason: 'unauthenticated' | 'invalid-source' }
+export const MemoryScopeSchema = z
+  .object({ subject: SubjectSchema, projectId: ProjectIdSchema })
+  .strict()
+export const MemoryWriteSchema = z
+  .object({
+    scope: MemoryScopeSchema,
+    requestId: RequestIdSchema,
+    generation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    record: MemoryRecordSchema
+  })
+  .strict()
+export const MemorySearchSchema = z
+  .object({
+    scope: MemoryScopeSchema,
+    text: z.string().min(1).max(128_000),
+    limit: z.number().int().min(1).max(100)
+  })
+  .strict()
+const mutationVariants = [
+  z.object({ kind: z.literal('applied'), recordIds: z.array(z.string().min(1)) }).strict(),
+  z
+    .object({ kind: z.literal('unverifiable'), reason: z.enum(['timeout', 'unavailable']) })
+    .strict(),
+  z.object({ kind: z.literal('unsupported'), reason: z.string() }).strict(),
+  z
+    .object({ kind: z.literal('rejected'), reason: z.enum(['unauthenticated', 'invalid-source']) })
+    .strict()
+] as const
+export const MemoryMutationResultSchema = z.discriminatedUnion('kind', [...mutationVariants])
+export const MemoryObservationSchema = z.discriminatedUnion('kind', [
+  ...mutationVariants,
+  z.object({ kind: z.literal('not-observed') }).strict()
+])
+export type MemoryScope = z.infer<typeof MemoryScopeSchema>
+export type MemoryWrite = z.infer<typeof MemoryWriteSchema>
+export type MemoryMutationResult = z.infer<typeof MemoryMutationResultSchema>
+export type MemoryRead =
+  | ({ kind: 'search'; signal: AbortSignal } & z.infer<typeof MemorySearchSchema>)
+  | ({ kind: 'lookup'; signal: AbortSignal } & MemoryWrite)
 
-export interface MemoryPort {
-  write(input: {
-    scope: MemoryScope
-    requestId: RequestId
-    generation: number
-    record: MemoryRecord
-    signal: AbortSignal
-  }): Promise<MemoryMutationResult>
-  query(input: {
-    scope: MemoryScope
-    text: string
-    limit: number
-    signal: AbortSignal
-  }): Promise<MemoryRecall>
+export type MemoryPort = {
+  write(input: MemoryWrite & { signal: AbortSignal }): Promise<MemoryMutationResult>
+  read(input: MemoryRead): Promise<MemoryRecall | z.infer<typeof MemoryObservationSchema>>
   delete(input: {
     scope: MemoryScope
-    requestId: RequestId
+    requestId: MemoryWrite['requestId']
     generation: number
     sources: MemorySource[]
     recordIds: string[]
     signal: AbortSignal
   }): Promise<MemoryMutationResult>
+}
+
+export type MemoryBackend = {
+  port: MemoryPort
+  capabilities: Pick<z.infer<typeof CapabilitiesSchema>, 'memory' | 'semanticRecall'>
+  fitsWrite(input: MemoryWrite): boolean
 }

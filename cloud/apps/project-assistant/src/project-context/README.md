@@ -2,7 +2,7 @@
 
 P06 owns manual context changes and immutable provider input snapshots. P08 adds extraction from the current user message and candidate confirmation. P07 owns MemoryCore synchronization, and P05 owns generation leases. The existing project, conversation, receipt and transaction implementations enforce authorization and idempotency.
 
-`createContextDomain({ pool, recordChange })` exposes `getContext`, `patchContext`, `restoreContext`, `getSnapshot`, `listProposals` and `resolveProposal` using the public operation inputs. `createContextRoutes({ domain, authBoundary })` registers those authenticated routes; the service owner mounts it in the application. `recordChange` accepts `{ client, projectId, kind: 'context' | 'proposal' }` and returns `Promise<void>`; production integration must inject P12's `recordProjectChange`. Omitting it is only for isolated P06 tests, not evidence of complete realtime delivery.
+`createContextDomain({ pool, recordChange, memoryIndexEnabled })` exposes `getMemoryStatus`, `getContext`, `patchContext`, `restoreContext`, `getSnapshot`, `listProposals` and `resolveProposal` using the public operation inputs. `createContextRoutes({ domain, authBoundary })` registers those authenticated routes; the service owner mounts it in the application. `recordChange` accepts `{ client, projectId, kind: 'context' | 'proposal' }` and returns `Promise<void>`; production integration must inject P12's `recordProjectChange`. Omitting it is only for isolated P06 tests, not evidence of complete realtime delivery.
 
 Migration `003-project-context.sql` follows P05's `002-generation.sql`. It backfills version zero, creates it transactionally for future projects, protects version/snapshot history against update or delete, and retains the current-version foreign key. The registry and runtime grants are applied explicitly by the integration owner; service startup never migrates.
 
@@ -20,11 +20,12 @@ Manual sources require no external record. Message sources must be actual user m
 
 ## Snapshot assembly
 
-`createContextSnapshotPort({ model, readProject, readCompletedTurns, readPlanVersion? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v1`).
+`createContextSnapshotPort({ model, conversation?, readProject, readCompletedTurns, readPlanVersion?, verifyDiscussionRecords? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v3`).
 
 - `model` supplies the existing `ModelPort.countTokens`.
 - `readProject({ identity, projectId }): Promise<Project>` wraps `requireProject` in a short `domainTransaction`.
 - `readCompletedTurns({ identity, conversationId, contextVersion, beforeSequence, limit }): Promise<Message[]>` wraps P05's transaction-scoped reader. Only DB-proven complete turns at the current context version are eligible.
+- `verifyDiscussionRecords({ identity, projectId, version, records })` verifies unconfirmed quotations against original completed messages. Discussion recall is rejected when this reader is absent; persistence repeats the check under the project lock.
 - `readPlanVersion({ identity, planId, version }): Promise<PlanVersion>` is required only when a plan is explicitly selected. Missing support fails closed. The returned record must equal the supplied plan.
 
 Do not keep a database transaction open across token counting or model calls. Assemble first, then persist through P05's claim-checked transaction, then stream the persisted input. The final snapshot write checks the version again because an edit may occur while the provider counts tokens.
@@ -43,8 +44,10 @@ Tests exercise actual PostgreSQL migrations/runtime permissions and P03's real S
 
 Context writes and candidate creation use P05 claim-protected commits. An edit during extraction converts the stale patch into a pending candidate. Accepting a candidate requires both its base version and the caller's expected version to match current context. Otherwise its status becomes `conflicted`, and context remains unchanged. Accept and reject use operation receipts. Repeated acceptance does not duplicate context or memory outbox rows.
 
-Migration `007-context-proposals.sql` adds candidate storage. Pending candidates never enter snapshots or memory sync. Preparation rereads context, eligible history, and the selected plan after extraction, so a same-turn plan uses the newly saved version. A failed answer retains an already saved context. Retrying a turn skips an extraction whose context, candidate, or no-change effect was committed. Migration `008-extraction-completion.sql` lets P05 persist a no-change result with the same claim and lease checks. A failed answer followed by a manual edit cannot cause retry to reinterpret the old user message.
+Migration `007-context-proposals.sql` adds candidate storage. Pending candidate objects never enter snapshots or memory sync. Their original completed discussion may be recalled separately as an explicitly unconfirmed quotation. Preparation rereads context, eligible history, and the selected plan after extraction, so a same-turn plan uses the newly saved version. A failed answer retains an already saved context. Retrying a turn skips an extraction whose context, candidate, or no-change effect was committed. Migration `008-extraction-completion.sql` lets P05 persist a no-change result with the same claim and lease checks. A failed answer followed by a manual edit cannot cause retry to reinterpret the old user message.
 
 `context-saved` is a committed P05 event. The transaction saves context, its memory outbox row, the event, and its effect receipt together. Save failure or a stopped, expired, replaced, or revoked claim cannot leave a successful effect or candidate.
 
 The automatic-save policy is deliberately conservative. Real model semantic evaluation and hidden Electron interaction remain separate acceptance work. Local SDK responses prove request structure and transaction behavior, not language-model accuracy.
+
+The production generation worker supplies the authorized conversation to the snapshot assembler. The reserved workspace-agent resource selects additional context-management instructions. Ordinary rooms keep their existing instructions. Both paths retain the same sourced-memory checks, token budget, extraction rules, and committed context receipts.

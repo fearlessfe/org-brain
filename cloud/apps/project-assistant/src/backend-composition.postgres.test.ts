@@ -14,7 +14,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   () => {
     let fixture: Awaited<ReturnType<typeof createBackendHttpFixture>>
     beforeAll(async () => {
-      fixture = await createBackendHttpFixture()
+      fixture = await createBackendHttpFixture({ semanticProtocol: true })
     })
     afterAll(async () => {
       await fixture?.close()
@@ -94,7 +94,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           await fixture.call('submitTurn', {
             conversationId: conversation.id,
             requestId: randomUUID(),
-            text: 'Create a plan',
+            text: 'Build only the web version',
             mode: { kind: 'new-plan', title: 'Web launch' }
           })
         ).body
@@ -112,8 +112,14 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         (await fixture.call('getSnapshot', { snapshotId: version.snapshotId })).body
       )
       expect(snapshot.context).toEqual(context)
-      expect(snapshot.memory).toEqual({ kind: 'degraded', reason: 'unsupported', records: [] })
-      expect(snapshot.input.templateVersion).toBe('project-plan-input-v1')
+      expect(snapshot.memory).toMatchObject({
+        kind: 'available',
+        mode: 'semantic',
+        records: [
+          { text: 'Build only the web version', sources: [{ contextVersion: context.version }] }
+        ]
+      })
+      expect(snapshot.input.templateVersion).toBe('project-plan-input-v3')
       expect(snapshot.input.messages[0]?.content).toContain('Build only the web version')
       expect(snapshot.input.system).toContain('complete Markdown project plan')
       const request = fixture.requests.filter((entry) => entry.path === '/v1/messages').at(-1)
@@ -278,7 +284,10 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         await (await fetch(`${fixture.base}${API_PREFIX}/capabilities`)).json()
       )
       expect(capabilities.model.kind).toBe('supported')
-      expect(capabilities.semanticRecall.kind).toBe('unsupported')
+      expect(capabilities.semanticRecall).toEqual({
+        kind: 'supported',
+        revision: 'memory-core-orca-semantic-v1'
+      })
       expect((await fixture.call('listProposals', { projectId: randomUUID() })).status).toBe(404)
       expect((await fixture.call('resolveProposal', {})).status).toBe(400)
     })

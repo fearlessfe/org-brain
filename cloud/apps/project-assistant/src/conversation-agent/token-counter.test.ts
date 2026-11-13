@@ -13,6 +13,76 @@ import {
 const signal = () => new AbortController().signal
 
 describe('provider token counter', () => {
+  it.each(['ECONNRESET', 'UND_ERR_SOCKET'])(
+    'recovers one %s without changing the counted input',
+    async (code) => {
+      let attempts = 0
+      const capture = captureTransport(() => {
+        if (++attempts === 1) throw new TypeError('private-connection-details', { cause: { code } })
+        return Response.json({ input_tokens: 29 })
+      })
+      expect(
+        await countModelTokens({
+          input: snapshot().input,
+          signal: signal(),
+          configuration,
+          transport: capture.transport
+        })
+      ).toMatchObject({ kind: 'ok', value: { tokens: 29 } })
+      expect(capture.requests).toHaveLength(2)
+      expect(capture.requests[1]).toEqual(capture.requests[0])
+    }
+  )
+
+  it('stops after the second reset and does not retry unknown transport errors', async () => {
+    for (const code of ['ECONNRESET', 'UNKNOWN_PRIVATE_CODE']) {
+      const capture = captureTransport(() => {
+        throw new TypeError('private-error', { cause: { code } })
+      })
+      expect(
+        await countModelTokens({
+          input: snapshot().input,
+          signal: signal(),
+          configuration,
+          transport: capture.transport
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'model-failed' } })
+      expect(capture.requests).toHaveLength(code === 'ECONNRESET' ? 2 : 1)
+    }
+  })
+
+  it('cancels the reset backoff without starting another request', async () => {
+    const controller = new AbortController()
+    const capture = captureTransport(() => {
+      setTimeout(() => controller.abort(), 10)
+      throw new TypeError('private-error', { cause: { code: 'ECONNRESET' } })
+    })
+    expect(
+      await countModelTokens({
+        input: snapshot().input,
+        signal: controller.signal,
+        configuration,
+        transport: capture.transport
+      })
+    ).toMatchObject({ kind: 'error', error: { code: 'cancelled' } })
+    expect(capture.requests).toHaveLength(1)
+  })
+
+  it('does not extend the original request deadline while recovering a reset', async () => {
+    const capture = captureTransport(() => {
+      throw new TypeError('private-error', { cause: { code: 'ECONNRESET' } })
+    })
+    expect(
+      await countModelTokens({
+        input: snapshot().input,
+        signal: signal(),
+        configuration: { ...configuration, timeoutMs: 20 },
+        transport: capture.transport
+      })
+    ).toMatchObject({ kind: 'error', error: { code: 'service-unavailable' } })
+    expect(capture.requests).toHaveLength(1)
+  })
+
   it('counts the same provider system and message blocks as generation', async () => {
     const capture = captureTransport(() => Response.json({ input_tokens: 29 }))
     const port = createMastraModelPort({
@@ -48,8 +118,8 @@ describe('provider token counter', () => {
     }
   )
 
-  it('fails closed on count endpoint errors', async () => {
-    const capture = captureTransport(() => new Response('secret', { status: 503 }))
+  it.each([429, 503])('fails closed without retrying HTTP %s', async (status) => {
+    const capture = captureTransport(() => new Response('secret', { status }))
     expect(
       await countModelTokens({
         input: snapshot().input,

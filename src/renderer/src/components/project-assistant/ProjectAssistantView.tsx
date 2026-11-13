@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectAssistantBridge, TurnMode } from '@orca-cloud/project-assistant-contract'
@@ -12,13 +13,15 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { translate } from '@/i18n/i18n'
+import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import {
-  createProjectAssistantStore,
-  type ProjectAssistantStore
-} from '@/store/project-assistant/project-assistant-store'
+  ProjectAssistantProvider,
+  useProjectAssistantContext,
+  useAssistantState
+} from './ProjectAssistantProvider'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import { AssistantAccount, AssistantAuth } from './AssistantAuth'
-import { AssistantProjects, AssistantProjectHeader } from './AssistantProjects'
+import { AssistantWorkspaces, AssistantWorkspaceHeader } from './AssistantWorkspaces'
 import { AssistantChat } from './AssistantChat'
 import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
@@ -28,19 +31,38 @@ import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantSnapshot } from './AssistantSnapshot'
 
 export function ProjectAssistantView({
-  bridge = window.api.projectAssistant,
-  onClose
+  bridge,
+  onClose,
+  navigation = true
 }: {
   bridge?: ProjectAssistantBridge
   onClose?: () => void
+  navigation?: boolean
 }) {
-  const [store] = useState(() => createProjectAssistantStore(bridge))
-  const state = useSyncExternalStore(store.subscribe, store.getState)
+  const store = useProjectAssistantContext()
+  if (store) {
+    return <AssistantViewContent store={store} onClose={onClose} navigation={navigation} />
+  }
+  return (
+    <TooltipProvider delayDuration={400}>
+      <ProjectAssistantProvider bridge={bridge}>
+        <ProjectAssistantView onClose={onClose} navigation={navigation} />
+      </ProjectAssistantProvider>
+    </TooltipProvider>
+  )
+}
+
+function AssistantViewContent({
+  store,
+  onClose,
+  navigation
+}: {
+  store: ProjectAssistantStore
+  onClose?: () => void
+  navigation: boolean
+}) {
+  const state = useAssistantState(store)
   useTranslation()
-  useEffect(() => {
-    void store.start()
-    return store.dispose
-  }, [store])
   if (state.session.kind !== 'ready') {
     return (
       <main className="p-6">
@@ -68,12 +90,12 @@ export function ProjectAssistantView({
     <main
       key={state.session.value.subject}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
-      aria-label={translate('projectAssistant.title', 'Project assistant')}
+      aria-label={translate('projectAssistant.title', 'Workspaces')}
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <AssistantBackButton onClose={onClose} />
         <h1 className="mr-auto text-sm font-semibold">
-          {translate('projectAssistant.title', 'Project assistant')}
+          {translate('projectAssistant.title', 'Workspaces')}
         </h1>
         <AssistantAccount
           store={store}
@@ -90,15 +112,19 @@ export function ProjectAssistantView({
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-sleek lg:flex-row">
-        <AssistantProjects store={store} state={state} />
+        {navigation && (
+          <div className="flex min-h-0 w-full shrink-0 border-b border-border lg:w-64 lg:border-r lg:border-b-0">
+            <AssistantWorkspaces store={store} state={state} />
+          </div>
+        )}
         <div className="min-w-0 flex-1 p-4">
           {state.selectedProject ? (
-            <ProjectContent key={state.selectedProject.id} store={store} state={state} />
+            <WorkspaceContent key={state.selectedProject.id} store={store} state={state} />
           ) : (
             <AssistantEmpty>
               {translate(
-                'projectAssistant.chooseProject',
-                'Choose a project or create one to get started.'
+                'projectAssistant.chooseWorkspace',
+                'Choose a workspace or create one to get started.'
               )}
             </AssistantEmpty>
           )}
@@ -139,9 +165,28 @@ export function ProjectAssistantView({
     </main>
   )
 }
-function ProjectContent({ store, state }: { store: ProjectAssistantStore; state: AssistantState }) {
-  const [tab, setTab] = useState('chat')
-  const [mode, setMode] = useState<TurnMode>({ kind: 'chat' })
+function WorkspaceContent({
+  store,
+  state
+}: {
+  store: ProjectAssistantStore
+  state: AssistantState
+}) {
+  const [tab, setTab] = useState({ conversationId: state.conversationId, value: 'chat' })
+  if (tab.conversationId !== state.conversationId) {
+    setTab({ conversationId: state.conversationId, value: 'chat' })
+  }
+  const [composer, setComposer] = useState<{
+    conversationId: typeof state.conversationId
+    mode: TurnMode
+  }>({
+    conversationId: state.conversationId,
+    mode: { kind: 'chat' }
+  })
+  if (composer.conversationId !== state.conversationId) {
+    setComposer({ conversationId: state.conversationId, mode: { kind: 'chat' } })
+  }
+  const setMode = (mode: TurnMode) => setComposer({ conversationId: state.conversationId, mode })
   const project = state.selectedProject
   if (!project) {
     return null
@@ -149,10 +194,19 @@ function ProjectContent({ store, state }: { store: ProjectAssistantStore; state:
   const readOnly = project.status === 'archived'
   return (
     <div className="space-y-4">
-      <AssistantProjectHeader project={project} store={store} busy={state.pending !== null} />
+      <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
       {state.subscriptionError && (
         <div className="space-y-2">
-          <AssistantError error={state.subscriptionError} />
+          {state.subscriptionError.code === 'unsupported-capability' ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {translate(
+                'projectAssistant.updatesUnavailable',
+                'Live updates are unavailable. Refresh to see changes made in another window.'
+              )}
+            </p>
+          ) : (
+            <AssistantError error={state.subscriptionError} />
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -165,13 +219,21 @@ function ProjectContent({ store, state }: { store: ProjectAssistantStore; state:
           </Button>
         </div>
       )}
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab.value}
+        onValueChange={(value) => {
+          setTab({ conversationId: state.conversationId, value })
+          if (value === 'context') {
+            void store.loadMemoryStatus()
+          }
+        }}
+      >
         <TabsList variant="line">
           <TabsTrigger value="chat">
             {translate('projectAssistant.conversation', 'Conversation')}
           </TabsTrigger>
           <TabsTrigger value="context">
-            {translate('projectAssistant.context', 'Project context')}
+            {translate('projectAssistant.context', 'Context')}
           </TabsTrigger>
           <TabsTrigger value="proposals">
             {translate('projectAssistant.proposals', 'Suggested context')}
@@ -183,7 +245,7 @@ function ProjectContent({ store, state }: { store: ProjectAssistantStore; state:
             store={store}
             state={state}
             readOnly={readOnly}
-            mode={mode}
+            mode={composer.mode}
             setMode={setMode}
           />
         </TabsContent>
@@ -200,7 +262,7 @@ function ProjectContent({ store, state }: { store: ProjectAssistantStore; state:
             readOnly={readOnly}
             compose={(mode) => {
               setMode(mode)
-              setTab('chat')
+              setTab({ conversationId: state.conversationId, value: 'chat' })
             }}
           />
         </TabsContent>

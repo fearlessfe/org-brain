@@ -8,6 +8,7 @@ type ProjectRefreshers = {
   loadPlans(): Promise<void>
   loadConversations(): Promise<void>
   loadMessages(): Promise<void>
+  loadMemoryStatus(): Promise<void>
 }
 export function createProjectSubscription(
   runtime: AssistantRuntime,
@@ -31,6 +32,9 @@ export function createProjectSubscription(
         }
         if (event.kind === 'error') {
           set({ subscriptionError: event.error })
+          if (event.error.code === 'not-found') {
+            void refreshers.loadContext()
+          }
           return
         }
         if (event.value.projectId !== projectId || event.value.sequence <= sequence) {
@@ -55,6 +59,7 @@ export function createProjectSubscription(
         }
         if (event.value.kind === 'turn') {
           void refreshers.loadMessages()
+          void refreshers.loadMemoryStatus()
         }
       })
     )

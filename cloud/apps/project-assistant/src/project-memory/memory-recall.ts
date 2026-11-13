@@ -9,24 +9,24 @@ import { domainTransaction } from '../postgres/domain-transaction.js'
 import { getContextVersion } from '../project-context/context-versions.js'
 import { assertContextSources } from '../project-context/context-patch.js'
 import { domainResult, fail, parseCommand } from '../project-domain/domain-error.js'
-import { MemoryQuerySchema } from './memory-core-contract.js'
+import { MemorySearchSchema, type MemoryPort } from '../ports/memory.js'
 import { bindingColumns, MemoryBindingSchema, readMemoryStatus } from './memory-source-state.js'
-import type { MemorySyncTransport } from './memory-sync.js'
+import { verifyDiscussionRecords } from './discussion-sources.js'
 
-export function createMemoryRecall(options: {
-  pool: Pool
-  memory: Pick<MemorySyncTransport, 'query'>
-}) {
+export function createMemoryRecall(options: { pool: Pool; memory: Pick<MemoryPort, 'read'> }) {
   return {
     query(
-      input: Omit<Parameters<MemorySyncTransport['query']>[0], 'scope'> & {
+      input: Omit<
+        Extract<Parameters<MemoryPort['read']>[0], { kind: 'search' }>,
+        'scope' | 'kind'
+      > & {
         identity: Identity
         projectId: string
       }
     ) {
       return domainResult(async (): Promise<MemoryRecall> => {
         const identity = parseCommand(IdentitySchema, input.identity)
-        const query = parseCommand(MemoryQuerySchema, {
+        const query = parseCommand(MemorySearchSchema, {
           scope: { subject: identity.subject, projectId: input.projectId },
           text: input.text,
           limit: input.limit
@@ -45,7 +45,7 @@ export function createMemoryRecall(options: {
         let recalled: MemoryRecall
         try {
           const result = MemoryRecallSchema.safeParse(
-            await options.memory.query({ ...query, signal: input.signal })
+            await options.memory.read({ kind: 'search', ...query, signal: input.signal })
           )
           recalled = result.success
             ? result.data
@@ -80,6 +80,7 @@ export function createMemoryRecall(options: {
               binding.record.text !== record.text ||
               JSON.stringify(binding.record.sources) !== JSON.stringify(record.sources) ||
               !record.sources.every((source) => {
+                if ('kind' in source) return true
                 const entry = context.entries.find((entry) => entry.id === source.entryId)
                 return (
                   source.subject === identity.subject &&
@@ -92,11 +93,21 @@ export function createMemoryRecall(options: {
               })
             )
               return { kind: 'degraded', reason: 'invalid-source', records: [] }
+            if (
+              !(await verifyDiscussionRecords({
+                client,
+                identity,
+                projectId,
+                version: context.version,
+                records: [record]
+              }))
+            )
+              return { kind: 'degraded', reason: 'invalid-source', records: [] }
             await assertContextSources({
               client,
               identity,
               projectId,
-              sources: record.sources.map((source) => source.source)
+              sources: record.sources.flatMap((source) => ('kind' in source ? [] : [source.source]))
             })
             if (!seen.has(binding.id)) retained.push(record)
             seen.add(binding.id)

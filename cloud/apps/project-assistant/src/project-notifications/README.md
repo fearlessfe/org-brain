@@ -28,7 +28,7 @@ Response: { "items": [ProjectChange], "hasMore": false }
 | tenantHost | PROJECT_ASSISTANT_REALTIME_TENANT_HOST | 可选固定租户 Host；当前自部署网关使用 `realtime-dev` |
 | allowInsecureHttp | 受控内网部署显式配置 | 默认 false；仅在部署明确需要内网 HTTP 时开启 |
 
-当前 Nginx `/realtime/v1/` 全部代理 `/socket/`，不能把公开 WS URL 直接当 REST 发布地址。现有部署可由业务服务直连 Docker 内网 `http://realtime:4000/api/broadcast`，显式启用内网 HTTP 并设置 tenantHost；该路径在真实服务上仍需发布前验证。本任务没有修改共享网关。
+当前 Nginx `/realtime/v1/` 全部代理 `/socket/`，不能把公开 WS URL 直接当 REST 发布地址。业务服务可直连 Docker 内网 `http://realtime:4000/api/broadcast`，显式启用内网 HTTP 并设置 tenantHost。默认发布传输使用 Node HTTP/HTTPS，保留实际租户 Host；Node 24 的 fetch 会丢弃该头，直连时可能收到 Tenant not found。传输不跟随重定向，保留五秒期限、取消和默认 TLS 验证。真实开发实例的验证进度见 [客户端记录](../../../../docs/project-assistant-evidence/P14-client.md)，没有修改共享网关。
 
 同进程停止时 abort `run` 的 signal，再等待其 Promise 结束；不吞掉尚未关闭的数据库连接。P13 负责全局启动、配置、监控和健康报告。
 
@@ -53,4 +53,4 @@ P10 `ProjectAssistantClientConfig` 新增可选 `realtimeUrl`：HTTPS 基地址�
 
 真实 PostgreSQL 测试复用 P02 的独立测试数据库工厂，创建随机角色/数据库并清理。RLS 测试在该隔离库创建最小 auth.uid/realtime.topic/messages fixture，执行本策略 SQL（只把 authenticated/anon 角色名替换成随机测试角色）；证明 SQL 权限行为，不证明 Supabase Realtime 的实际 join、缓存或发布行为。
 
-桌面测试使用真实 loopback HTTP/WebSocket 服务器覆盖协议与会话行为；它不是 Supabase Realtime 实例。真实服务、实际隐藏 Electron 双窗口、Windows/Linux 及完整 A20 仍需集成验收。
+桌面单元测试使用 loopback HTTP/WebSocket 服务器覆盖协议与会话行为；它不是 Supabase Realtime 实例。另已在独立真实开发实例验证私有加入、发布、拒绝非成员及撤权后的业务读取，并用两个隐藏 Electron 客户端验证自动同步和退出清除，见[验证记录](../../../../docs/project-assistant-evidence/P14-client-realtime.md)。Windows/Linux、完整 Electron 断线恢复与撤权展示仍待验收，不能据此称 A20 全部通过。

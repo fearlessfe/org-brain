@@ -24,7 +24,7 @@ export function AssistantProposals({
       <p className="text-sm text-muted-foreground">
         {translate(
           'projectAssistant.proposalExplanation',
-          'Review each change before adding it to project context. Unaccepted suggestions are not saved facts.'
+          'Review each change before adding it to workspace context. Unaccepted suggestions are not saved facts.'
         )}
       </p>
       <AssistantResource

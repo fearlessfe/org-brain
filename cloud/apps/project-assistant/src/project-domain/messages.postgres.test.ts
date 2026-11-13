@@ -83,7 +83,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         appendAssistantMessage({ ...input, client, text: 'Answer' })
       )
       expect(assistant).toMatchObject({
-        author: { kind: 'assistant', assistantId: `project-assistant:${thread.projectId}` },
+        author: { kind: 'assistant', assistantId: `project-assistant:room:${thread.id}` },
         sequence: 2
       })
       const third = await domainTransaction(database.applicationPool, (client) =>
@@ -226,7 +226,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             identity: second,
             input: { projectId: thread.projectId }
           })
-        ).items[0]
+        ).items.find((item) => item.id === thread.id)
       ).toEqual(thread)
       await database.pool.query(
         "UPDATE project_assistant.project_members SET status = 'revoked' WHERE project_id = $1 AND subject = $2",

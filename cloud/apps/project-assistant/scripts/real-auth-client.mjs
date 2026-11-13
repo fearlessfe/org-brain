@@ -28,7 +28,7 @@ export function createAuthTestClient(config) {
     }
   }
   const auth = (path, options = {}) => request(config.authUrl, path, { ...options, auth: true })
-  async function verificationToken(email, type) {
+  async function verificationLink(email, type) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const result = await request(
         config.mailpitUrl,
@@ -49,12 +49,17 @@ export function createAuthTestClient(config) {
           const url = new URL(link)
           if (url.searchParams.get('type') !== type) continue
           const token = url.searchParams.get('token')
-          if (token) return token
+          if (token) return url.href
         }
       }
       await setTimeout(500)
     }
     throw new Error('mail-verification-timeout')
+  }
+  async function verificationToken(email, type) {
+    const token = new URL(await verificationLink(email, type)).searchParams.get('token')
+    check(token, 'mail-token')
+    return token
   }
   async function cleanupMail() {
     if (mailIds.size === 0) return
@@ -64,5 +69,5 @@ export function createAuthTestClient(config) {
     })
     check(response.status === 200 || response.status === 204, 'mail-cleanup')
   }
-  return { auth, verificationToken, cleanupMail }
+  return { auth, verificationToken, verificationLink, cleanupMail }
 }

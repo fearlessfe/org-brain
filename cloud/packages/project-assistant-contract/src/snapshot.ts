@@ -3,17 +3,21 @@ import { ContextSourceSchema, ContextVersionSchema } from './context.js'
 import { MessageSchema, UsageSchema } from './generation.js'
 import {
   AttemptIdSchema,
+  AuthorSchema,
+  ConversationIdSchema,
   EntryIdSchema,
   FingerprintSchema,
   PlanIdSchema,
+  MessageIdSchema,
   ProjectIdSchema,
   SequenceSchema,
   SnapshotIdSchema,
   SubjectSchema,
+  TurnIdSchema,
   VersionSchema
 } from './identity.js'
 
-export const MemorySourceSchema = z
+export const ContextMemorySourceSchema = z
   .object({
     subject: SubjectSchema,
     projectId: ProjectIdSchema,
@@ -22,6 +26,25 @@ export const MemorySourceSchema = z
     source: ContextSourceSchema
   })
   .strict()
+export const DiscussionMemorySourceSchema = z
+  .object({
+    kind: z.literal('discussion'),
+    subject: SubjectSchema,
+    projectId: ProjectIdSchema,
+    contextVersion: VersionSchema,
+    conversationId: ConversationIdSchema,
+    turnId: TurnIdSchema,
+    attemptId: AttemptIdSchema,
+    messageId: MessageIdSchema,
+    author: AuthorSchema,
+    start: z.number().int().min(0).max(128_000),
+    end: z.number().int().min(1).max(128_000)
+  })
+  .strict()
+  .refine((source) => source.end > source.start)
+export const MemorySourceSchema = z.union([ContextMemorySourceSchema, DiscussionMemorySourceSchema])
+export const MEMORY_SOURCES_HEADER = 'x-orca-memory-sources'
+export const DISCUSSION_MEMORY_CAPABILITY = 'discussion-v1'
 export const MemoryRecordSchema = z
   .object({
     recordId: z.string().min(1).max(512),
@@ -95,6 +118,7 @@ export const PlanVersionSchema = PlanInputSchema.extend({
   usage: UsageSchema
 }).strict()
 export type MemorySource = z.infer<typeof MemorySourceSchema>
+export type DiscussionMemorySource = z.infer<typeof DiscussionMemorySourceSchema>
 export type MemoryRecord = z.infer<typeof MemoryRecordSchema>
 export type MemoryRecall = z.infer<typeof MemoryRecallSchema>
 export type ModelInput = z.infer<typeof ModelInputSchema>

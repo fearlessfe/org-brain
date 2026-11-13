@@ -20,6 +20,7 @@ import { translate } from '@/i18n/i18n'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
+import { AssistantMemoryStatus } from './AssistantMemoryStatus'
 
 const categories = ['goal', 'background', 'constraint', 'decision', 'open-question'] as const
 export function contextCategory(category: ContextEntry['category']): string {
@@ -107,16 +108,14 @@ export function AssistantContext({
     }
   }
   return (
-    <section
-      className="space-y-4"
-      aria-label={translate('projectAssistant.context', 'Project context')}
-    >
+    <section className="space-y-4" aria-label={translate('projectAssistant.context', 'Context')}>
       <p className="text-sm text-muted-foreground">
         {translate(
           'projectAssistant.contextExplanation',
-          'Saved project context is used in new conversations. Suggestions stay separate until you accept them.'
+          'Saved workspace context is used in new conversations. Suggestions stay separate until you accept them.'
         )}
       </p>
+      <AssistantMemoryStatus store={store} state={state} />
       {savedVersion !== null && (
         <p role="status" className="text-sm">
           {translate('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {

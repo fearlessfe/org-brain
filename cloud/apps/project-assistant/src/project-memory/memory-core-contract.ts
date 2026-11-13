@@ -1,24 +1,13 @@
 import { z } from 'zod'
+import { MemorySourceSchema, RequestIdSchema } from '@orca-cloud/project-assistant-contract'
 import {
-  MemoryRecordSchema,
-  MemorySourceSchema,
-  ProjectIdSchema,
-  RequestIdSchema,
-  SubjectSchema
-} from '@orca-cloud/project-assistant-contract'
+  MemoryScopeSchema,
+  MemoryWriteSchema,
+  MemorySearchSchema,
+  type MemoryWrite
+} from '../ports/memory.js'
 
 const SafeIntegerSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
-export const MemoryScopeSchema = z
-  .object({ subject: SubjectSchema, projectId: ProjectIdSchema })
-  .strict()
-export const MemoryWriteSchema = z
-  .object({
-    scope: MemoryScopeSchema,
-    requestId: RequestIdSchema,
-    generation: SafeIntegerSchema,
-    record: MemoryRecordSchema
-  })
-  .strict()
 export const MemoryDeleteSchema = z
   .object({
     scope: MemoryScopeSchema,
@@ -28,18 +17,19 @@ export const MemoryDeleteSchema = z
     recordIds: z.array(z.string().min(1).max(512)).min(1).max(1000)
   })
   .strict()
-export const MemoryQuerySchema = z
-  .object({
-    scope: MemoryScopeSchema,
-    text: z.string().min(1).max(2048),
-    limit: z.number().int().min(1).max(100)
-  })
-  .strict()
-export const MemoryEnvelopeSchema = MemoryWriteSchema.extend({
-  format: z.literal('orca-project-memory-v1')
+export const MemoryCoreQuerySchema = MemorySearchSchema.extend({
+  text: z.string().min(1).max(2048)
 })
+export const MemoryEnvelopeSchema = MemoryWriteSchema.extend({
+  format: z.enum(['orca-project-memory-v1', 'orca-project-memory-v2'])
+}).refine(
+  (envelope) =>
+    envelope.format ===
+    (envelope.record.sources.some((source) => 'kind' in source)
+      ? 'orca-project-memory-v2'
+      : 'orca-project-memory-v1')
+)
 export type MemoryEnvelope = z.infer<typeof MemoryEnvelopeSchema>
-export type MemoryWrite = z.infer<typeof MemoryWriteSchema>
 export type MemoryDelete = z.infer<typeof MemoryDeleteSchema>
 export const MemoryCoreConfigSchema = z
   .object({
@@ -76,6 +66,7 @@ export const MemoryCoreConfigSchema = z
       .regex(/^[a-zA-Z0-9:_-]+$/)
       .default('orca-project-assistant-'),
     recallMode: z.enum(['semantic', 'keyword']).default('semantic'),
+    semanticProtocol: z.literal('orca-semantic-v1').optional(),
     timeoutMs: z.number().int().min(1).max(60_000).default(10_000),
     maxScanRecords: z.number().int().min(1).max(1000).default(1000)
   })
@@ -92,16 +83,24 @@ export const MemoryCoreMessageSchema = z.object({
   agent_id: z.string().optional()
 })
 export type MemoryCoreMessage = z.infer<typeof MemoryCoreMessageSchema>
+export const MemoryCoreIndexProofSchema = z.object({
+  indexed_ids: z.array(z.string().min(1).max(512)).max(100)
+})
 export const MemoryCorePageSchema = z.object({
   messages: z.array(MemoryCoreMessageSchema).max(100),
-  total: SafeIntegerSchema
+  total: SafeIntegerSchema,
+  orca_semantic_v1: MemoryCoreIndexProofSchema.optional()
 })
 export const MemoryCoreSearchSchema = z.object({
-  messages: z.array(MemoryCoreMessageSchema).max(100)
+  messages: z.array(MemoryCoreMessageSchema).max(100),
+  orca_semantic_v1: z
+    .object({ status: z.enum(['completed', 'unavailable', 'unsupported']) })
+    .optional()
 })
 export const MemoryCoreAddedSchema = z.object({
   accepted_ids: z.array(z.string().min(1).max(512)).length(1),
-  total_count: z.literal(1)
+  total_count: z.literal(1),
+  orca_semantic_v1: MemoryCoreIndexProofSchema.optional()
 })
 export const MemoryCoreDeletedSchema = z.object({ deleted_count: SafeIntegerSchema })
 export const MemoryCoreHealthSchema = z.object({

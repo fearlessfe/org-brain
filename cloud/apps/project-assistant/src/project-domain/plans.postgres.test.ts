@@ -307,37 +307,79 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         ).items
       ).toHaveLength(1)
     })
-    it('retains stale-background provenance and never adopts suggestions automatically', async () => {
-      const item = await prepare()
-      ok(
-        await db.contextDomain.patchContext({
-          identity,
-          input: {
-            projectId: item.fixture.project.id,
-            expectedVersion: 0,
-            requestId: randomUUID(),
-            patch: [
-              {
-                kind: 'add',
-                category: 'constraint',
-                text: 'New background',
-                source: { kind: 'manual' }
-              }
-            ]
-          }
-        })
-      )
-      ok(await complete(item))
-      expect((await first(item)).contextVersion).toBe(0)
-      expect(
-        ok(
-          await db.contextDomain.getContext({
+    it.each(['new-plan', 'revise-plan'] as const)(
+      'rejects a %s completed after its background changed',
+      async (kind) => {
+        const initial = await prepare()
+        let prior: PlanVersion | null = null
+        if (kind === 'revise-plan') {
+          ok(await complete(initial))
+          prior = await first(initial)
+        }
+        const item = prior
+          ? await prepare(
+              { kind: 'revise-plan', planId: prior.planId, expectedPlanVersion: 1 },
+              prior,
+              initial.fixture
+            )
+          : initial
+        const messagesBefore = ok(
+          await db.domain.listMessages({
             identity,
-            input: { projectId: item.fixture.project.id }
+            input: { conversationId: item.fixture.conversation.id }
           })
-        ).entries
-      ).toHaveLength(1)
-    })
+        )
+        ok(
+          await db.contextDomain.patchContext({
+            identity,
+            input: {
+              projectId: item.fixture.project.id,
+              expectedVersion: 0,
+              requestId: randomUUID(),
+              patch: [
+                {
+                  kind: 'add',
+                  category: 'constraint',
+                  text: 'New background',
+                  source: { kind: 'manual' }
+                }
+              ]
+            }
+          })
+        )
+        expect(await complete(item)).toMatchObject({
+          kind: 'error',
+          error: { code: 'version-conflict', currentVersion: 1 }
+        })
+        const plans = createPlanDomain({ pool: db.applicationPool })
+        if (prior) {
+          expect(
+            ok(await plans.listPlanVersions({ identity, input: { planId: prior.planId } })).items
+          ).toEqual([prior])
+        } else {
+          expect(
+            ok(await plans.listPlans({ identity, input: { projectId: item.fixture.project.id } }))
+              .items
+          ).toEqual([])
+        }
+        expect(
+          ok(
+            await db.domain.listMessages({
+              identity,
+              input: { conversationId: item.fixture.conversation.id }
+            })
+          )
+        ).toEqual(messagesBefore)
+        expect(
+          ok(
+            await db.contextDomain.getContext({
+              identity,
+              input: { projectId: item.fixture.project.id }
+            })
+          ).entries
+        ).toHaveLength(1)
+      }
+    )
     it('rejects stopped claims without publishing a plan', async () => {
       const item = await prepare()
       ok(

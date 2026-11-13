@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MemoryIndexStatusSchema } from './memory-status.js'
 import { ContextPatchSchema, ContextProposalSchema, ContextVersionSchema } from './context.js'
 import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './generation.js'
 import {
@@ -103,6 +104,7 @@ export const OperationSchemas = {
     input: ProjectRequestSchema.extend({ version: VersionSchema.optional() }).strict(),
     output: ContextVersionSchema
   },
+  getMemoryStatus: { input: ProjectRequestSchema, output: MemoryIndexStatusSchema },
   patchContext: {
     input: ProjectRequestSchema.extend({
       requestId: RequestIdSchema,

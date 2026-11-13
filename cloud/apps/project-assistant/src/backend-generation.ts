@@ -23,6 +23,7 @@ import { requireProject } from './project-domain/project-access.js'
 import { DomainError, domainResult, fail } from './project-domain/domain-error.js'
 import type { BackendConfig } from './config.js'
 import type { createMemoryRecall } from './project-memory/memory-recall.js'
+import { verifyDiscussionRecords } from './project-memory/discussion-sources.js'
 
 type EnabledBackend = Extract<BackendConfig, { kind: 'enabled' }>
 export function createBackendGeneration(options: {
@@ -52,7 +53,13 @@ export function createBackendGeneration(options: {
         transport: options.transport
       })
       const assembler = createContextSnapshotPort({
+        conversation,
         model,
+        verifyDiscussionRecords: (input) =>
+          domainTransaction(options.pool, async (client) => {
+            await requireProject({ ...input, client })
+            return verifyDiscussionRecords({ ...input, client })
+          }),
         readProject: (input) =>
           domainTransaction(options.pool, (client) => requireProject({ ...input, client })),
         readCompletedTurns: (input) =>

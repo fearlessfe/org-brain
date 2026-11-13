@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { parseModelConfiguration } from './conversation-agent/model-configuration.js'
-import { MemoryCoreConfigSchema } from './project-memory/memory-core-contract.js'
+import { parseMemoryBackendConfiguration } from './project-memory/memory-backend.js'
 import { parseRealtimePublisherConfiguration } from './project-notifications/realtime-publisher.js'
 
 const LimitsSchema = z
@@ -23,7 +23,8 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       'PROJECT_ASSISTANT_ANTHROPIC_API_KEY',
       'PROJECT_ASSISTANT_MODEL',
       'PROJECT_ASSISTANT_ANTHROPIC_BASE_URL',
-      'PROJECT_ASSISTANT_MODEL_TIMEOUT_MS'
+      'PROJECT_ASSISTANT_MODEL_TIMEOUT_MS',
+      'PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS'
     ]
     const model = modelFields.some((field) => env[field] !== undefined)
       ? {
@@ -32,27 +33,26 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
             apiKey: env.PROJECT_ASSISTANT_ANTHROPIC_API_KEY,
             model: env.PROJECT_ASSISTANT_MODEL,
             baseUrl: env.PROJECT_ASSISTANT_ANTHROPIC_BASE_URL,
-            timeoutMs: OptionalInteger.parse(env.PROJECT_ASSISTANT_MODEL_TIMEOUT_MS)
+            timeoutMs: OptionalInteger.parse(env.PROJECT_ASSISTANT_MODEL_TIMEOUT_MS),
+            extractionMaxOutputTokens: OptionalInteger.parse(
+              env.PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS
+            )
           })
         }
       : { kind: 'disabled' as const }
     const memoryFields = [
+      'PROJECT_ASSISTANT_MEMORY_PROVIDER',
       'PROJECT_ASSISTANT_MEMORY_URL',
       'PROJECT_ASSISTANT_MEMORY_API_KEY',
       'PROJECT_ASSISTANT_MEMORY_SERVICE_ID',
       'PROJECT_ASSISTANT_MEMORY_RECALL_MODE',
+      'PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL',
       'PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS'
     ]
     const memory = memoryFields.some((field) => env[field] !== undefined)
       ? {
           kind: 'enabled' as const,
-          configuration: MemoryCoreConfigSchema.parse({
-            url: env.PROJECT_ASSISTANT_MEMORY_URL,
-            apiKey: env.PROJECT_ASSISTANT_MEMORY_API_KEY,
-            serviceId: env.PROJECT_ASSISTANT_MEMORY_SERVICE_ID,
-            recallMode: env.PROJECT_ASSISTANT_MEMORY_RECALL_MODE,
-            timeoutMs: OptionalInteger.parse(env.PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS)
-          })
+          ...parseMemoryBackendConfiguration(env)
         }
       : { kind: 'disabled' as const }
     const realtimeFields = [

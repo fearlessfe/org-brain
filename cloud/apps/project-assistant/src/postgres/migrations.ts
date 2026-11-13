@@ -55,5 +55,23 @@ export const migrations: readonly Migration[] = [
     name: 'extraction-completion',
     checksum: '6d21addbd79183bdd73ecdb3487bbbda5a1176aa28b742c87e144e8dc2d4a890',
     sql: readFileSync(new URL('./sql/008-extraction-completion.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 9,
+    name: 'discussion-memory',
+    checksum: '36a5d6b54e83cd2eae065c7cee64a65809cec71fd937d872d2e63fc2d5e2f869',
+    sql: readFileSync(new URL('./sql/009-discussion-memory.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 10,
+    name: 'default-room',
+    checksum: 'fa8f7493f0e4b9613a3a82de992f73babf4ceb66d9b51c20096651f21b824a76',
+    sql: readFileSync(new URL('./sql/010-default-room.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 11,
+    name: 'workspace-agent',
+    checksum: '5a99af06fcb5b65ce8570b9da3af4a8a4519c765b7bc29968a5c07b2d7bf16e0',
+    sql: readFileSync(new URL('./sql/011-workspace-agent.sql', import.meta.url), 'utf8')
   }
 ]

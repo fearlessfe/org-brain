@@ -1,0 +1,34 @@
+{
+  "path": "src/gateway/v2-router.ts",
+  "sha256": "fd4b80deca57b534c256d07d608153fb1ea3b7b6eb90a5032f45ceac8dcb8b73",
+  "edits": [
+    {
+      "before": "import { executeConversationSearch } from \"../core/tools/conversation-search.js\";",
+      "after": "import { executeConversationSearch } from \"../core/tools/conversation-search.js\";\nimport { requestsSemanticVerification, indexedProof, embedVerifiedSource, searchVerifiedVectors } from \"./orca-semantic.js\";"
+    },
+    {
+      "before": "    let emb: Float32Array | undefined;\n    if (embedding) {",
+      "after": "    let emb: Float32Array | undefined;\n    if (requestsSemanticVerification(body)) {\n      try { emb = await embedVerifiedSource(store, embedding, msg.content); }\n      catch { return errorEnvelope(503, \"Semantic indexing unavailable\", requestId); }\n    } else if (embedding) {"
+    },
+    {
+      "before": "    await store.upsertL0(record, emb);\n    acceptedIds.push(id);",
+      "after": "    const persisted = await store.upsertL0(record, emb);\n    if (requestsSemanticVerification(body) && (!persisted || indexedProof(store, [id])?.indexed_ids.length !== 1))\n      return errorEnvelope(503, \"Semantic indexing unverified\", requestId);\n    acceptedIds.push(id);"
+    },
+    {
+      "before": "  return successEnvelope<ConversationAddData>(\n    { accepted_ids: acceptedIds, accepted_versions: acceptedIds.map(() => \"v1\"), total_count: acceptedIds.length },",
+      "after": "  return successEnvelope(\n    { accepted_ids: acceptedIds, accepted_versions: acceptedIds.map(() => \"v1\"), total_count: acceptedIds.length,\n      ...(requestsSemanticVerification(body) ? { orca_semantic_v1: indexedProof(store, acceptedIds) } : {}) },"
+    },
+    {
+      "before": "    return successEnvelope<ConversationQueryData>({ messages, total: result.total }, requestId);",
+      "after": "    return successEnvelope({ messages, total: result.total,\n      ...(requestsSemanticVerification(body) ? { orca_semantic_v1: indexedProof(store, messages.map(message => message.id)) } : {}) }, requestId);"
+    },
+    {
+      "before": "  const result = await executeConversationSearch({\n    query,",
+      "after": "  if (requestsSemanticVerification(body)) {\n    try {\n      const messages = await searchVerifiedVectors({\n        store: deps.getStore(), embedding: deps.getEmbedding(), query, limit,\n        filter: { ...searchFilter, ...(session_id ? { sessionId: session_id } : {}) },\n      });\n      return successEnvelope({ messages, orca_semantic_v1: { status: \"completed\" } }, requestId);\n    } catch {\n      return errorEnvelope(503, \"Semantic retrieval unavailable\", requestId);\n    }\n  }\n  const result = await executeConversationSearch({\n    query,"
+    },
+    {
+      "before": "  type ConversationAddData,\n",
+      "after": ""
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "task": "P01",
+  "results": {
+    "signup_http_status": 200,
+    "signup_email_confirmation": true,
+    "login_protected_route_server_subject": true,
+    "refreshed_token_protected_route": true,
+    "expired_tampered_wrong_issuer_audience_purpose_and_service_tokens_rejected": true,
+    "password_recovery_old_password_rejected_new_password_accepted": true,
+    "logout_revokes_refresh_access_jwt_valid_until_expiry": true,
+    "test_user_deleted": true,
+    "test_mail_deleted": true
+  }
+}

@@ -1,5 +1,7 @@
 # 项目助手桌面客户端
 
+当前源码客户端的启动命令、保留数据的开发环境和手动操作路径见[客户端验证指南](../../../cloud/infra/project-assistant/client-validation.md)。下文部分“未验证”描述为模块交付时的记录；后续实际运行以客户端验证证据为准。
+
 本目录为独立 Supabase Auth/业务服务提供 main 客户端，不读取或修改 Orca Cloud profile 会话。公共 renderer 接口来自 `@orca-cloud/project-assistant-contract`。P10 交付模块与工厂；全局启动、preload 聚合、协议入口由集成负责人接线，P11 提供界面。
 
 ## 接线
@@ -24,7 +26,9 @@
 
 领域动作使用 `POST /v1/project-assistant/operations/:operation`；输入/输出分别通过该 OperationSchemas 校验。JSON 读取复用有界 response-body 实现。字段、任意 URL、文件路径或身份不能穿透操作 schema。
 
-turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次无法恢复后返回可重试错误。连接建立超时也触发补读；成功建立 SSE 后不再套用普通请求超时，JSON 请求仍限制完整响应读取时间；账号切换与 unsubscribe 会关闭连接。P05 尚需提供真实持久化服务，当前回放行为由真实 loopback HTTP/SSE fixture 验证。
+turn 订阅使用 `GET /v1/project-assistant/turns/:turnId/events` 与 `Last-Event-ID`。检查协议、turn、event ID 与安全序号，去重，缺号返回 cursor-expired，传递完整累计文本；只重连补读，不重发生成动作。连续三次重试无法恢复后返回可重试错误。成功建立 SSE 后不再套用普通请求超时，但连续 30 秒没有数据会关闭该读取，按原游标重新连接；这只表示连接需恢复，不判定服务端生成已结束。JSON 请求仍限制完整响应读取时间；账号切换与 unsubscribe 会关闭连接。loopback HTTP/SSE 测试验证游标与静默连接清理，真实客户端断网记录见 [P14](../../../cloud/docs/project-assistant-evidence/P14-client-network.md)。
+
+订阅前通过既有 `getTurn` 查询当前 attempt。补读经过旧 attempt 时仍推进连续游标，但不把旧检查点或终态交给 IPC/renderer；只有当前 attempt 的终态关闭订阅。这样停止后重试和重开应用不会被历史取消事件提前截断，不需要修改远端协议。
 
 P12 的 watchProject 使用私有 Realtime 提醒并从业务 API 鉴权补读，周期补读恢复遗漏通知；账号切换和退出中止旧订阅。桌面 IPC/preload 复用 turn 的发送者校验、订阅限额和所有权清理；turn 终态或订阅错误自动移除 preload 监听器。未配置 Realtime URL 时明确返回 unsupported-capability。所有 IPC 通道和 envelope 定义在 `src/shared/project-assistant-ipc.ts`；操作名白名单、主进程边界校验、WebContents 所有权和订阅数量限制都在 main。
 
@@ -44,15 +48,15 @@ ORCA_BACKGROUND_LAUNCH=1 pnpm run check:code-quality:changed
 
 配置来自主进程受控环境，不由 renderer 提供：
 
-| 变量 | 用途 |
-| --- | --- |
-| `PROJECT_ASSISTANT_API_URL` | 业务服务根地址；开发隧道示例为 `http://127.0.0.1:4319` |
-| `PROJECT_ASSISTANT_AUTH_URL` | 自有 Auth 根地址；开发为 `http://localhost:18900/auth/v1` |
-| `PROJECT_ASSISTANT_AUTH_ANON_KEY` | 自有 Auth 的公开客户端 key；不要使用 service-role 或 JWT 签名密钥 |
-| `PROJECT_ASSISTANT_AUTH_CALLBACK_URL` | 精确回调地址，例如 `orca://project-assistant/auth-callback`；不能含 query/hash |
-| `PROJECT_ASSISTANT_REALTIME_URL` | 可选私有通知根地址；必须与 Auth 同源，例如 `http://localhost:18900/realtime/v1`，开发 HTTP 同样要求显式启用 |
-| `PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK` | 显式设为 `1` 才允许 literal loopback 的开发 HTTP，默认 `0` |
-| `PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS` | 请求超时，默认 30000 毫秒，仍受客户端配置校验 |
+| 变量                                           | 用途                                                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `PROJECT_ASSISTANT_API_URL`                    | 业务服务根地址；开发隧道示例为 `http://127.0.0.1:4319`                                                      |
+| `PROJECT_ASSISTANT_AUTH_URL`                   | 自有 Auth 根地址；开发为 `http://localhost:18900/auth/v1`                                                   |
+| `PROJECT_ASSISTANT_AUTH_ANON_KEY`              | 自有 Auth 的公开客户端 key；不要使用 service-role 或 JWT 签名密钥                                           |
+| `PROJECT_ASSISTANT_AUTH_CALLBACK_URL`          | 精确回调地址，例如 `orca://project-assistant/auth-callback`；不能含 query/hash                              |
+| `PROJECT_ASSISTANT_REALTIME_URL`               | 可选私有通知根地址；必须与 Auth 同源，例如 `http://localhost:18900/realtime/v1`，开发 HTTP 同样要求显式启用 |
+| `PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK` | 显式设为 `1` 才允许 literal loopback 的开发 HTTP，默认 `0`                                                  |
+| `PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS`          | 请求超时，默认 30000 毫秒，仍受客户端配置校验                                                               |
 
 前四项必须完整配置。macOS `open-url` 与 Windows/Linux 启动/第二实例 argv 复用同一精确回调匹配，冷启动先暂存回调，初始化后交给客户端验证加密存储的一次性 PKCE 状态；不额外激活窗口。启动诊断会脱敏含认证参数的 URL。
 

@@ -179,6 +179,7 @@ export function createProjectAssistantBridge(
     retryTurn: operation('retryTurn', OperationSchemas.retryTurn),
     cancelTurn: operation('cancelTurn', OperationSchemas.cancelTurn),
     getContext: operation('getContext', OperationSchemas.getContext),
+    getMemoryStatus: operation('getMemoryStatus', OperationSchemas.getMemoryStatus),
     patchContext: operation('patchContext', OperationSchemas.patchContext),
     restoreContext: operation('restoreContext', OperationSchemas.restoreContext),
     listProposals: operation('listProposals', OperationSchemas.listProposals),

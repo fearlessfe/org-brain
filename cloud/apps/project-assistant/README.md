@@ -1,6 +1,6 @@
 # 项目助手业务服务
 
-本包将 P01/P02 自有身份与项目、P03 模型、P05 持久化生成、P06 上下文/快照、P07 记忆同步、P09 方案版本和 P12 通知接入同一生产服务。启动配置控制模型、记忆和发布器；缺失能力明确不可用。P08 自动提取/候选尚未实现，真实外部服务和完整 MVP 仍待验收。没有部署或迁移现有共享服务器。
+本包将 P01/P02 自有身份与项目、P03 模型、P05 持久化生成、P06 上下文/快照、P07 记忆同步、P08 聊天提取与候选、P09 方案版本和 P12 通知接入同一生产服务。启动配置控制模型、记忆和发布器；缺失能力明确不可用。完整 MVP 仍待验收，实际结果见 P14 证据。没有部署或迁移现有共享服务器。
 
 ## 安装、构建与测试
 
@@ -56,31 +56,31 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 | `PROJECT_ASSISTANT_AUTH_JWT_SECRET`        | 无          | 仅服务端使用的 HS256 密钥，至少 32 字符                    |
 | `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` | 无          | 仅显式迁移命令读取的独立 migration 角色 URL                |
 
-业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–006 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
+业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–011 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
 
-| 路由                                                       | 含义                                                                                |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `GET /healthz`                                             | 进程存活，固定服务名与契约版本；不代表依赖就绪                                      |
-| `GET /v1/project-assistant/capabilities`                   | 协议 v1、能力说明 v1；health-only 为 `unverified`；enabled 模式按配置报告 adapter 支持，语义召回与多人仍 `unsupported` |
-| `POST /v1/project-assistant/operations/listProjects`       | 已认证账号的项目分页                                                                |
-| `POST /v1/project-assistant/operations/createProject`      | 创建项目、唯一 owner、幂等回执                                                      |
-| `POST /v1/project-assistant/operations/updateProject`      | 改名/恢复/归档；存在活动 turn 时归档返回 409 `active-turn`                       |
-| `POST /v1/project-assistant/operations/listConversations`  | 成员授权后的对话分页                                                                |
-| `POST /v1/project-assistant/operations/createConversation` | 对话、稳定 thread/resource 与服务端参与者                                           |
-| `POST /v1/project-assistant/operations/listMessages`       | 成员/参与者授权后的消息分页；不提供绕过 turn 的写消息路由                           |
-| `POST /v1/project-assistant/operations/getContext` / `patchContext` / `restoreContext` / `getSnapshot` | 正式背景、版本、实际输入快照；均重新鉴权 |
-| `POST /v1/project-assistant/operations/submitTurn` / `getTurn` / `cancelTurn` / `retryTurn` | 持久化生成；缺模型时 submit/retry 返回 501，不写入 queued turn |
-| `GET /v1/project-assistant/turns/:turnId/events` | 已提交 SSE 事件补读，不重新调用模型 |
-| `POST /v1/project-assistant/operations/listPlans` / `listPlanVersions` / `getPlanVersion` | 方案和不可变版本读取；生成/修订通过 turn mode |
-| `POST /v1/project-assistant/projects/:projectId/changes` | 持久通知日志补读；发布器未配置仍可按权限补读 |
-| `POST /v1/project-assistant/operations/listProposals` / `resolveProposal` | P08 尚未实现，返回 501，不伪造空列表或保存成功 |
-| 其他                                                       | 404，统一 `{ error: ApiError }`，没有业务占位成功结果                               |
+| 路由                                                                                                   | 含义                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                                                                                         | 进程存活，固定服务名与契约版本；不代表依赖就绪                                                                                           |
+| `GET /v1/project-assistant/capabilities`                                                               | 协议 v1、能力说明 v1；health-only 为 `unverified`；enabled 模式按配置报告 adapter 支持；语义召回须显式启用验证协议，多人仍 `unsupported` |
+| `POST /v1/project-assistant/operations/listProjects`                                                   | 已认证账号的项目分页                                                                                                                     |
+| `POST /v1/project-assistant/operations/createProject`                                                  | 创建项目、唯一 owner、幂等回执                                                                                                           |
+| `POST /v1/project-assistant/operations/updateProject`                                                  | 改名/恢复/归档；存在活动 turn 时归档返回 409 `active-turn`                                                                               |
+| `POST /v1/project-assistant/operations/listConversations`                                              | 成员授权后的对话分页                                                                                                                     |
+| `POST /v1/project-assistant/operations/createConversation`                                             | 对话、稳定 thread/resource 与服务端参与者                                                                                                |
+| `POST /v1/project-assistant/operations/listMessages`                                                   | 成员/参与者授权后的消息分页；不提供绕过 turn 的写消息路由                                                                                |
+| `POST /v1/project-assistant/operations/getContext` / `patchContext` / `restoreContext` / `getSnapshot` | 正式背景、版本、实际输入快照；均重新鉴权                                                                                                 |
+| `POST /v1/project-assistant/operations/submitTurn` / `getTurn` / `cancelTurn` / `retryTurn`            | 持久化生成；缺模型时 submit/retry 返回 501，不写入 queued turn                                                                           |
+| `GET /v1/project-assistant/turns/:turnId/events`                                                       | 已提交 SSE 事件补读，不重新调用模型                                                                                                      |
+| `POST /v1/project-assistant/operations/listPlans` / `listPlanVersions` / `getPlanVersion`              | 方案和不可变版本读取；生成/修订通过 turn mode                                                                                            |
+| `POST /v1/project-assistant/projects/:projectId/changes`                                               | 持久通知日志补读；发布器未配置仍可按权限补读                                                                                             |
+| `POST /v1/project-assistant/operations/listProposals` / `resolveProposal`                              | 查询候选背景，按预期版本接受或拒绝；旧版本冲突不得覆盖新背景                                                                             |
+| 其他                                                                                                   | 404，统一 `{ error: ApiError }`，没有业务占位成功结果                                                                                    |
 
 业务动作仅在 enabled 模式注册，要求 Bearer token，输入使用公共 OperationSchemas。成功返回领域对象，失败返回 `{ error: ApiError }`；404、401、400 和版本/幂等冲突保持公共契约语义。退出后 refresh 被撤销，但已签发 access JWT 在 exp 前仍有效，详见身份说明。
 
 ## 显式迁移与最小运行权限
 
-正式注册表 `src/postgres/migrations.ts` 固定 001 项目、002 生成、003 上下文、004 通知、005 记忆、006 方案及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
+正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–011 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
 
 先由部署负责人在独立数据库中准备 migration 角色和 runtime 角色。migration 角色拥有业务 schema/表；runtime 必须不是 superuser、BYPASSRLS、CREATEROLE、CREATEDB 角色，也不能直接或经成员关系拥有业务 schema/数据库。启动检查发现权限不符或 schema 尚未初始化时拒绝启动。业务授权由服务端事务实现，业务 schema 不直接暴露给客户端；此处不宣称实现 RLS。
 
@@ -108,6 +108,8 @@ PROJECT_ASSISTANT_AUTH_AUDIENCE=authenticated
 PROJECT_ASSISTANT_MODEL=glm-5.3
 PROJECT_ASSISTANT_ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic/v1
 PROJECT_ASSISTANT_MODEL_TIMEOUT_MS=120000
+# 提取阶段独立上限，默认 4000，允许 1–8000；完整 MVP 多条背景验收使用 8000
+PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS=8000
 PROJECT_ASSISTANT_INPUT_TOKENS=24000
 PROJECT_ASSISTANT_CONTEXT_TOKENS=12000
 PROJECT_ASSISTANT_OUTPUT_TOKENS=8000
@@ -116,6 +118,8 @@ PROJECT_ASSISTANT_GENERATION_LEASE_MS=30000
 PROJECT_ASSISTANT_MEMORY_URL=https://memory.example.invalid
 PROJECT_ASSISTANT_MEMORY_SERVICE_ID=project-assistant
 PROJECT_ASSISTANT_MEMORY_RECALL_MODE=semantic
+# 仅连接已验证扩展时启用；缺省保持 semantic unsupported
+# PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL=orca-semantic-v1
 PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS=10000
 # 启用发布器还需注入 PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY
 PROJECT_ASSISTANT_REALTIME_PUBLISH_URL=https://realtime.example.invalid/api/broadcast
@@ -123,9 +127,9 @@ PROJECT_ASSISTANT_REALTIME_TENANT_HOST=realtime-dev
 PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP=false
 ```
 
-以上只是配置示例，不会连接这些服务，也不是已部署/已验证的环境。模型复用现有 Anthropic 协议 adapter 和 token counter；每个实际对话使用数据库的 thread/resource，完整背景、受控历史、指定旧方案和核验记忆经 P06 组装，再由 P05 领取检查后持久化。普通聊天不运行 P08 提取，用户应通过 patchContext 明确保存背景。
+以上只是配置示例，不会连接这些服务，也不是已部署/已验证的环境。模型复用现有 Anthropic 协议 adapter 和 token counter；每个实际对话使用数据库的 thread/resource，完整背景、受控历史、指定旧方案和核验记忆经 P06 组装，再由 P05 领取检查后持久化。P08 对本轮新消息提取背景：明确且有原文依据的决定可以保存，试探性内容保留为候选。用户也可通过 patchContext 手动修改背景。
 
-模型未配置时不启动生成 worker，submit/retry 明确 501，既有 turn 仍可读取或取消。记忆未配置时不启动同步 worker，快照记录 `degraded/unsupported`；配置后同步只处理正式上下文，默认 semantic 仍由当前 P04 adapter 明确 unsupported。显式 keyword 仅证明 L0 关键词能力，不能算语义验收。capabilities 的 supported 指当前配置的 adapter 操作，不是远端健康探针或真实模型验收。
+模型未配置时不启动生成 worker，submit/retry 明确 501，既有 turn 仍可读取或取消。记忆未配置时不启动同步 worker，快照记录 `degraded/unsupported`；配置后同步处理正式上下文和当前背景版本中已完成的讨论，使用不同的来源类型；讨论不会因此成为正式背景。semantic 还须显式设置 `PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL=orca-semantic-v1` 并连接[验证扩展](../../infra/project-assistant/memory-core/README.md)，否则保持 unsupported。每次写入、对账和检索仍须返回实际向量证明；旧服务没有该证明时不会被当成语义成功。显式 keyword 仅证明 L0 关键词能力。capabilities 的 supported 指当前配置的 adapter 操作，不是远端健康探针或完整 A18/A19 验收。
 
 通知日志始终与项目/对话/背景/生成/方案同事务提交；发布器可缺省，此时保留日志等待后续发布，HTTP 补读仍可用。Realtime 的服务端 publish URL 与桌面订阅 URL 分开；当前自部署内网 HTTP 必须明确设 `PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP=true`，仍需单独部署私有频道策略，不由业务迁移自动修改 Supabase。各 worker 只在 server 成功监听后启动；任何异常退出由统一生命周期监督。
 
@@ -164,10 +168,33 @@ const input = SubmitTurnSchema.parse({
   mode: { kind: 'new-plan', title: '首版实现方案' }
 })
 
-// 背景保存通过 patchContext；submitTurn 不替代尚未实现的自动提取。
+// submitTurn 先处理本轮背景提取；手动编辑使用 patchContext。
 async function submit(assistant: ProjectAssistantBridge) {
   return assistant.submitTurn(input)
 }
 ```
 
 可执行正反例在 contract 的 `src/contract.test.ts`；桌面包消费用例在根目录 `src/shared/project-assistant-contract.test.ts`。后续任务沿用这一套 schema，不复制类型到自己的工作目录。
+
+## 真实业务总验收入口
+
+`ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:real-business`
+在独立本机 PostgreSQL 中启动正式 HTTP 服务，使用真实 Auth 和模型重复三轮：聊天保存背景、重启读回、新对话生成方案、修订及旧版本不变。检查实际 provider 输入与方案正文格式；缺配置退出 1，不视为通过。
+
+所需变量、清理边界、A01–A20 判定及剩余门槛见 [P14 总验收](../../docs/project-assistant-evidence/P14.md)。该入口不包含 Electron、真实语义记忆、Realtime 或 A16 用户审阅。
+
+指定真实项目时，另设 `PROJECT_ASSISTANT_REAL_BUSINESS_CASE_FILE` 和 `PROJECT_ASSISTANT_REAL_BUSINESS_ARTIFACT_DIR`。案例 JSON 包含 `id`、`projectName`、`initialMessage`、`contextTerms`、`planRequest`、`planTerms`、`revisionRequest`，可选 `tentativeMessage`、`revisionContextTerm` 和 `acceptanceBaseline`（经手动背景 API 保存）。`repetitions` 默认 3，允许 1–3，结果明确记录执行次数。入口创建私有结果子目录，保存生成正文、快照与实际模型输入；默认终端日志不打印真实项目正文。将案例及结果目录排除于 Git，使用外部环境注入凭据。
+
+实际方案仍须逐份内容审阅，关键词断言不代表业务可用性。当前 MVP 的代理业务验收见 [真实项目报告](../../docs/project-assistant-evidence/P14-current-mvp-business.md)。
+
+需验证用户显式重试路径时，可设置 `PROJECT_ASSISTANT_REAL_BUSINESS_RETRY_ONCE=1`。脚本只对一次 `model-failed` 调用原有 `retryTurn`，保留失败事件和各次终态，并检查 turn 与用户消息 ID 不变；默认不重试。发生过恢复的运行不能记为无失败连续通过。
+
+未确认讨论的真实客户端三轮验证与背景版本失效记录见[讨论记忆客户端记录](../../docs/project-assistant-evidence/P14-client-discussion.md)。项目背景页通过 `getMemoryStatus` 独立显示索引同步状态；保存回执不等待索引完成。
+
+## Workspace 专属云端 agent
+
+迁移 011 为每个新建及已有 workspace 建立一个独立的上下文管理 agent 对话，保留 General 和已有消息。客户端把它显示在 Rooms 上方，默认打开并直接对话。它复用服务端生成 worker，按同一 workspace 的正式背景和带来源的讨论记忆回答，没有新增本地进程、定时任务或外部工具。
+
+agent 和各 room 的原始聊天都保存在 PostgreSQL。已完成的用户消息和 agent 回复通过现有同步 worker 写入配置的 TencentDB MemoryCore，再经原消息、作者和当前背景版本核验后用于召回。讨论进入记忆不等于成为正式背景，后者仍使用明确决定提取、手动保存或接受候选的流程。详见[记忆说明](src/project-memory/README.md)。
+
+更新现有服务前，用专用 migration 角色运行上文的 migrate 命令，再启动包含迁移 011 的新服务。不要只更新迁移注册表或 SQL 文件，服务与 contract 包也需要一起构建。未配置模型或记忆的环境仍会明确报告对应能力不可用。

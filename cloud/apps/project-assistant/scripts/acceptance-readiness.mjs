@@ -64,7 +64,7 @@ const definitions = {
     required: [],
     files: [],
     blockers: [
-      'Current MemoryCore adapter supports verified L0 keyword retrieval only; semantic provenance and derived deletion require implementation and real verification'
+      'Confirmed-context and unconfirmed-discussion L0 semantic retrieval are verified in the isolated client instance; derived deletion/rebuild and the complete failure matrix remain unverified'
     ],
     scope: 'A18/A19 semantic recall and derived memory deletion'
   },
@@ -72,14 +72,16 @@ const definitions = {
     required: [],
     files: [],
     blockers: [
-      'No real deployed Realtime business acceptance entry; policy deployment, private join, publishing, and revocation remain unverified'
+      'Private Realtime join, publishing, revocation and two-client updates are verified in the isolated development instance; complete client network-failure recovery remains unverified'
     ],
     scope: 'A20 real Auth, business API, deployed Realtime, and two clients'
   },
   electron: {
     required: [],
     files: [],
-    blockers: ['Project assistant hidden Electron end-to-end acceptance is not implemented'],
+    blockers: [
+      'Hidden Electron real-backend and two-window workflows are verified on macOS; native credential/callback and Windows/Linux acceptance remain unverified'
+    ],
     scope: 'Hidden Playwright CDP, real backend, OS callbacks, keychain, themes, and two windows'
   }
 }

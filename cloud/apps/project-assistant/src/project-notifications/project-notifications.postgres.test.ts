@@ -166,8 +166,10 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       const p = await project()
       const received: unknown[] = []
+      const hosts: (string | undefined)[] = []
       let status = 503
       const server = createServer(async (request, response) => {
+        hosts.push(request.headers.host)
         const chunks: Buffer[] = []
         for await (const chunk of request)
           chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
@@ -183,6 +185,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         config: {
           publishUrl: `http://127.0.0.1:${address.port}/api/broadcast`,
           serviceRoleKey: 'p12-test-only',
+          tenantHost: 'realtime-dev',
           allowInsecureHttp: true
         }
       })
@@ -203,6 +206,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         status = 202
         expect(await publisher.flush({ signal })).toEqual({ published: 1 })
         expect(await publisher.flush({ signal })).toEqual({ published: 0 })
+        expect(hosts).toEqual(['realtime-dev', 'realtime-dev'])
         expect(received).toEqual(
           [1, 2].map(() => ({
             messages: [

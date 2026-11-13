@@ -16,7 +16,8 @@ import {
   recordProjectChange
 } from './project-notifications/project-changes.js'
 import { createRealtimePublisher } from './project-notifications/realtime-publisher.js'
-import { createMemoryCoreClient } from './project-memory/memory-core-client.js'
+import { createMemoryBackend } from './project-memory/memory-backend.js'
+import type { MemoryBackend } from './ports/memory.js'
 import { createMemorySync } from './project-memory/memory-sync.js'
 import { createMemorySyncWorker } from './project-memory/memory-sync-worker.js'
 import { createMemoryRecall } from './project-memory/memory-recall.js'
@@ -28,15 +29,24 @@ export function createProjectAssistantBackend(options: {
   config: Extract<BackendConfig, { kind: 'enabled' }>
   modelTransport?: typeof fetch
   publisherRequest?: typeof fetch
+  memoryBackend?: MemoryBackend
 }) {
   const { pool, config } = options
+  const memoryBackend =
+    options.memoryBackend ??
+    (config.memory.kind === 'enabled' ? createMemoryBackend(config.memory) : undefined)
+  const memory = memoryBackend?.port
   const verifier = createSupabaseIdentityVerifier(config.identity)
   const domain = createProjectDomain({
     pool,
     assertProjectCanArchive,
     recordChange: recordProjectChange
   })
-  const context = createContextDomain({ pool, recordChange: recordProjectChange })
+  const context = createContextDomain({
+    pool,
+    recordChange: recordProjectChange,
+    memoryIndexEnabled: memory !== undefined
+  })
   const generation = createGenerationDomain({
     pool,
     hooks: {
@@ -68,11 +78,9 @@ export function createProjectAssistantBackend(options: {
     name: 'generation' | 'memory' | 'publisher'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
-  const memory =
-    config.memory.kind === 'enabled'
-      ? createMemoryCoreClient(config.memory.configuration)
-      : undefined
-  const sync = memory ? createMemorySync({ pool, memory }) : undefined
+  const sync = memoryBackend
+    ? createMemorySync({ pool, memory: memoryBackend.port, fitsWrite: memoryBackend.fitsWrite })
+    : undefined
   const recall = memory ? createMemoryRecall({ pool, memory }) : undefined
   const runTurn = createBackendGeneration({
     pool,
@@ -111,12 +119,12 @@ export function createProjectAssistantBackend(options: {
       config.model.kind === 'enabled'
         ? { kind: 'supported', revision: `mastra:${config.model.configuration.model}` }
         : { kind: 'unsupported', reason: 'Model is not configured' },
-    memory: memory
-      ? { kind: 'supported', revision: 'memory-core-v3-l0' }
+    memory: memoryBackend
+      ? memoryBackend.capabilities.memory
       : { kind: 'unsupported', reason: 'Memory is not configured' },
-    semanticRecall: {
+    semanticRecall: memoryBackend?.capabilities.semanticRecall ?? {
       kind: 'unsupported',
-      reason: 'The configured MemoryCore adapter has no verified semantic retrieval'
+      reason: 'Verified semantic retrieval is not configured'
     },
     multiUser: { kind: 'unsupported', reason: 'MVP exposes one human participant' }
   })

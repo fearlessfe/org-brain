@@ -33,17 +33,21 @@ export function createMemorySyncWorker(options: {
     return domainResult(async () => {
       if (signal.aborted) return []
       const candidates = await options.pool.query<Record<string, unknown>>(
-        `SELECT o.project_id AS "projectId",o.subject
+        `SELECT p.id AS "projectId",pm.subject
          FROM project_assistant.projects p
-         JOIN project_assistant.context_sync_outbox o ON o.project_id=p.id AND o.context_version=p.context_version
-         JOIN project_assistant.project_members pm ON pm.project_id=p.id AND pm.subject=o.subject
+         LEFT JOIN project_assistant.context_sync_outbox o ON o.project_id=p.id AND o.context_version=p.context_version
+         JOIN project_assistant.project_members pm ON pm.project_id=p.id AND pm.subject=coalesce(o.subject,p.owner_subject)
          LEFT JOIN project_assistant.memory_sync_claims c ON c.project_id=p.id
          WHERE p.status='active' AND pm.status='active'
            AND (c.project_id IS NULL OR c.lease_until<=clock_timestamp())
-           AND (NOT EXISTS (SELECT 1 FROM project_assistant.memory_sync_versions v WHERE v.outbox_id=o.id)
+           AND ((o.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM project_assistant.memory_sync_versions v WHERE v.outbox_id=o.id))
              OR EXISTS (SELECT 1 FROM project_assistant.memory_bindings b
-               WHERE b.project_id=p.id AND b.subject=o.subject AND b.next_attempt_at<=clock_timestamp()))
-         ORDER BY coalesce(c.lease_until,'-infinity'::timestamptz),o.created_at,p.id LIMIT $1`,
+               WHERE b.project_id=p.id AND b.subject=pm.subject AND b.next_attempt_at<=clock_timestamp())
+             OR EXISTS (SELECT 1 FROM project_assistant.memory_discussion_messages d
+               WHERE d.project_id=p.id AND d.context_version=p.context_version AND NOT EXISTS
+                 (SELECT 1 FROM project_assistant.memory_bindings b WHERE b.project_id=p.id AND b.subject=pm.subject
+                  AND b.context_version=p.context_version AND b.discussion_attempt_id=d.attempt_id)))
+         ORDER BY coalesce(c.lease_until,'-infinity'::timestamptz),o.created_at NULLS FIRST,p.id LIMIT $1`,
         [projectLimit]
       )
       const rows = z

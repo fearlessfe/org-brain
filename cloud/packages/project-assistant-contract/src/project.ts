@@ -50,3 +50,7 @@ export const PageRequestSchema = z
 export type Project = z.infer<typeof ProjectSchema>
 export type Conversation = z.infer<typeof ConversationSchema>
 export type Plan = z.infer<typeof PlanSchema>
+
+export function isWorkspaceAgentConversation(conversation: Conversation): boolean {
+  return conversation.resourceId === `project-assistant:workspace-agent:${conversation.projectId}`
+}

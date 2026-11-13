@@ -41,6 +41,7 @@ export type AssistantState = {
   messageHistory: 'latest' | 'legacy'
   planSelection: { planId: PlanId; version: 'latest' | number } | null
   context: Resource<ContextVersion>
+  memoryStatus: Resource<OperationOutput<'getMemoryStatus'>>
   contextHistory: Resource<ContextVersion>
   proposals: Resource<OperationOutput<'listProposals'>>
   plans: Resource<OperationOutput<'listPlans'>>
@@ -65,6 +66,7 @@ export function initialAssistantState(): AssistantState {
     messageHistory: 'latest',
     planSelection: null,
     context: { kind: 'idle' },
+    memoryStatus: { kind: 'idle' },
     contextHistory: { kind: 'idle' },
     proposals: { kind: 'idle' },
     plans: { kind: 'idle' },

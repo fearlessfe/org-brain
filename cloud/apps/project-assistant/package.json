@@ -23,7 +23,9 @@
     "migrate": "node dist/postgres/migrate.js",
     "premigrate": "pnpm run build",
     "pretest:real-memory": "pnpm run build",
-    "pretest:postgres": "pnpm --filter @orca-cloud/project-assistant-contract build"
+    "pretest:postgres": "pnpm --filter @orca-cloud/project-assistant-contract build",
+    "test:real-business": "node scripts/real-business.mjs",
+    "pretest:real-business": "pnpm run build"
   },
   "dependencies": {
     "zod": "3.25.76",

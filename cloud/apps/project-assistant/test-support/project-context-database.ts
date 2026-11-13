@@ -33,10 +33,10 @@ export function contextOk<T>(result: Result<T>): T {
 export function contextMigrations() {
   return [...migrations]
 }
-export async function createContextDatabase() {
+export async function createContextDatabase(migrationSet = contextMigrations()) {
   const database = await createTestDatabase()
   try {
-    await applyMigrations(database.pool, contextMigrations())
+    await applyMigrations(database.pool, migrationSet)
     await database.grantRuntime()
   } catch (error) {
     await database.close()
