@@ -4,6 +4,7 @@ import { StrictMode, useState, useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  TurnSchema,
   ConversationSchema,
   MessageSchema,
   PlanSchema,
@@ -25,6 +26,7 @@ import {
   turn
 } from '@/store/project-assistant/assistant.test-fixture'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { AssistantComposer } from './AssistantComposer'
 import { AssistantContext } from './AssistantContext'
 import { AssistantTurn } from './AssistantTurn'
@@ -60,7 +62,15 @@ function LiveComposer({
   const state = useSyncExternalStore(store.subscribe, store.getState)
   const [mode, setMode] = useState<TurnMode>(initialMode ?? { kind: 'chat' })
   return (
-    <AssistantComposer store={store} state={state} readOnly={false} mode={mode} setMode={setMode} />
+    <TooltipProvider>
+      <AssistantComposer
+        store={store}
+        state={state}
+        readOnly={false}
+        mode={mode}
+        setMode={setMode}
+      />
+    </TooltipProvider>
   )
 }
 function submit(button: HTMLElement) {
@@ -84,7 +94,13 @@ describe('project assistant user flows', () => {
     submit(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(create).toHaveBeenCalledOnce())
     expect(create).toHaveBeenCalledWith({ name: project.name, requestId: expect.any(String) })
-    expect(await screen.findByRole('heading', { name: project.name })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Workspace details' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace details' }))
+    expect(screen.getByRole('heading', { name: project.name })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
     expect(await screen.findByRole('button', { name: 'Add context' })).toBeInTheDocument()
   })
@@ -120,7 +136,7 @@ describe('project assistant user flows', () => {
     const entry = await screen.findByRole('button', { name: 'Cloud agent' })
     expect(entry).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: 'Cloud agent' })).toBeInTheDocument()
-    expect(screen.getByText(/Completed discussions become project context/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveAttribute('rows', '1')
     expect(screen.getByText(message.text).closest('article')).toHaveClass('items-end')
     expect(screen.getByText(reply.text).closest('article')).not.toHaveClass('items-end')
   })
@@ -207,17 +223,77 @@ describe('project assistant user flows', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
-  it('does not submit while an IME composition is active', async () => {
+  it('sends with Enter and preserves Shift+Enter and IME composition', async () => {
     const { bridge, store } = await setup()
     const send = vi.spyOn(bridge, 'submitTurn')
     render(<LiveComposer store={store} />)
     const input = screen.getByLabelText('Message')
     fireEvent.change(input, { target: { value: '中文输入' } })
-    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, metaKey: true, isComposing: true })
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
     expect(send).not.toHaveBeenCalled()
-    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, metaKey: true, isComposing: false })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: false })
     await waitFor(() => expect(send).toHaveBeenCalledOnce())
   })
+  it('replaces Send with Stop during a request and cancels from the composer', async () => {
+    const { bridge, store } = await setup()
+    const cancel = vi.spyOn(bridge, 'cancelTurn')
+    render(<LiveComposer store={store} />)
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
+    submit(screen.getByRole('button', { name: 'Send' }))
+    const stop = await screen.findByRole('button', { name: 'Stop' })
+    expect(stop.closest('form')).not.toBeNull()
+    await waitFor(() => expect(stop).toBeEnabled())
+    fireEvent.click(stop)
+    await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId: turn.id, expectedAttemptId: turn.attempt.id })
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled())
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+  })
+
+  it.each(['queued', 'extracting', 'streaming', 'completed', 'cancelled'] as const)(
+    'shows a composer stop control only while %s is active',
+    async (kind) => {
+      const { store } = await setup()
+      const turnState =
+        kind === 'streaming'
+          ? { kind, snapshotId: '80000000-0000-4000-8000-000000000001', checkpoint: 0 }
+          : kind === 'completed'
+            ? { kind, messageId: message.id }
+            : kind === 'cancelled'
+              ? { kind, checkpoint: 0 }
+              : { kind }
+      const parsed = TurnSchema.parse({ ...turn, attempt: { ...turn.attempt, state: turnState } })
+      const state: AssistantState = {
+        ...store.getState(),
+        turn: { turn: parsed, text: '', sequence: 0, savedContextVersion: null, streamError: null }
+      }
+      render(
+        <TooltipProvider>
+          <AssistantComposer
+            store={store}
+            state={state}
+            readOnly={false}
+            mode={{ kind: 'chat' }}
+            setMode={() => {}}
+          />
+        </TooltipProvider>
+      )
+      if (kind === 'queued' || kind === 'extracting' || kind === 'streaming') {
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+      } else {
+        expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
+      }
+    }
+  )
+
   it('shows the context receipt separately from an incomplete answer', async () => {
     const { store } = await setup()
     render(
@@ -302,7 +378,14 @@ describe('project assistant user flows', () => {
     )
     fireEvent.click(await screen.findByRole('combobox'))
     fireEvent.click(await screen.findByRole('option', { name: project.name }))
-    expect(await screen.findByRole('heading', { name: project.name })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Workspace details' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace details' }))
+    expect(screen.getByRole('heading', { name: project.name })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Account$/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: project.name })).not.toBeInTheDocument()

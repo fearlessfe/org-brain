@@ -1,3 +1,4 @@
+import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -32,12 +33,12 @@ for (const scenario of ['round 1', 'round 2', 'round 3', 'rejected save'] as con
       '项目代号为晨星网页，首版仅提供在线 Web 网页，通过浏览器访问，不提供桌面安装包，也不支持离线。'
     const request = `确定修改：请把已保存的唯一背景替换为“${replacement}”。这已经决定，请先保存为正式项目背景，再按照保存后的新范围生成一份简短交付方案，写清范围、实施步骤和三项验收标准。未确定的业务功能只列为待确认问题。`
     const context = page.getByRole('region', { name: 'Context', exact: true })
-    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(page, 'Context')
     await context.getByRole('button', { name: 'Add context', exact: true }).click()
     await context.getByLabel('Context text').fill(original)
     await context.getByRole('button', { name: 'Save context', exact: true }).click()
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-    await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+    await selectAssistantSection(page, 'Conversation')
     await page.getByRole('button', { name: 'New conversation', exact: true }).click()
     await page.getByLabel('Conversation title').fill('同一请求修改背景并生成方案')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -63,7 +64,7 @@ for (const scenario of ['round 1', 'round 2', 'round 3', 'rejected save'] as con
       }
     }, projectName)
     const title = '同轮保存后的交付方案'
-    await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+    await beginAssistantPlan(page)
     await page.getByLabel('Plan title', { exact: true }).fill(title)
     await page.getByLabel('Plan request', { exact: true }).fill(request)
     const log = page.getByRole('log', { name: 'Messages', exact: true })
@@ -180,13 +181,13 @@ for (const scenario of ['round 1', 'round 2', 'round 3', 'rejected save'] as con
     expect(JSON.stringify(evidence.snapshot.input)).not.toContain('暮山')
     await receipt.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('same-turn-context-receipt.png') })
-    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(page, 'Context')
     await expect(context.getByText('Context version 2', { exact: true })).toBeVisible()
     await context.getByRole('button', { name: 'View source message', exact: true }).click()
     const source = page.getByRole('dialog', { name: 'Original source', exact: true })
     await expect(source).toContainText(request)
     await source.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+    await selectAssistantSection(page, 'Plans')
     const plans = page.getByRole('region', { name: 'Plans', exact: true })
     await plans.getByRole('button', { name: title, exact: true }).click()
     await expect(plans.getByText('Plan v1 · context v2', { exact: true })).toBeVisible()

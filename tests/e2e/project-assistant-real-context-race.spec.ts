@@ -1,3 +1,4 @@
+import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { test, expect } from './helpers/orca-app'
@@ -24,13 +25,13 @@ for (const round of [1, 2, 3]) {
     const oldContext = '已确认范围：仅交付桌面客户端，必须支持离线使用。旧代号为霜叶桌面。'
     const newContext =
       '已确认范围：仅交付在线 Web 网页，使用浏览器访问。不开发桌面客户端，不支持离线使用。新代号为晴川网页。'
-    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(page, 'Context')
     const context = page.getByRole('region', { name: 'Context', exact: true })
     await context.getByRole('button', { name: 'Add context', exact: true }).click()
     await context.getByLabel('Context text').fill(oldContext)
     await context.getByRole('button', { name: 'Save context', exact: true }).click()
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-    await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+    await selectAssistantSection(page, 'Conversation')
     await page.getByRole('button', { name: 'New conversation', exact: true }).click()
     await page.getByLabel('Conversation title').fill('背景变更期间生成方案')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -56,7 +57,7 @@ for (const round of [1, 2, 3]) {
     try {
       await signInToProjectAssistant(companion.page)
       await companion.page.getByRole('button', { name, exact: true }).click()
-      await companion.page.getByRole('tab', { name: 'Context', exact: true }).click()
+      await selectAssistantSection(companion.page, 'Context')
       const otherContext = companion.page.getByRole('region', {
         name: 'Context',
         exact: true
@@ -65,7 +66,7 @@ for (const round of [1, 2, 3]) {
       await otherContext.getByLabel('Context text').fill(newContext)
 
       const title = '当前范围交付与验收方案'
-      await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+      await beginAssistantPlan(page)
       await page.getByLabel('Plan title', { exact: true }).fill(title)
       await page
         .getByLabel('Plan request', { exact: true })
@@ -181,7 +182,7 @@ for (const round of [1, 2, 3]) {
       expect(after.snapshot.currentMessage.id).toBe(before.message.id)
       expect(JSON.stringify(after.snapshot.input)).not.toContain('霜叶')
       expect(after.snapshot.attemptId).not.toBe(before.snapshot.attemptId)
-      await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+      await selectAssistantSection(page, 'Plans')
       const plans = page.getByRole('region', { name: 'Plans', exact: true })
       await plans.getByRole('button', { name: title, exact: true }).click()
       await plans.getByRole('button', { name: 'View generation input', exact: true }).click()

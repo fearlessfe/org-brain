@@ -1,3 +1,4 @@
+import { selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { test, expect } from './helpers/orca-app'
@@ -26,12 +27,12 @@ test('retains a manual edit made during extraction and requires review of the st
   const manual = '人工最新确认范围：只提供在线网页，代号为白鹭。'
   const request = `请记住并把现有唯一背景替换为“${requested}”。用一句话说明处理结果，以系统保存回执为准。`
   const context = page.getByRole('region', { name: 'Context', exact: true })
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await context.getByRole('button', { name: 'Add context', exact: true }).click()
   await context.getByLabel('Context text').fill(original)
   await context.getByRole('button', { name: 'Save context', exact: true }).click()
   await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+  await selectAssistantSection(page, 'Conversation')
   await page.getByRole('button', { name: 'New conversation', exact: true }).click()
   await page.getByLabel('Conversation title').fill('提取与人工修改冲突')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -56,7 +57,7 @@ test('retains a manual edit made during extraction and requires review of the st
   try {
     await signInToProjectAssistant(companion.page)
     await openAssistantWorkspace(companion.page, name)
-    await companion.page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(companion.page, 'Context')
     const otherContext = companion.page.getByRole('region', {
       name: 'Context',
       exact: true
@@ -129,7 +130,7 @@ test('retains a manual edit made during extraction and requires review of the st
       status: 'pending',
       patch: [{ kind: 'replace', text: requested }]
     })
-    await page.getByRole('tab', { name: 'Suggested context', exact: true }).click()
+    await selectAssistantSection(page, 'Suggested context')
     const proposals = page.getByRole('region', { name: 'Suggested context', exact: true })
     await expect(proposals.getByText('Pending review', { exact: true })).toBeVisible()
     await proposals.getByRole('button', { name: 'View source message', exact: true }).click()
@@ -140,7 +141,7 @@ test('retains a manual edit made during extraction and requires review of the st
     await expect(proposals.getByText('Needs review', { exact: true })).toBeVisible()
     await expect(proposals).toContainText('Context changed after this suggestion was created')
     await page.screenshot({ path: info.outputPath('stale-proposal-needs-review.png') })
-    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(page, 'Context')
     await expect(context.getByText(manual, { exact: true })).toBeVisible()
     await expect(context.getByText('Context version 2', { exact: true })).toBeVisible()
     await context.getByRole('button', { name: 'Edit', exact: true }).click()

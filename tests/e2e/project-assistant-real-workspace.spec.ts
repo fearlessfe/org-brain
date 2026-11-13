@@ -1,3 +1,7 @@
+import {
+  openAssistantWorkspaceDetails,
+  selectAssistantSection
+} from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import {
@@ -41,7 +45,7 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   }, name)
   expect(workspace.description).toBe('')
 
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   await expect(context.getByText('Context version 0', { exact: true })).toBeVisible()
   await expect(context.getByText('No saved context in this version.')).toBeVisible()
@@ -55,6 +59,7 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   })
 
   const renamed = `${name} renamed`
+  await openAssistantWorkspaceDetails(page)
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByLabel('Workspace name', { exact: true }).fill(renamed)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -64,7 +69,7 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   await expect(context.getByText('Memory index is synchronized.', { exact: true })).toBeVisible()
 
   await createAssistantWorkspace(page, renamed)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText('Context version 0', { exact: true })).toBeVisible()
   await expect(context.getByText(text, { exact: true })).toHaveCount(0)
   const duplicates = await page.evaluate(async (name) => {
@@ -79,12 +84,13 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   expect(duplicates.find((item) => item.id === workspace.id)?.contextVersion).toBe(1)
 
   const emptyName = `${name} empty`
+  await openAssistantWorkspaceDetails(page)
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByLabel('Workspace name', { exact: true }).fill(emptyName)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name: emptyName, exact: true })).toBeVisible()
   await openAssistantWorkspace(page, renamed)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText(text, { exact: true })).toBeVisible()
   expect(
     await electronApp.evaluate(({ BrowserWindow }) =>

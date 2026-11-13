@@ -9,6 +9,8 @@ const textareaVariants = cva('', {
     variant: {
       default: '',
       code: 'font-mono',
+      composer:
+        'field-sizing-content max-h-40 min-h-10 resize-none rounded-none border-0 bg-transparent px-3 py-2 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent',
       cell: 'h-full min-h-0 resize-none rounded-none border-0 px-2 py-0 font-mono text-xs shadow-none md:text-xs focus-visible:ring-1 focus-visible:ring-inset'
     }
   },

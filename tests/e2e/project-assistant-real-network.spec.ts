@@ -1,3 +1,4 @@
+import { selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import { launchAssistantThroughNetworkProxy } from './helpers/project-assistant-network'
@@ -26,7 +27,7 @@ for (const mode of ['reset', 'silent'] as const) {
       await signInToProjectAssistant(page)
       const name = `Desktop network ${mode} ${randomUUID().slice(0, 8)}`
       await createAssistantWorkspace(page, name)
-      await page.getByRole('tab', { name: 'Context', exact: true }).click()
+      await selectAssistantSection(page, 'Context')
       const context = page.getByRole('region', { name: 'Context', exact: true })
       await context.getByRole('button', { name: 'Add context', exact: true }).click()
       await context.getByLabel('Context text').fill('网络验证的初始背景。')
@@ -34,7 +35,7 @@ for (const mode of ['reset', 'silent'] as const) {
       await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
       await signInToProjectAssistant(other)
       await other.getByRole('button', { name, exact: true }).click()
-      await other.getByRole('tab', { name: 'Context', exact: true }).click()
+      await selectAssistantSection(other, 'Context')
       const remote = other.getByRole('region', { name: 'Context', exact: true })
       await expect(remote.getByText('网络验证的初始背景。', { exact: true })).toBeVisible()
 

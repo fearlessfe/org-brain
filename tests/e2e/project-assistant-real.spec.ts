@@ -1,3 +1,8 @@
+import {
+  beginAssistantPlan,
+  openAssistantAccount,
+  selectAssistantSection
+} from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import { createRestartSession } from './helpers/orca-restart'
@@ -53,7 +58,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByRole('heading', { name: projectName })).toBeVisible()
 
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   await context.getByRole('button', { name: 'Add context' }).click()
   const background =
@@ -68,11 +73,11 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await context.getByRole('button', { name: 'Save context', exact: true }).click()
   await expect(context.getByRole('status')).toContainText('Context saved as version 2')
 
-  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+  await selectAssistantSection(page, 'Conversation')
   await page.getByRole('button', { name: 'New conversation', exact: true }).click()
   await page.getByLabel('Conversation title').fill('客户端方案验证')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+  await beginAssistantPlan(page)
   await page.getByLabel('Plan title', { exact: true }).fill('客户端 MVP 验收方案')
   await page
     .getByLabel('Plan request', { exact: true })
@@ -81,7 +86,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
     )
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForProjectAssistantAnswer(page, info, 0)
-  await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+  await selectAssistantSection(page, 'Plans')
   const plans = page.getByRole('region', { name: 'Plans', exact: true })
   await plans.getByRole('button', { name: '客户端 MVP 验收方案', exact: true }).click()
   await expect(plans.getByText('Plan v1 · context v2', { exact: true })).toBeVisible()
@@ -96,7 +101,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
     .fill('保留原范围，修订为三个阶段，并补充每阶段的客户端操作和可检查的通过标准。')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForProjectAssistantAnswer(page, info, 1)
-  await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+  await selectAssistantSection(page, 'Plans')
   await plans.getByRole('button', { name: '客户端 MVP 验收方案', exact: true }).click()
   await expect(plans.getByText('Plan v2 · context v2', { exact: true })).toBeVisible()
   await plans.getByRole('button', { name: 'v1', exact: true }).click()
@@ -116,7 +121,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await plans.getByLabel('Decision you are accepting').fill(adopted)
   await plans.getByRole('button', { name: 'Save context', exact: true }).click()
   await expect(plans).toContainText('Workspace context has changed since this plan was generated')
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText(adopted, { exact: true })).toBeVisible()
   await context.getByRole('button', { name: 'View source plan', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Original source', exact: true })).toContainText(
@@ -127,6 +132,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
     .getByRole('button', { name: 'Close', exact: true })
     .click()
 
+  await openAssistantAccount(page)
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(account).toBeVisible()
   await expect(page.getByRole('heading', { name: projectName })).toHaveCount(0)
@@ -134,12 +140,12 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await account.getByLabel('Password', { exact: true }).fill(password)
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByRole('button', { name: projectName, exact: true }).click()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText(corrected, { exact: true })).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   await page.getByRole('button', { name: projectName, exact: true }).click()
-  await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+  await selectAssistantSection(page, 'Plans')
   await plans.getByRole('button', { name: '客户端 MVP 验收方案', exact: true }).click()
   await expect(plans.getByText('Plan v2 · context v2', { exact: true })).toBeVisible()
   expect(

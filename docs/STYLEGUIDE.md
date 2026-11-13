@@ -45,6 +45,10 @@ Tokens come in pairs: a **surface** and a **foreground** that meets contrast on 
 
 The `sidebar` family expands into `--sidebar`, `--sidebar-foreground`, `--sidebar-primary`, `--sidebar-primary-foreground`, `--sidebar-accent`, `--sidebar-accent-foreground`, `--sidebar-border`, and `--sidebar-ring` — use them inside the worktree sidebar so its hover/selected/focus states stay consistent and don't bleed into other panels. `editor-surface` is its own token (not just `background`) because Monaco and the markdown editor have a slightly darker surface in dark mode to match VS Code conventions; reach for it whenever you're rendering an editor pane.
 
+### Workspace conversation
+
+The workspace conversation uses `conversation-accent` / `conversation-accent-foreground` for user bubbles and the send action. Assistant replies use `muted` / `foreground`. Keep the transcript independently scrollable with a bottom composer. Use the `Textarea` `composer` variant and the `Button` `conversation` variant with `icon-round` size for the send control. Enter sends; Shift+Enter inserts a line break. While a request is active, the send control becomes Stop; keep cancellation in the composer rather than the transcript. Plan creation belongs in the composer action menu, and workspace management stays behind Workspace details.
+
 ### Git decoration colors
 
 For diff status, file-tree decorations, and the changes view, use the git decoration tokens (mirroring VS Code's palette so users transferring from VS Code aren't surprised):

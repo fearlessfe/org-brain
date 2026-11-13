@@ -1,3 +1,4 @@
+import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -57,7 +58,7 @@ for (const phase of ['extracting', 'streaming'] as const) {
       }
     }, name)
     const title = '溪桥在线网页实施方案'
-    await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+    await beginAssistantPlan(page)
     await page.getByLabel('Plan title', { exact: true }).fill(title)
     const request =
       '请记住：项目代号是溪桥，首版仅提供在线网页。请依据保存的背景编写约一千五百字实施方案，列明实施步骤和十项验收操作与判定标准。'
@@ -239,7 +240,7 @@ for (const phase of ['extracting', 'streaming'] as const) {
       info.outputPath('completed-retry.json'),
       JSON.stringify({ restarted, oldStop, completed, audit }, null, 2)
     )
-    await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+    await selectAssistantSection(page, 'Plans')
     const plans = page.getByRole('region', { name: 'Plans', exact: true })
     await plans.getByRole('button', { name: title, exact: true }).click()
     await expect(plans.getByText('Plan v1 · context v1', { exact: true })).toBeVisible()

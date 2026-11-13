@@ -1,3 +1,4 @@
+import { selectAssistantSection } from './helpers/project-assistant-navigation'
 import { test, expect } from './helpers/orca-app'
 import {
   project,
@@ -118,12 +119,39 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
   await expect(
     page.getByText('I will use the saved context and discussions from this workspace.')
   ).toBeVisible()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  const chat = page.getByRole('region', { name: 'Conversation', exact: true })
+  const input = chat.getByLabel('Message', { exact: true })
+  await expect(input).toHaveAttribute('rows', '1')
+  await expect(chat.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Context', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Generate a plan', exact: true })).toHaveCount(0)
+  await chat.getByRole('button', { name: 'Message actions', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Generate a plan', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem', { name: 'Generate a plan', exact: true })).toBeHidden()
+  const inputBounds = await input.boundingBox()
+  const chatBounds = await chat.boundingBox()
+  expect(inputBounds).not.toBeNull()
+  expect(chatBounds).not.toBeNull()
+  if (inputBounds && chatBounds) {
+    expect(inputBounds.y).toBeGreaterThan(chatBounds.y + chatBounds.height - 140)
+    expect(inputBounds.height).toBeLessThan(70)
+  }
+  await page.screenshot({ path: info.outputPath('chat-desktop.png') })
+  await input.fill('First line\nSecond line\nThird line')
+  await expect(input).toHaveValue('First line\nSecond line\nThird line')
+  await input.fill('')
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.screenshot({ path: info.outputPath('chat-dark.png') })
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.getByRole('button', { name: 'Workspace details', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await rooms.last().click()
   await expect(rooms.last()).toHaveAttribute('aria-current', 'page')
   await expect(
     page.getByRole('heading', { name: `# ${conversation.title}`, exact: true })
   ).toBeVisible()
+  await page.screenshot({ path: info.outputPath('chat-empty.png') })
   await agent.click()
   await expect(page.getByRole('heading', { name: 'Cloud agent', exact: true })).toBeVisible()
   await expect(page.getByLabel('Message', { exact: true })).toBeEnabled()
@@ -131,7 +159,7 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
   await page.getByRole('option', { name: otherProject.name, exact: true }).click()
   await expect(rooms).toHaveText(['Design review'])
   await expect(agent).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: otherProject.name, exact: true })).toBeVisible()
+  await expect(picker).toHaveText(otherProject.name)
   await expect(page.getByLabel('Message', { exact: true })).toBeEnabled()
   await picker.click()
   await page.getByRole('option', { name: project.name, exact: true }).click()

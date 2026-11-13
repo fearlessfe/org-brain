@@ -1,3 +1,4 @@
+import { selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -32,7 +33,7 @@ test('clears the open project after real membership revocation without signing o
   await signInToProjectAssistant(page)
   const projectName = `Desktop access ${randomUUID().slice(0, 8)}`
   await createAssistantWorkspace(page, projectName)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   await context.getByRole('button', { name: 'Add context', exact: true }).click()
   const text = `Only the authorized project member may view this background: ${randomUUID()}`
@@ -73,7 +74,7 @@ test('clears the open project after real membership revocation without signing o
   await page.reload()
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   await openAssistantWorkspace(page, projectName)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText(text, { exact: true })).toBeVisible()
   await expect(context.getByLabel('Context text')).toBeHidden()
   expect(

@@ -1,3 +1,7 @@
+import {
+  openAssistantWorkspaceDetails,
+  selectAssistantSection
+} from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import { createRestartSession } from './helpers/orca-restart'
@@ -19,7 +23,7 @@ test('manages context history, project archive and concurrent edits in two clien
   await signInToProjectAssistant(page)
   const projectName = `Desktop controls ${randomUUID().slice(0, 8)}`
   await createAssistantWorkspace(page, projectName)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   const original = '本项目只通过桌面客户端验收，不绑定 Git 仓库。'
   await context.getByRole('button', { name: 'Add context', exact: true }).click()
@@ -41,7 +45,7 @@ test('manages context history, project archive and concurrent edits in two clien
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   await page.getByRole('button', { name: projectName, exact: true }).click()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await context.getByRole('button', { name: 'Edit', exact: true }).click()
   await context.getByLabel('Context text').fill('窗口一尚未保存的背景草稿。')
   const second = createRestartSession(info, realAssistantEnvironment)
@@ -49,7 +53,7 @@ test('manages context history, project archive and concurrent edits in two clien
   try {
     await signInToProjectAssistant(companion.page)
     await companion.page.getByRole('button', { name: projectName, exact: true }).click()
-    await companion.page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(companion.page, 'Context')
     const otherContext = companion.page.getByRole('region', {
       name: 'Context',
       exact: true
@@ -77,14 +81,17 @@ test('manages context history, project archive and concurrent edits in two clien
   } finally {
     await second.dispose(companion.app)
   }
+  await openAssistantWorkspaceDetails(page)
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByLabel('Workspace name', { exact: true }).fill(`${projectName} verified`)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: `${projectName} verified`, exact: true })
   ).toBeVisible()
+  await openAssistantWorkspaceDetails(page)
   await page.getByRole('button', { name: 'Archive workspace', exact: true }).click()
   await expect(context.getByRole('button', { name: 'Add context', exact: true })).toBeDisabled()
+  await openAssistantWorkspaceDetails(page)
   await page.getByRole('button', { name: 'Restore workspace', exact: true }).click()
   await expect(context.getByRole('button', { name: 'Add context', exact: true })).toBeEnabled()
   expect(
@@ -110,17 +117,17 @@ test('saves chat context, reviews a proposal, stops and explicitly retries gener
     .fill(`请记住并保存为确定的项目背景：${decision} 用一句话答复。`)
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForProjectAssistantAnswer(page, info, 0)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   await expect(context).toContainText('首版只做单人桌面客户端')
   await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+  await selectAssistantSection(page, 'Conversation')
   const tentative =
     '我在考虑把数据导出为 Markdown，但还没有决定。请把这个设想列为待确认的候选背景，不要作为已确定背景保存。用一句话答复。'
   await page.getByLabel('Message', { exact: true }).fill(tentative)
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForProjectAssistantAnswer(page, info, 1)
-  await page.getByRole('tab', { name: 'Suggested context', exact: true }).click()
+  await selectAssistantSection(page, 'Suggested context')
   const proposals = page.getByRole('region', { name: 'Suggested context', exact: true })
   await expect(proposals.getByText('Pending review', { exact: true })).toBeVisible()
   await proposals.getByRole('button', { name: 'View source message', exact: true }).click()
@@ -131,27 +138,27 @@ test('saves chat context, reviews a proposal, stops and explicitly retries gener
     .getByRole('dialog', { name: 'Original source', exact: true })
     .getByRole('button', { name: 'Close', exact: true })
     .click()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Suggested context', exact: true }).click()
+  await selectAssistantSection(page, 'Suggested context')
   await proposals.getByRole('button', { name: 'Accept into context', exact: true }).click()
   await expect(proposals.getByText('Accepted into context', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context).toContainText('Markdown')
   await expect(context.getByText('Context version 2', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+  await selectAssistantSection(page, 'Conversation')
   await page
     .getByLabel('Message', { exact: true })
     .fill('我还在考虑 PDF 导出，也没有决定。仅列为候选背景，不要作为确定事实保存。用一句话答复。')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await waitForProjectAssistantAnswer(page, info, 2)
-  await page.getByRole('tab', { name: 'Suggested context', exact: true }).click()
+  await selectAssistantSection(page, 'Suggested context')
   await proposals.getByRole('button', { name: 'Reject', exact: true }).click()
   await expect(proposals.getByText('Rejected', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText('Context version 2', { exact: true })).toBeVisible()
   await expect(context).not.toContainText('PDF')
-  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+  await selectAssistantSection(page, 'Conversation')
   await page
     .getByLabel('Message', { exact: true })
     .fill('用一句话说明当前项目目标，不保存任何新背景。')
@@ -163,7 +170,7 @@ test('saves chat context, reviews a proposal, stops and explicitly retries gener
   await page.getByRole('button', { name: 'Retry generation', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Retry generation', exact: true })).toBeHidden()
   await waitForProjectAssistantAnswer(page, info, 3)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   await expect(context.getByText('Context version 2', { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('chat-context-and-retry.png') })
 })

@@ -1,3 +1,8 @@
+import {
+  openAssistantAccount,
+  openAssistantWorkspaceDetails,
+  selectAssistantSection
+} from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import { createRestartSession } from './helpers/orca-restart'
@@ -21,14 +26,14 @@ test('synchronizes context and archive changes between real clients, then clears
   await signInToProjectAssistant(page)
   const name = `Desktop realtime ${randomUUID().slice(0, 8)}`
   await createAssistantWorkspace(page, name)
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
   const second = createRestartSession(info, realAssistantEnvironment)
   const companion = await second.launch()
   try {
     await signInToProjectAssistant(companion.page)
     await companion.page.getByRole('button', { name, exact: true }).click()
-    await companion.page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(companion.page, 'Context')
     const otherContext = companion.page.getByRole('region', {
       name: 'Context',
       exact: true
@@ -46,11 +51,13 @@ test('synchronizes context and archive changes between real clients, then clears
         otherContext.getByText(`Context version ${version}`, { exact: true })
       ).toBeVisible()
     }
+    await openAssistantWorkspaceDetails(page)
     await page.getByRole('button', { name: 'Archive workspace', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Restore workspace', exact: true })).toBeVisible()
     await expect(otherContext.getByRole('button', { name: 'Add context' })).toBeDisabled({
       timeout: 8_000
     })
+    await openAssistantWorkspaceDetails(page)
     await page.getByRole('button', { name: 'Restore workspace', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Archive workspace', exact: true })).toBeVisible()
     await expect(otherContext.getByRole('button', { name: 'Add context' })).toBeEnabled({
@@ -60,6 +67,7 @@ test('synchronizes context and archive changes between real clients, then clears
       path: info.outputPath('realtime-context.png'),
       animations: 'disabled'
     })
+    await openAssistantAccount(companion.page)
     await companion.page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(companion.page.getByRole('region', { name: 'Workspace account' })).toBeVisible()
     await expect(otherContext).toBeHidden()

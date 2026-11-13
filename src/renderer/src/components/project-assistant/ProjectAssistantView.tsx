@@ -1,9 +1,10 @@
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Ellipsis, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectAssistantBridge, TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog,
@@ -92,16 +93,34 @@ function AssistantViewContent({
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
       aria-label={translate('projectAssistant.title', 'Workspaces')}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-2">
         <AssistantBackButton onClose={onClose} />
-        <h1 className="mr-auto text-sm font-semibold">
-          {translate('projectAssistant.title', 'Workspaces')}
-        </h1>
-        <AssistantAccount
-          store={store}
-          busy={state.pending !== null}
-          email={state.session.value.email}
-        />
+        <h1 className="sr-only">{translate('projectAssistant.title', 'Workspaces')}</h1>
+        <div className="ml-auto">
+          <Popover>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={translate('projectAssistant.account', 'Account')}
+                  >
+                    <UserRound />
+                  </Button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{translate('projectAssistant.account', 'Account')}</TooltipContent>
+            </Tooltip>
+            <PopoverContent align="end">
+              <AssistantAccount
+                store={store}
+                busy={state.pending !== null}
+                email={state.session.value.email}
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
       </header>
       {state.actionError && (
         <div className="border-b border-border p-4">
@@ -111,13 +130,13 @@ function AssistantViewContent({
           </Button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-sleek lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {navigation && (
           <div className="flex min-h-0 w-full shrink-0 border-b border-border lg:w-64 lg:border-r lg:border-b-0">
             <AssistantWorkspaces store={store} state={state} />
           </div>
         )}
-        <div className="min-w-0 flex-1 p-4">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
           {state.selectedProject ? (
             <WorkspaceContent key={state.selectedProject.id} store={store} state={state} />
           ) : (
@@ -172,9 +191,11 @@ function WorkspaceContent({
   store: ProjectAssistantStore
   state: AssistantState
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [tab, setTab] = useState({ conversationId: state.conversationId, value: 'chat' })
   if (tab.conversationId !== state.conversationId) {
     setTab({ conversationId: state.conversationId, value: 'chat' })
+    setDetailsOpen(false)
   }
   const [composer, setComposer] = useState<{
     conversationId: typeof state.conversationId
@@ -193,8 +214,38 @@ function WorkspaceContent({
   }
   const readOnly = project.status === 'archived'
   return (
-    <div className="space-y-4">
-      <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
+    <div className="relative flex min-h-0 flex-1 flex-col gap-4">
+      <div className="absolute top-0 right-0 z-10">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={translate('projectAssistant.workspaceDetails', 'Workspace details')}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen(!detailsOpen)}
+            >
+              <Ellipsis />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {translate('projectAssistant.workspaceDetails', 'Workspace details')}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      {detailsOpen && (
+        <div className="pr-10">
+          <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
+        </div>
+      )}
+      {!detailsOpen && project.status === 'archived' && (
+        <p role="status" className="pr-10 text-sm text-muted-foreground">
+          {translate(
+            'projectAssistant.readOnly',
+            'This workspace is archived. Restore it to make changes.'
+          )}
+        </p>
+      )}
       {state.subscriptionError && (
         <div className="space-y-2">
           {state.subscriptionError.code === 'unsupported-capability' ? (
@@ -220,27 +271,37 @@ function WorkspaceContent({
         </div>
       )}
       <Tabs
+        className="min-h-0 flex-1"
         value={tab.value}
         onValueChange={(value) => {
           setTab({ conversationId: state.conversationId, value })
+          if (value === 'chat') {
+            setDetailsOpen(false)
+          }
           if (value === 'context') {
             void store.loadMemoryStatus()
           }
         }}
       >
-        <TabsList variant="line">
-          <TabsTrigger value="chat">
-            {translate('projectAssistant.conversation', 'Conversation')}
-          </TabsTrigger>
-          <TabsTrigger value="context">
-            {translate('projectAssistant.context', 'Context')}
-          </TabsTrigger>
-          <TabsTrigger value="proposals">
-            {translate('projectAssistant.proposals', 'Suggested context')}
-          </TabsTrigger>
-          <TabsTrigger value="plans">{translate('projectAssistant.plans', 'Plans')}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="chat" forceMount className="data-[state=inactive]:hidden">
+        {detailsOpen && (
+          <TabsList variant="line">
+            <TabsTrigger value="chat">
+              {translate('projectAssistant.conversation', 'Conversation')}
+            </TabsTrigger>
+            <TabsTrigger value="context">
+              {translate('projectAssistant.context', 'Context')}
+            </TabsTrigger>
+            <TabsTrigger value="proposals">
+              {translate('projectAssistant.proposals', 'Suggested context')}
+            </TabsTrigger>
+            <TabsTrigger value="plans">{translate('projectAssistant.plans', 'Plans')}</TabsTrigger>
+          </TabsList>
+        )}
+        <TabsContent
+          value="chat"
+          forceMount
+          className="flex min-h-0 flex-col data-[state=inactive]:hidden"
+        >
           <AssistantChat
             store={store}
             state={state}
@@ -249,22 +310,40 @@ function WorkspaceContent({
             setMode={setMode}
           />
         </TabsContent>
-        <TabsContent value="context" forceMount className="data-[state=inactive]:hidden">
-          <AssistantContext store={store} state={state} readOnly={readOnly} />
+        <TabsContent
+          value="context"
+          forceMount
+          className="min-h-0 overflow-hidden data-[state=inactive]:hidden"
+        >
+          <div className="h-full overflow-y-auto scrollbar-sleek">
+            <AssistantContext store={store} state={state} readOnly={readOnly} />
+          </div>
         </TabsContent>
-        <TabsContent value="proposals" forceMount className="data-[state=inactive]:hidden">
-          <AssistantProposals store={store} state={state} readOnly={readOnly} />
+        <TabsContent
+          value="proposals"
+          forceMount
+          className="min-h-0 overflow-hidden data-[state=inactive]:hidden"
+        >
+          <div className="h-full overflow-y-auto scrollbar-sleek">
+            <AssistantProposals store={store} state={state} readOnly={readOnly} />
+          </div>
         </TabsContent>
-        <TabsContent value="plans" forceMount className="data-[state=inactive]:hidden">
-          <AssistantPlans
-            store={store}
-            state={state}
-            readOnly={readOnly}
-            compose={(mode) => {
-              setMode(mode)
-              setTab({ conversationId: state.conversationId, value: 'chat' })
-            }}
-          />
+        <TabsContent
+          value="plans"
+          forceMount
+          className="min-h-0 overflow-hidden data-[state=inactive]:hidden"
+        >
+          <div className="h-full overflow-y-auto scrollbar-sleek">
+            <AssistantPlans
+              store={store}
+              state={state}
+              readOnly={readOnly}
+              compose={(mode) => {
+                setMode(mode)
+                setTab({ conversationId: state.conversationId, value: 'chat' })
+              }}
+            />
+          </div>
         </TabsContent>
       </Tabs>
     </div>

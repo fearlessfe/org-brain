@@ -32,7 +32,9 @@ export async function createAssistantWorkspace(page: Page, name: string) {
   await page.getByLabel('Workspace name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByLabel('Workspace name', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('complementary', { name: 'Workspaces', exact: true }).getByRole('combobox')
+  ).toHaveText(name)
 }
 
 export async function openAssistantWorkspace(page: Page, name: string) {
@@ -52,5 +54,7 @@ export async function openAssistantWorkspace(page: Page, name: string) {
     }
     await more.click()
   }
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('complementary', { name: 'Workspaces', exact: true }).getByRole('combobox')
+  ).toHaveText(name)
 }

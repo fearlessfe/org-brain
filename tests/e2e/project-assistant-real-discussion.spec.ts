@@ -1,3 +1,4 @@
+import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { MemoryRecallSchema } from '@orca-cloud/project-assistant-contract'
@@ -35,7 +36,7 @@ for (const round of [1, 2, 3]) {
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
 
     async function conversation(title: string) {
-      await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+      await selectAssistantSection(page, 'Conversation')
       await page.getByRole('button', { name: 'New conversation', exact: true }).click()
       await page.getByLabel('Conversation title').fill(title)
       await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -115,7 +116,7 @@ for (const round of [1, 2, 3]) {
         ).toBeVisible({ timeout: 180_000 })
       }
       await conversation(`新会话：背景 v${version}`)
-      await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+      await beginAssistantPlan(page)
       const title = `讨论记忆核对 ${round} v${version}`
       await page.getByLabel('Plan title', { exact: true }).fill(title)
       await page
@@ -127,7 +128,7 @@ for (const round of [1, 2, 3]) {
         )
       await page.getByRole('button', { name: 'Send', exact: true }).click()
       const response = await answer()
-      await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+      await selectAssistantSection(page, 'Plans')
       const plans = page.getByRole('region', { name: 'Plans', exact: true })
       await plans.getByRole('button', { name: title, exact: true }).click()
       await plans.getByRole('button', { name: 'View generation input', exact: true }).click()

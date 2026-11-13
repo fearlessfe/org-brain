@@ -1,3 +1,4 @@
+import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { Page } from '@stablyai/playwright-test'
@@ -73,7 +74,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
     await signInToProjectAssistant(page)
     const projectName = `Desktop plan failure ${scenario} ${randomUUID().slice(0, 8)}`
     await createAssistantWorkspace(page, projectName)
-    await page.getByRole('tab', { name: 'Context', exact: true }).click()
+    await selectAssistantSection(page, 'Context')
     const context = page.getByRole('region', { name: 'Context', exact: true })
     await context.getByRole('button', { name: 'Add context', exact: true }).click()
     await context
@@ -81,7 +82,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
       .fill('项目代号是云帆，首版仅提供在线网页，不提供桌面安装包。')
     await context.getByRole('button', { name: 'Save context', exact: true }).click()
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
-    await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+    await selectAssistantSection(page, 'Conversation')
     await page.getByRole('button', { name: 'New conversation', exact: true }).click()
     await page.getByLabel('Conversation title').fill('方案保存失败恢复')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -109,7 +110,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
     const title = '云帆网页交付方案'
     const request =
       '依据已保存背景，写一份三百字以内的交付方案，包含三项实施步骤和验收标准。不要增加或修改项目背景。'
-    await page.getByRole('button', { name: 'Generate a plan', exact: true }).click()
+    await beginAssistantPlan(page)
     await page.getByLabel('Plan title', { exact: true }).fill(title)
     await page.getByLabel('Plan request', { exact: true }).fill(request)
     const log = page.getByRole('log', { name: 'Messages', exact: true })
@@ -128,7 +129,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
       await expect(retry).toBeHidden()
       original = await inspectPlanSave(page, identity)
       expect(original.versions).toHaveLength(1)
-      await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+      await selectAssistantSection(page, 'Plans')
       await plans.getByRole('button', { name: title, exact: true }).click()
       await expect(plans.getByText('Plan v1 · context v1', { exact: true })).toBeVisible()
       await plans.getByRole('button', { name: 'Revise this version', exact: true }).click()
@@ -175,7 +176,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
       info.outputPath('failed-plan-save.json'),
       JSON.stringify({ projectName, fault, original, failed, audit }, null, 2)
     )
-    await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+    await selectAssistantSection(page, 'Plans')
     if (scenario === 'revision') {
       await plans.getByRole('button', { name: title, exact: true }).click()
       await expect(plans.getByText('Plan v1 · context v1', { exact: true })).toBeVisible()
@@ -183,7 +184,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
     } else {
       await expect(plans.getByRole('button', { name: title, exact: true })).toBeHidden()
     }
-    await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
+    await selectAssistantSection(page, 'Conversation')
     await retry.click()
     await expect(retry).toBeHidden()
     await expect(answers.nth(previous).or(retry)).toBeVisible({ timeout: 300_000 })
@@ -207,7 +208,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
       contextVersion: 1
     })
     await writeFile(info.outputPath('recovered-plan-save.json'), JSON.stringify(completed, null, 2))
-    await page.getByRole('tab', { name: 'Plans', exact: true }).click()
+    await selectAssistantSection(page, 'Plans')
     await plans.getByRole('button', { name: title, exact: true }).click()
     await expect(
       plans.getByText(`Plan v${previous + 1} · context v1`, { exact: true })

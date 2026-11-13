@@ -1,7 +1,15 @@
 import { createBrowserUuid } from '@/lib/browser-uuid'
+import { ArrowUp, Plus, Square } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -35,9 +43,20 @@ export function AssistantComposer({
     currentPlan !== null &&
     currentPlan !== undefined &&
     currentPlan.currentVersion !== mode.expectedPlanVersion
-  const busy = state.pending !== null || (state.turn !== null && isActiveTurn(state.turn.turn))
+  const active =
+    state.turn !== null &&
+    state.turn.turn.conversationId === state.conversationId &&
+    isActiveTurn(state.turn.turn)
+  const busy = state.pending !== null || active
   const submit = async () => {
-    if (busy || readOnly || staleRevision || !text.trim() || !state.conversationId) {
+    if (
+      busy ||
+      readOnly ||
+      staleRevision ||
+      !text.trim() ||
+      !state.conversationId ||
+      (mode.kind === 'new-plan' && !mode.title.trim())
+    ) {
       return
     }
     const fingerprint = JSON.stringify({ text, mode, conversationId: state.conversationId })
@@ -61,13 +80,13 @@ export function AssistantComposer({
   }
   return (
     <form
-      className="space-y-3 border-t border-border pt-4"
+      className="mx-auto w-full max-w-4xl shrink-0 space-y-3 px-2 pt-3 pb-2 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault()
         void submit()
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={mode.kind === 'chat' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
         <Label htmlFor={id}>
           {mode.kind === 'chat'
             ? translate('projectAssistant.message', 'Message')
@@ -119,46 +138,88 @@ export function AssistantComposer({
           )}
         </p>
       )}
-      <Textarea
-        id={id}
-        rows={4}
-        required
-        maxLength={48000}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        disabled={readOnly}
-        onKeyDown={(event) => {
-          const modifier = navigator.userAgent.includes('Mac') ? event.metaKey : event.ctrlKey
-          if (event.key === 'Enter' && modifier && !event.nativeEvent.isComposing) {
-            event.preventDefault()
-            void submit()
-          }
-        }}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="submit"
-          disabled={
-            busy ||
-            readOnly ||
-            staleRevision ||
-            !text.trim() ||
-            (mode.kind === 'new-plan' && !mode.title.trim())
-          }
-        >
-          {translate('projectAssistant.send', 'Send')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || readOnly}
-          onClick={() => setMode({ kind: 'new-plan', title: '' })}
-        >
-          {translate('projectAssistant.generatePlan', 'Generate a plan')}
-        </Button>
-        <span className="text-xs text-muted-foreground">
-          {translate('projectAssistant.draftNotice', 'Unsent text stays here while you reconnect.')}
-        </span>
+      <div className="flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-round"
+                  aria-label={translate('projectAssistant.messageActions', 'Message actions')}
+                  disabled={busy || readOnly}
+                >
+                  <Plus />
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>
+              {translate('projectAssistant.messageActions', 'Message actions')}
+            </TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" side="top">
+            <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
+              {translate('projectAssistant.generatePlan', 'Generate a plan')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Textarea
+          variant="composer"
+          id={id}
+          rows={1}
+          placeholder={translate('projectAssistant.sendMessage', 'Send a message')}
+          required
+          maxLength={48000}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          disabled={readOnly}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {active ? (
+              <Button
+                type="button"
+                variant="conversation"
+                size="icon-round"
+                aria-label={translate('projectAssistant.stop', 'Stop')}
+                disabled={state.pending !== null}
+                onClick={() => {
+                  void store.cancel()
+                }}
+              >
+                <Square />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="conversation"
+                size="icon-round"
+                aria-label={translate('projectAssistant.send', 'Send')}
+                disabled={
+                  busy ||
+                  readOnly ||
+                  staleRevision ||
+                  !text.trim() ||
+                  (mode.kind === 'new-plan' && !mode.title.trim())
+                }
+              >
+                <ArrowUp />
+              </Button>
+            )}
+          </TooltipTrigger>
+          <TooltipContent>
+            {active
+              ? translate('projectAssistant.stop', 'Stop')
+              : translate('projectAssistant.send', 'Send')}
+          </TooltipContent>
+        </Tooltip>
       </div>
     </form>
   )

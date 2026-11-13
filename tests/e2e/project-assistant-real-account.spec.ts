@@ -1,3 +1,4 @@
+import { openAssistantAccount } from './helpers/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { test, expect } from './helpers/orca-app'
@@ -110,6 +111,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     await deliver(signupCallback, 'ok')
     await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
     await createAssistantWorkspace(page, projectName)
+    await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await deliver(signupCallback, 'error')
     await expect(account).toBeVisible()
@@ -120,11 +122,13 @@ test('confirms email and resets a password through real mail and the desktop cal
     await expect(account.getByRole('status')).toContainText('Check your email')
     const recoveryCallback = await verifyMail('recovery')
     await deliver(recoveryCallback, 'ok')
+    await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Change password', exact: true }).click()
     await page.getByLabel('New password', { exact: true }).fill(newPassword)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Password updated.', { exact: true })).toBeVisible()
     await page.screenshot({ path: info.outputPath('password-recovered.png') })
+    await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await account.getByLabel('Email', { exact: true }).fill(email)
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)

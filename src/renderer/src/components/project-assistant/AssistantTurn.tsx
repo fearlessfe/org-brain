@@ -19,7 +19,7 @@ export function AssistantTurn({
   const completed = state.kind === 'completed'
   const active = isActiveTurn(view.turn)
   return (
-    <div className="space-y-3 border-t border-border pt-4">
+    <div className="space-y-3 pt-4">
       {view.savedContextVersion !== null && (
         <p role="status" className="text-sm">
           {translate('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
@@ -32,7 +32,11 @@ export function AssistantTurn({
           <p role="status" className="text-xs text-muted-foreground">
             {turnLabel(state.kind)}
           </p>
-          {view.text && <AssistantMarkdown text={view.text} growing={active} />}
+          {view.text && (
+            <div className="w-fit min-w-0 max-w-[90%] rounded-3xl bg-muted px-5 py-3 break-words">
+              <AssistantMarkdown text={view.text} growing={active} />
+            </div>
+          )}
         </>
       )}
       {state.kind === 'failed' && <AssistantError error={state.error} />}
@@ -65,18 +69,6 @@ export function AssistantTurn({
         </Button>
       )}
       <div className="flex gap-2">
-        {active && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              void store.cancel()
-            }}
-          >
-            {translate('projectAssistant.stop', 'Stop')}
-          </Button>
-        )}
         {!active && !completed && (
           <Button
             variant="outline"
