@@ -37,8 +37,8 @@ for (const round of [1, 2, 3]) {
 
     async function conversation(title: string) {
       await selectAssistantSection(page, 'Conversation')
-      await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-      await page.getByLabel('Conversation title').fill(title)
+      await page.getByRole('button', { name: 'New room', exact: true }).click()
+      await page.getByLabel('Room name').fill(title)
       await page.getByRole('button', { name: 'Create', exact: true }).click()
     }
     async function answer() {

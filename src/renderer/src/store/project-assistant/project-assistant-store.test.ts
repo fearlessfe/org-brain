@@ -41,12 +41,15 @@ describe('project assistant renderer ownership', () => {
     const pending = deferred<Result<OperationOutput<'listMessages'>>>()
     vi.spyOn(bridge, 'listMessages').mockReturnValueOnce(pending.promise)
     const reading = store.loadMessages()
+    vi.spyOn(bridge, 'listProjects').mockResolvedValue(
+      ok({ items: [otherProject], nextCursor: null })
+    )
     emitSession(
       SessionSchema.parse({ kind: 'signed-in', subject: otherSubject, email: 'other@example.test' })
     )
     pending.resolve(ok({ items: [message], nextCursor: null }))
     await reading
-    expect(store.getState().projectId).toBeNull()
+    expect(store.getState().projectId).toBe(otherProject.id)
     expect(store.getState().messages).toEqual({ kind: 'idle' })
     expect(store.getState().turn).toBeNull()
   })

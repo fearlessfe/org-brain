@@ -154,8 +154,8 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
             'create-conversation',
             () => bridge.createConversation({ projectId, title, requestId: createBrowserUuid() }),
             (conversation) => {
-              void catalog.loadConversations()
               void catalog.selectConversation(conversation.id)
+              void catalog.loadConversations()
             }
           )
         : Promise.resolve(false)

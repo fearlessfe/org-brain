@@ -7,33 +7,47 @@ import type { AssistantRuntime } from './assistant-runtime'
 import { createProjectSubscription } from './assistant-project-subscription'
 import { createMessageReader } from './assistant-messages'
 import { createAssistantPlanVersions } from './assistant-plan-versions'
+import { createAssistantRecentSelection } from './assistant-recent-selection'
+import { readCatalogPage } from './assistant-catalog-page'
 
 export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoaded: () => void) {
   const { bridge, get, set, read } = runtime
+  const recent = createAssistantRecentSelection(runtime)
   const loadProjects = (more = false) => {
-    const previous = get().projects
+    const { projects: previous, projectId } = get()
     const page = more && previous.kind === 'ready' ? previous.value : null
+    const preferred = projectId ?? recent.read()
     return read(
       'projects',
-      async () => {
-        const result = await bridge.listProjects({
-          limit: 50,
-          cursor: page?.nextCursor ?? undefined
-        })
-        if (result.kind === 'ok' && page) {
-          return {
-            kind: 'ok',
-            value: { ...result.value, items: merge(page.items, result.value.items) }
-          }
-        }
-        return result
-      },
+      () =>
+        readCatalogPage({
+          page,
+          list: (cursor) => bridge.listProjects({ limit: 50, cursor }),
+          complete: (items) => items.some((item) => item.id === preferred),
+          valid: runtime.capture('session')
+        }),
       (projects) => {
         set({ projects })
-        if (projects.kind === 'ready') {
-          const selected = projects.value.items.find((item) => item.id === get().projectId)
-          if (selected) {
-            set({ selectedProject: selected })
+        if (projects.kind !== 'ready') {
+          return
+        }
+        const items = projects.value.items
+        const currentId = get().projectId
+        const selected = items.find((item) => item.id === currentId)
+        if (selected) {
+          set({ selectedProject: selected })
+        } else if (!currentId) {
+          const initial =
+            items.find((item) => item.id === preferred) ??
+            items.reduce<(typeof items)[number] | undefined>(
+              (latest, item) =>
+                !latest || Date.parse(item.updatedAt) > Date.parse(latest.updatedAt)
+                  ? item
+                  : latest,
+              undefined
+            )
+          if (initial) {
+            void selectProject(initial.id)
           }
         }
       },
@@ -41,50 +55,33 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     )
   }
   const loadConversations = (more = false) => {
-    const projectId = get().projectId
+    const { projectId, conversationId, conversations: previous } = get()
     if (!projectId) {
       return Promise.resolve()
     }
-    const previous = get().conversations
     const page = more && previous.kind === 'ready' ? previous.value : null
+    const preferred = conversationId ?? recent.read(projectId)
     return read(
       'conversations',
-      async () => {
-        const result = await bridge.listConversations({
-          projectId,
-          limit: 50,
-          cursor: page?.nextCursor ?? undefined
-        })
-        if (result.kind === 'ok' && page) {
-          return {
-            kind: 'ok',
-            value: { ...result.value, items: merge(page.items, result.value.items) }
-          }
-        }
-        return result
-      },
-      (result) => {
-        const conversations =
-          result.kind === 'ready'
-            ? {
-                ...result,
-                value: {
-                  ...result.value,
-                  items: [
-                    ...result.value.items.filter(isWorkspaceAgentConversation),
-                    ...result.value.items.filter(
-                      (room) => !isWorkspaceAgentConversation(room) && room.title === 'General'
-                    ),
-                    ...result.value.items.filter(
-                      (room) => !isWorkspaceAgentConversation(room) && room.title !== 'General'
-                    )
-                  ]
-                }
-              }
-            : result
+      () =>
+        readCatalogPage({
+          page,
+          list: (cursor) => bridge.listConversations({ projectId, limit: 50, cursor }),
+          complete: (items) =>
+            (!preferred || items.some((item) => item.id === preferred)) &&
+            items.some((item) => item.title === 'General' && !isWorkspaceAgentConversation(item)),
+          valid: runtime.capture()
+        }),
+      (conversations) => {
         set({ conversations })
         if (conversations.kind === 'ready' && !get().conversationId) {
-          const initial = conversations.value.items[0]
+          const items = conversations.value.items
+          const rooms = items.filter((item) => !isWorkspaceAgentConversation(item))
+          const initial =
+            rooms.find((item) => item.id === preferred) ??
+            rooms.find((item) => item.title === 'General') ??
+            rooms[0] ??
+            items[0]
           if (initial) {
             void selectConversation(initial.id)
           }
@@ -198,6 +195,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadMemoryStatus
   })
   const selectProject = async (projectId: ProjectId) => {
+    recent.record(projectId)
     runtime.invalidate('project')
     runtime.close('turn')
     runtime.close('project')
@@ -231,6 +229,14 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     await Promise.all([refreshProject(), watchProject()])
   }
   const selectConversation = async (conversationId: ConversationId) => {
+    const { projectId, conversations } = get()
+    const selected =
+      conversations.kind === 'ready'
+        ? conversations.value.items.find((item) => item.id === conversationId)
+        : undefined
+    if (projectId && (!selected || !isWorkspaceAgentConversation(selected))) {
+      recent.record(conversationId, projectId)
+    }
     runtime.invalidate('conversation')
     runtime.close('turn')
     set({

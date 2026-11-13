@@ -33,8 +33,8 @@ for (const phase of ['extracting', 'streaming'] as const) {
     await signInToProjectAssistant(page)
     const name = `Desktop stop ${phase} ${randomUUID().slice(0, 8)}`
     await createAssistantWorkspace(page, name)
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await page.getByLabel('Conversation title').fill('分阶段停止并重试')
+    await page.getByRole('button', { name: 'New room', exact: true }).click()
+    await page.getByLabel('Room name').fill('分阶段停止并重试')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     const identity = await page.evaluate(async (name) => {
       const api = window.api.projectAssistant

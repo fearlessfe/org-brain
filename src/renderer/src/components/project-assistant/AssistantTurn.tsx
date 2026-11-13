@@ -19,7 +19,7 @@ export function AssistantTurn({
   const completed = state.kind === 'completed'
   const active = isActiveTurn(view.turn)
   return (
-    <div className="space-y-3 pt-4">
+    <div className="space-y-3 pt-6 sm:pt-8">
       {view.savedContextVersion !== null && (
         <p role="status" className="text-sm">
           {translate('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
@@ -33,7 +33,7 @@ export function AssistantTurn({
             {turnLabel(state.kind)}
           </p>
           {view.text && (
-            <div className="w-fit min-w-0 max-w-[90%] rounded-3xl bg-muted px-5 py-3 break-words">
+            <div className="min-w-0 break-words">
               <AssistantMarkdown text={view.text} growing={active} />
             </div>
           )}

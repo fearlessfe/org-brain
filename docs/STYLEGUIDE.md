@@ -47,7 +47,7 @@ The `sidebar` family expands into `--sidebar`, `--sidebar-foreground`, `--sideba
 
 ### Workspace conversation
 
-The workspace conversation uses `conversation-accent` / `conversation-accent-foreground` for user bubbles and the send action. Assistant replies use `muted` / `foreground`. Keep the transcript independently scrollable with a bottom composer. Use the `Textarea` `composer` variant and the `Button` `conversation` variant with `icon-round` size for the send control. Enter sends; Shift+Enter inserts a line break. While a request is active, the send control becomes Stop; keep cancellation in the composer rather than the transcript. Plan creation belongs in the composer action menu, and workspace management stays behind Workspace details.
+Workspace conversations use `primary` / `primary-foreground` for right-aligned user bubbles. Assistant replies and streaming text use `foreground` directly on the conversation canvas. Keep the transcript independently scrollable with a bottom composer. Use the `Textarea` `composer` variant and the `Button` `conversation` variant with `icon-round` size for the send control. Enter sends. Shift+Enter inserts a line break. While a request is active, the send control becomes Stop in the composer. Plan creation belongs in the composer action menu, and workspace management stays behind Workspace details.
 
 ### Git decoration colors
 

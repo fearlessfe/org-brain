@@ -83,8 +83,8 @@ for (const scenario of ['new plan', 'revision'] as const) {
     await context.getByRole('button', { name: 'Save context', exact: true }).click()
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
     await selectAssistantSection(page, 'Conversation')
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await page.getByLabel('Conversation title').fill('方案保存失败恢复')
+    await page.getByRole('button', { name: 'New room', exact: true }).click()
+    await page.getByLabel('Room name').fill('方案保存失败恢复')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     const identity = await page.evaluate(async (name) => {
       const api = window.api.projectAssistant

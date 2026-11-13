@@ -10,23 +10,19 @@ import {
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(!realAssistantEnabled, 'Requires an isolated Auth and project assistant backend')
 
-test('opens the workspace agent and keeps General available after creating a workspace', async ({
+test('opens General and keeps the workspace agent available after creating a workspace', async ({
   orcaPage: page,
   electronApp
 }, info) => {
   await signInToProjectAssistant(page)
   await createAssistantWorkspace(page, `Default room ${randomUUID().slice(0, 8)}`)
   const conversation = page.getByRole('region', { name: 'Conversation', exact: true })
-  const rooms = page.getByRole('navigation', { name: 'Rooms' }).getByRole('button')
-  await expect(rooms).toHaveCount(1)
-  await expect(rooms.first()).toHaveText('General')
-  const agent = page
-    .getByRole('navigation', { name: 'Cloud agent', exact: true })
-    .getByRole('button')
+  const rooms = page.getByRole('navigation', { name: 'Conversations' })
+  const general = rooms.getByRole('button', { name: 'General', exact: true })
+  const agent = rooms.getByRole('button', { name: 'Cloud agent', exact: true })
+  await expect(general).toHaveAttribute('aria-current', 'page')
+  await agent.click()
   await expect(agent).toHaveAttribute('aria-current', 'page')
-  await expect(
-    conversation.getByRole('heading', { name: 'Cloud agent', exact: true })
-  ).toBeVisible()
   await expect(conversation.getByLabel('Message', { exact: true })).toBeEnabled()
   await conversation
     .getByLabel('Message', { exact: true })
@@ -35,8 +31,8 @@ test('opens the workspace agent and keeps General available after creating a wor
   await expect(conversation.getByRole('log').locator('article')).toHaveCount(2, {
     timeout: 120_000
   })
-  await rooms.first().click()
-  await expect(rooms.first()).toHaveAttribute('aria-current', 'page')
+  await general.click()
+  await expect(general).toHaveAttribute('aria-current', 'page')
   await expect(conversation.getByRole('log').locator('article')).toHaveCount(0)
   await agent.click()
   await expect(conversation.getByRole('log').locator('article')).toHaveCount(2)

@@ -85,7 +85,10 @@ describe('project assistant user flows', () => {
     const fixture = createAssistantFixture()
     const create = vi.spyOn(fixture.bridge, 'createProject')
     render(<ProjectAssistantView bridge={fixture.bridge} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }))
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Switch workspace' }), {
+      key: 'Enter'
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New workspace' }))
     const name = screen.getByLabelText('Workspace name')
     const form = name.closest('form')
     expect(form?.querySelectorAll('input, textarea, select')).toHaveLength(1)
@@ -105,7 +108,7 @@ describe('project assistant user flows', () => {
     expect(await screen.findByRole('button', { name: 'Add context' })).toBeInTheDocument()
   })
 
-  it('opens the dedicated cloud agent with a project-scoped chat layout', async () => {
+  it('shows the cloud agent transcript without a conversation heading or Back button', async () => {
     const fixture = createAssistantFixture()
     const agent = ConversationSchema.parse({
       ...conversation,
@@ -130,14 +133,15 @@ describe('project assistant user flows', () => {
         nextCursor: null
       })
     )
-    render(<ProjectAssistantView bridge={fixture.bridge} />)
-    fireEvent.click(await screen.findByRole('combobox'))
-    fireEvent.click(await screen.findByRole('option', { name: project.name }))
+    render(<ProjectAssistantView bridge={fixture.bridge} onClose={vi.fn()} />)
     const entry = await screen.findByRole('button', { name: 'Cloud agent' })
+    fireEvent.click(entry)
     expect(entry).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { name: 'Cloud agent' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Cloud agent' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Back$/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveAttribute('rows', '1')
-    expect(screen.getByText(message.text).closest('article')).toHaveClass('items-end')
+    expect((await screen.findByText(message.text)).closest('article')).toHaveClass('items-end')
+    expect(screen.getByText(message.text)).toHaveClass('bg-primary')
     expect(screen.getByText(reply.text).closest('article')).not.toHaveClass('items-end')
   })
 
@@ -376,8 +380,6 @@ describe('project assistant user flows', () => {
         <ProjectAssistantView bridge={fixture.bridge} />
       </StrictMode>
     )
-    fireEvent.click(await screen.findByRole('combobox'))
-    fireEvent.click(await screen.findByRole('option', { name: project.name }))
     expect(await screen.findByRole('button', { name: 'Workspace details' })).toHaveAttribute(
       'aria-expanded',
       'false'

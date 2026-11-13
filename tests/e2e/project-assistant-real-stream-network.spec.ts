@@ -27,8 +27,8 @@ for (const mode of ['reset', 'silent'] as const) {
       await signInToProjectAssistant(page)
       const name = `Desktop stream ${mode} ${randomUUID().slice(0, 8)}`
       await createAssistantWorkspace(page, name)
-      await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-      await page.getByLabel('Conversation title').fill('生成期间断线恢复')
+      await page.getByRole('button', { name: 'New room', exact: true }).click()
+      await page.getByLabel('Room name').fill('生成期间断线恢复')
       await page.getByRole('button', { name: 'Create', exact: true }).click()
       await signInToProjectAssistant(observer)
       const conversationId = await observer.evaluate(async (projectName) => {

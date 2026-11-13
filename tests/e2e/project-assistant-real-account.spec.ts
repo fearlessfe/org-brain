@@ -109,7 +109,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     await deliver(forged.href, 'error')
     await expect(account).toBeVisible()
     await deliver(signupCallback, 'ok')
-    await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toBeVisible()
     await createAssistantWorkspace(page, projectName)
     await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
@@ -134,10 +134,12 @@ test('confirms email and resets a password through real mail and the desktop cal
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)
     await account.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(account.getByRole('alert')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'New workspace', exact: true })).not.toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Switch workspace', exact: true })
+    ).not.toBeVisible()
     await account.getByLabel('Password', { exact: true }).fill(newPassword)
     await account.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(page.getByRole('button', { name: projectName, exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
     expect(
       await launched.app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows().some((window) => window.isVisible())

@@ -12,5 +12,5 @@ function NavigationContent({ store }: { store: ProjectAssistantStore }) {
   if (state.session.kind !== 'ready' || state.session.value.kind !== 'signed-in') {
     return null
   }
-  return <AssistantWorkspaces store={store} state={state} />
+  return <AssistantWorkspaces key={state.session.value.subject} store={store} state={state} />
 }

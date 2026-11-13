@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowLeft, Ellipsis, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectAssistantBridge, TurnMode } from '@orca-cloud/project-assistant-contract'
@@ -87,41 +87,38 @@ function AssistantViewContent({
       </div>
     )
   }
+  const account = (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={translate('projectAssistant.account', 'Account')}
+            >
+              <UserRound />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{translate('projectAssistant.account', 'Account')}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end">
+        <AssistantAccount
+          store={store}
+          busy={state.pending !== null}
+          email={state.session.value.email}
+        />
+      </PopoverContent>
+    </Popover>
+  )
   return (
     <main
       key={state.session.value.subject}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
       aria-label={translate('projectAssistant.title', 'Workspaces')}
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-2">
-        <AssistantBackButton onClose={onClose} />
-        <h1 className="sr-only">{translate('projectAssistant.title', 'Workspaces')}</h1>
-        <div className="ml-auto">
-          <Popover>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={translate('projectAssistant.account', 'Account')}
-                  >
-                    <UserRound />
-                  </Button>
-                </PopoverTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{translate('projectAssistant.account', 'Account')}</TooltipContent>
-            </Tooltip>
-            <PopoverContent align="end">
-              <AssistantAccount
-                store={store}
-                busy={state.pending !== null}
-                email={state.session.value.email}
-              />
-            </PopoverContent>
-          </Popover>
-        </div>
-      </header>
+      <h1 className="sr-only">{translate('projectAssistant.title', 'Workspaces')}</h1>
       {state.actionError && (
         <div className="border-b border-border p-4">
           <AssistantError error={state.actionError} />
@@ -136,16 +133,24 @@ function AssistantViewContent({
             <AssistantWorkspaces store={store} state={state} />
           </div>
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-2 pb-4">
           {state.selectedProject ? (
-            <WorkspaceContent key={state.selectedProject.id} store={store} state={state} />
+            <WorkspaceContent
+              key={state.selectedProject.id}
+              store={store}
+              state={state}
+              account={account}
+            />
           ) : (
-            <AssistantEmpty>
-              {translate(
-                'projectAssistant.chooseWorkspace',
-                'Choose a workspace or create one to get started.'
-              )}
-            </AssistantEmpty>
+            <>
+              <div className="flex shrink-0 justify-end">{account}</div>
+              <AssistantEmpty>
+                {translate(
+                  'projectAssistant.chooseWorkspace',
+                  'Choose a workspace or create one to get started.'
+                )}
+              </AssistantEmpty>
+            </>
           )}
         </div>
       </div>
@@ -186,10 +191,12 @@ function AssistantViewContent({
 }
 function WorkspaceContent({
   store,
-  state
+  state,
+  account
 }: {
   store: ProjectAssistantStore
   state: AssistantState
+  account: ReactNode
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [tab, setTab] = useState({ conversationId: state.conversationId, value: 'chat' })
@@ -214,8 +221,8 @@ function WorkspaceContent({
   }
   const readOnly = project.status === 'archived'
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-4">
-      <div className="absolute top-0 right-0 z-10">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <header className="flex shrink-0 items-center justify-end gap-1">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -232,14 +239,13 @@ function WorkspaceContent({
             {translate('projectAssistant.workspaceDetails', 'Workspace details')}
           </TooltipContent>
         </Tooltip>
-      </div>
+        {account}
+      </header>
       {detailsOpen && (
-        <div className="pr-10">
-          <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
-        </div>
+        <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
       )}
       {!detailsOpen && project.status === 'archived' && (
-        <p role="status" className="pr-10 text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-muted-foreground">
           {translate(
             'projectAssistant.readOnly',
             'This workspace is archived. Restore it to make changes.'

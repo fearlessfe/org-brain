@@ -10,7 +10,8 @@ import {
   realAssistantEnabled,
   realAssistantEnvironment,
   signInToProjectAssistant,
-  createAssistantWorkspace
+  createAssistantWorkspace,
+  openAssistantWorkspace
 } from './helpers/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
@@ -42,9 +43,9 @@ test('manages context history, project archive and concurrent edits in two clien
   await expect(context.getByText('Context version 3', { exact: true })).toBeVisible()
 
   // A fresh project visit removes the history preview before editing current entries.
-  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click()
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  await page.getByRole('button', { name: projectName, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
   await selectAssistantSection(page, 'Context')
   await context.getByRole('button', { name: 'Edit', exact: true }).click()
   await context.getByLabel('Context text').fill('窗口一尚未保存的背景草稿。')
@@ -52,7 +53,7 @@ test('manages context history, project archive and concurrent edits in two clien
   const companion = await second.launch()
   try {
     await signInToProjectAssistant(companion.page)
-    await companion.page.getByRole('button', { name: projectName, exact: true }).click()
+    await openAssistantWorkspace(companion.page, projectName)
     await selectAssistantSection(companion.page, 'Context')
     const otherContext = companion.page.getByRole('region', {
       name: 'Context',
@@ -108,8 +109,8 @@ test('saves chat context, reviews a proposal, stops and explicitly retries gener
   test.setTimeout(900_000)
   await signInToProjectAssistant(page)
   await createAssistantWorkspace(page, `Desktop chat ${randomUUID().slice(0, 8)}`)
-  await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-  await page.getByLabel('Conversation title').fill('聊天背景和停止验证')
+  await page.getByRole('button', { name: 'New room', exact: true }).click()
+  await page.getByLabel('Room name').fill('聊天背景和停止验证')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   const decision = '项目名称是桌面验收助手，首版只做单人桌面客户端。'
   await page

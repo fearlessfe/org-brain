@@ -5,6 +5,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { test, expect } from './helpers/orca-app'
 import {
+  beginAssistantWorkspace,
   realAssistantEnabled,
   realAssistantEnvironment,
   signInToProjectAssistant,
@@ -25,13 +26,13 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   test.setTimeout(180_000)
   await signInToProjectAssistant(page)
   const name = `Workspace context ${randomUUID().slice(0, 8)}`
-  await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+  await beginAssistantWorkspace(page)
   const nameInput = page.getByLabel('Workspace name', { exact: true })
   const form = page.locator('form').filter({ has: nameInput })
   await expect(form.locator('input, textarea, select')).toHaveCount(1)
   await nameInput.fill(name)
   await form.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toHaveText(name)
   const workspace = await page.evaluate(async (name) => {
     const result = await window.api.projectAssistant.listProjects({ limit: 100 })
     if (result.kind === 'error') {
@@ -88,7 +89,6 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByLabel('Workspace name', { exact: true }).fill(emptyName)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('heading', { name: emptyName, exact: true })).toBeVisible()
   await openAssistantWorkspace(page, renamed)
   await selectAssistantSection(page, 'Context')
   await expect(context.getByText(text, { exact: true })).toBeVisible()

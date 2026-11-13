@@ -24,37 +24,37 @@ export async function signInToProjectAssistant(page: Page) {
   await account.getByLabel('Email', { exact: true }).fill(realAssistantAccount.email)
   await account.getByLabel('Password', { exact: true }).fill(realAssistantAccount.password)
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toBeVisible()
+}
+
+export async function beginAssistantWorkspace(page: Page) {
+  await page.getByRole('button', { name: 'Switch workspace', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New workspace', exact: true }).click()
 }
 
 export async function createAssistantWorkspace(page: Page, name: string) {
-  await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+  await beginAssistantWorkspace(page)
   await page.getByLabel('Workspace name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByLabel('Workspace name', { exact: true })).toHaveCount(0)
-  await expect(
-    page.getByRole('complementary', { name: 'Workspaces', exact: true }).getByRole('combobox')
-  ).toHaveText(name)
+  await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toHaveText(name)
 }
 
 export async function openAssistantWorkspace(page: Page, name: string) {
-  const projects = page.getByRole('complementary', { name: 'Workspaces', exact: true })
-  const picker = projects.getByRole('combobox')
+  const picker = page.getByRole('button', { name: 'Switch workspace', exact: true })
   for (let index = 0; index < 20; index++) {
     await picker.click()
-    const option = page.getByRole('option', { name, exact: true })
+    await expect(page.getByRole('menuitemradio').first()).toBeVisible()
+    const option = page.getByRole('menuitemradio', { name, exact: true })
     if (await option.count()) {
-      await option.click()
+      await option.first().click()
       break
     }
-    await page.keyboard.press('Escape')
-    const more = projects.getByRole('button', { name: 'Load more', exact: true })
+    const more = page.getByRole('menuitem', { name: 'Load more', exact: true })
     if (!(await more.count())) {
       throw new Error(`Workspace not found: ${name}`)
     }
     await more.click()
   }
-  await expect(
-    page.getByRole('complementary', { name: 'Workspaces', exact: true }).getByRole('combobox')
-  ).toHaveText(name)
+  await expect(picker).toHaveText(name)
 }

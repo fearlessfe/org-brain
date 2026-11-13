@@ -61,9 +61,9 @@ test('clears the open project after real membership revocation without signing o
     await expect(context).toBeHidden()
     await expect(page.getByText(text, { exact: true })).toBeHidden()
     await expect(page.getByLabel('Context text')).toBeHidden()
-    await expect(page.getByRole('button', { name: projectName, exact: true })).toBeHidden()
     await expect(page.getByRole('alert')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
+    const picker = page.getByRole('button', { name: 'Switch workspace', exact: true })
+    await expect(picker).not.toHaveText(projectName)
     const denied = await page.evaluate(
       (projectId) => window.api.projectAssistant.getContext({ projectId }),
       identity.projectId

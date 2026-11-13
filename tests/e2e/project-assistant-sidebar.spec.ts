@@ -12,7 +12,7 @@ import { ConversationSchema, MessageSchema } from '@orca-cloud/project-assistant
 
 test.use({ seedTestRepo: false })
 
-test('opens a dedicated workspace agent above rooms and switches between them', async ({
+test('opens recent workspace room history and creates rooms from the workspace picker row', async ({
   orcaPage: page,
   electronApp
 }, info) => {
@@ -44,8 +44,14 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
     projectId: otherProject.id,
     title: 'Design review'
   })
+  const createdRoom = ConversationSchema.parse({
+    ...conversation,
+    id: '30000000-0000-4000-8000-000000000005',
+    title: 'Release review'
+  })
   await electronApp.evaluate(
     ({ ipcMain }, data) => {
+      const rooms = [data.conversation, data.general, data.workspaceAgent]
       ipcMain.removeHandler('project-assistant:invoke')
       ipcMain.handle('project-assistant:invoke', (_event, name, input) => {
         const ok = (value: unknown) => ({ kind: 'ok', value })
@@ -53,18 +59,26 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
           case 'getSession':
             return ok({ kind: 'signed-in', subject: data.subject, email: 'sidebar@example.test' })
           case 'listProjects':
-            return ok({ items: [data.project, data.otherProject], nextCursor: null })
-          case 'listConversations':
             return ok({
-              items:
-                input.projectId === data.project.id
-                  ? [data.conversation, data.general, data.workspaceAgent]
-                  : [data.otherRoom],
+              items: [data.otherProject, { ...data.project, updatedAt: '2026-11-13T00:00:00Z' }],
               nextCursor: null
             })
+          case 'listConversations':
+            return ok({
+              items: input.projectId === data.project.id ? rooms : [data.otherRoom],
+              nextCursor: null
+            })
+          case 'createConversation':
+            rooms.push({ ...data.createdRoom, title: input.title })
+            return ok(rooms.at(-1))
           case 'listMessages':
             return ok({
-              items: input.conversationId === data.workspaceAgent.id ? data.agentMessages : [],
+              items:
+                input.conversationId === data.workspaceAgent.id
+                  ? data.agentMessages
+                  : input.conversationId === data.general.id
+                    ? [{ ...data.message, conversationId: data.general.id }]
+                    : [],
               nextCursor: null
             })
           case 'getContext':
@@ -98,6 +112,8 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
       workspaceAgent,
       agentMessages,
       otherRoom,
+      createdRoom,
+      message,
       context,
       subject
     }
@@ -105,22 +121,34 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
 
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   const sidebar = page.getByRole('complementary', { name: 'Workspaces', exact: true })
-  const picker = sidebar.getByRole('combobox')
+  const picker = sidebar.getByRole('button', { name: 'Switch workspace' })
+  const rooms = sidebar.getByRole('navigation', { name: 'Conversations' })
+  const agent = rooms.getByRole('button', { name: 'Cloud agent', exact: true })
+  const generalEntry = rooms.getByRole('button', { name: 'General', exact: true })
+  const discussion = rooms.getByRole('button', { name: conversation.title, exact: true })
+  const chat = page.getByRole('region', { name: 'Conversation', exact: true })
+  const input = chat.getByLabel('Message', { exact: true })
+  await expect(picker).toHaveText(project.name)
+  await expect(rooms.getByRole('button')).toHaveText(['Cloud agent', 'General', conversation.title])
+  await expect(generalEntry).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText(message.text)).toBeVisible()
+  await expect(chat.getByRole('heading', { name: '# General', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
+  await expect(sidebar.getByRole('heading', { name: /^(Workspaces|Rooms)$/ })).toHaveCount(0)
+  await expect(sidebar.getByRole('button', { name: 'New conversation' })).toHaveCount(0)
   await picker.click()
-  await page.getByRole('option', { name: project.name, exact: true }).click()
-  const rooms = sidebar.getByRole('navigation', { name: 'Rooms' }).getByRole('button')
-  await expect(rooms).toHaveText(['General', conversation.title])
-  const agent = sidebar
-    .getByRole('navigation', { name: 'Cloud agent', exact: true })
-    .getByRole('button')
+  await page.getByRole('menuitem', { name: 'New workspace', exact: true }).click()
+  const workspaceName = sidebar.getByRole('textbox', { name: 'Workspace name' })
+  await expect(workspaceName).toBeFocused()
+  await workspaceName.press('Escape')
+  await expect(workspaceName).toHaveCount(0)
+  await agent.click()
   await expect(agent).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('heading', { name: 'Cloud agent', exact: true })).toBeVisible()
+  await expect(chat.getByRole('heading', { name: 'Cloud agent', exact: true })).toHaveCount(0)
   await expect(page.getByText('Summarize our current decisions.')).toBeVisible()
   await expect(
     page.getByText('I will use the saved context and discussions from this workspace.')
   ).toBeVisible()
-  const chat = page.getByRole('region', { name: 'Conversation', exact: true })
-  const input = chat.getByLabel('Message', { exact: true })
   await expect(input).toHaveAttribute('rows', '1')
   await expect(chat.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Context', exact: true })).toHaveCount(0)
@@ -141,30 +169,47 @@ test('opens a dedicated workspace agent above rooms and switches between them', 
   await input.fill('First line\nSecond line\nThird line')
   await expect(input).toHaveValue('First line\nSecond line\nThird line')
   await input.fill('')
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.evaluate(() => window.__store?.getState().updateSettingsOrThrow({ theme: 'dark' }))
+  await expect(page.locator('html')).toHaveClass(/dark/)
   await page.screenshot({ path: info.outputPath('chat-dark.png') })
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.evaluate(() => window.__store?.getState().updateSettingsOrThrow({ theme: 'light' }))
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.getByRole('button', { name: 'Workspace details', exact: true }).click()
   await selectAssistantSection(page, 'Context')
-  await rooms.last().click()
-  await expect(rooms.last()).toHaveAttribute('aria-current', 'page')
-  await expect(
-    page.getByRole('heading', { name: `# ${conversation.title}`, exact: true })
-  ).toBeVisible()
+  await discussion.click()
+  await expect(discussion).toHaveAttribute('aria-current', 'page')
+  await expect(chat.getByRole('log').locator('article')).toHaveCount(0)
+  await expect(input).toBeEnabled()
   await page.screenshot({ path: info.outputPath('chat-empty.png') })
   await agent.click()
-  await expect(page.getByRole('heading', { name: 'Cloud agent', exact: true })).toBeVisible()
-  await expect(page.getByLabel('Message', { exact: true })).toBeEnabled()
+  await expect(chat.getByText('Summarize our current decisions.')).toBeVisible()
+  await expect(input).toBeEnabled()
   await picker.click()
-  await page.getByRole('option', { name: otherProject.name, exact: true }).click()
-  await expect(rooms).toHaveText(['Design review'])
+  await page.getByRole('menuitemradio', { name: otherProject.name, exact: true }).click()
+  await expect(rooms.getByRole('button')).toHaveText(['Design review'])
   await expect(agent).toHaveCount(0)
   await expect(picker).toHaveText(otherProject.name)
   await expect(page.getByLabel('Message', { exact: true })).toBeEnabled()
   await picker.click()
-  await page.getByRole('option', { name: project.name, exact: true }).click()
-  await expect(rooms).toHaveText(['General', conversation.title])
-  await expect(page.getByText('Summarize our current decisions.')).toBeVisible()
+  await page.getByRole('menuitemradio', { name: project.name, exact: true }).click()
+  await expect(discussion).toHaveAttribute('aria-current', 'page')
+  await expect(input).toBeEnabled()
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click()
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await expect(discussion).toHaveAttribute('aria-current', 'page')
+  const addRoom = sidebar.getByRole('button', { name: 'New room', exact: true })
+  await addRoom.click()
+  const roomName = sidebar.getByRole('textbox', { name: 'Room name' })
+  await expect(roomName).toBeFocused()
+  await roomName.fill(createdRoom.title)
+  await roomName.press('Enter')
+  await expect(roomName).toHaveCount(0)
+  await expect(rooms.getByRole('button', { name: createdRoom.title })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
+  await expect(input).toBeEnabled()
+  await input.click()
   expect(
     await electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().some((window) => window.isVisible())

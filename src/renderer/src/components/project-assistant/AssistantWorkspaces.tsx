@@ -1,17 +1,19 @@
-import { Plus } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { Project } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { AssistantRooms } from './AssistantRooms'
 import { translate } from '@/i18n/i18n'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
@@ -26,51 +28,154 @@ export function AssistantWorkspaces({
   state: AssistantState
 }) {
   const id = useId()
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<'workspace' | 'room' | null>(null)
+  const [roomProjectId, setRoomProjectId] = useState(state.projectId)
+  if (roomProjectId !== state.projectId) {
+    setRoomProjectId(state.projectId)
+    if (creating === 'room') {
+      setCreating(null)
+    }
+  }
   const [name, setName] = useState('')
+  const picker = useRef<HTMLButtonElement>(null)
+  const newRoom = useRef<HTMLButtonElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const busy = state.pending !== null
+  const selected = state.selectedProject
+  const newRoomLabel = translate('projectAssistant.newRoom', 'New room')
+  const beginCreating = (kind: 'workspace' | 'room') => {
+    setName('')
+    setCreating(kind)
+  }
+  const closeForm = () => {
+    setCreating(null)
+    const trigger = creating === 'room' ? newRoom : picker
+    trigger.current?.focus()
+  }
   return (
     <aside
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scrollbar-sleek p-3"
-      aria-label={translate('projectAssistant.workspaces', 'Workspaces')}
+      aria-label={translate('projectAssistant.title', 'Workspaces')}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">
-          {translate('projectAssistant.workspaces', 'Workspaces')}
-        </h2>
+      <div className="flex items-center gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={picker}
+              variant="outline"
+              size="sm"
+              className="min-w-0 flex-1 justify-between"
+              aria-label={translate('projectAssistant.switchWorkspace', 'Switch workspace')}
+              aria-describedby={`${id}-workspace`}
+            >
+              <span id={`${id}-workspace`} className="truncate">
+                {selected?.name ??
+                  translate('projectAssistant.selectWorkspace', 'Select workspace')}
+              </span>
+              <ChevronDown className="size-4 text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            className="max-w-(--radix-dropdown-menu-content-available-width)"
+            onCloseAutoFocus={(event) => {
+              if (creating === 'workspace') {
+                event.preventDefault()
+                nameInput.current?.focus()
+              }
+            }}
+          >
+            <DropdownMenuItem disabled={busy} onSelect={() => beginCreating('workspace')}>
+              <Plus />
+              {translate('projectAssistant.newWorkspace', 'New workspace')}
+            </DropdownMenuItem>
+            {state.projects.kind === 'ready' && state.projects.value.items.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup
+                  value={state.projectId ?? ''}
+                  onValueChange={(value) => {
+                    const projects = state.projects
+                    if (projects.kind === 'ready') {
+                      const project = projects.value.items.find((item) => item.id === value)
+                      if (project && project.id !== state.projectId) {
+                        setCreating(null)
+                        void store.selectProject(project.id)
+                      }
+                    }
+                  }}
+                >
+                  {state.projects.value.items.map((project) => (
+                    <DropdownMenuRadioItem key={project.id} value={project.id}>
+                      <span className="truncate">{project.name}</span>
+                      {project.status === 'archived' && (
+                        <span className="text-muted-foreground">
+                          {translate('projectAssistant.archived', 'Archived')}
+                        </span>
+                      )}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                {state.projects.value.nextCursor && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void store.loadProjects(true)
+                    }}
+                  >
+                    {translate('projectAssistant.loadMore', 'Load more')}
+                  </DropdownMenuItem>
+                )}
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
+              ref={newRoom}
               variant="ghost"
               size="icon-sm"
-              disabled={busy}
-              aria-label={translate('projectAssistant.newWorkspace', 'New workspace')}
-              onClick={() => setCreating(!creating)}
+              disabled={busy || !selected || selected.status === 'archived'}
+              aria-label={newRoomLabel}
+              aria-expanded={creating === 'room'}
+              onClick={() => (creating === 'room' ? closeForm() : beginCreating('room'))}
             >
               <Plus />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={4}>
-            {translate('projectAssistant.newWorkspace', 'New workspace')}
+            {newRoomLabel}
           </TooltipContent>
         </Tooltip>
       </div>
       {creating && (
         <form
+          key={creating}
           className="space-y-3"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) {
+              event.stopPropagation()
+              closeForm()
+            }
+          }}
           onSubmit={async (event) => {
             event.preventDefault()
-            if (await store.createWorkspace(name)) {
-              setName('')
-              setCreating(false)
+            const created = await (creating === 'workspace'
+              ? store.createWorkspace(name)
+              : store.createConversation(name))
+            if (created) {
+              closeForm()
             }
           }}
         >
           <div className="space-y-2">
             <Label htmlFor={`${id}-name`}>
-              {translate('projectAssistant.workspaceName', 'Workspace name')}
+              {creating === 'workspace'
+                ? translate('projectAssistant.workspaceName', 'Workspace name')
+                : translate('projectAssistant.roomName', 'Room name')}
             </Label>
             <Input
+              ref={nameInput}
               id={`${id}-name`}
               value={name}
               required
@@ -83,7 +188,7 @@ export function AssistantWorkspaces({
             <Button type="submit" disabled={busy || !name.trim()}>
               {translate('projectAssistant.create', 'Create')}
             </Button>
-            <Button variant="ghost" type="button" onClick={() => setCreating(false)}>
+            <Button variant="ghost" type="button" disabled={busy} onClick={closeForm}>
               {translate('projectAssistant.cancel', 'Cancel')}
             </Button>
           </div>
@@ -95,63 +200,19 @@ export function AssistantWorkspaces({
           void store.loadProjects()
         }}
       >
-        {(page) => (
-          <>
-            {page.items.length === 0 && (
-              <AssistantEmpty>
-                {translate(
-                  'projectAssistant.noWorkspaces',
-                  'Create a workspace to start a conversation.'
-                )}
-              </AssistantEmpty>
-            )}
-            {page.items.length > 0 && (
-              <Select
-                value={state.projectId ?? ''}
-                onValueChange={(value) => {
-                  const project = page.items.find((item) => item.id === value)
-                  if (project) {
-                    void store.selectProject(project.id)
-                  }
-                }}
-              >
-                <SelectTrigger
-                  className="w-full"
-                  aria-label={translate('projectAssistant.switchWorkspace', 'Switch workspace')}
-                >
-                  <SelectValue
-                    placeholder={translate('projectAssistant.workspaces', 'Workspaces')}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {page.items.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {project.name}
-                      {project.status === 'archived'
-                        ? ` · ${translate('projectAssistant.archived', 'Archived')}`
-                        : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {page.nextCursor && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  void store.loadProjects(true)
-                }}
-              >
-                {translate('projectAssistant.loadMore', 'Load more')}
-              </Button>
-            )}
-          </>
-        )}
+        {(page) =>
+          page.items.length === 0 &&
+          !creating && (
+            <AssistantEmpty>
+              {translate(
+                'projectAssistant.noWorkspaces',
+                'Create a workspace to start a conversation.'
+              )}
+            </AssistantEmpty>
+          )
+        }
       </AssistantResource>
-      {state.selectedProject && (
-        <AssistantRooms key={state.projectId} store={store} state={state} />
-      )}
+      {selected && <AssistantRooms store={store} state={state} />}
     </aside>
   )
 }

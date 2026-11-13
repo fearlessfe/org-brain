@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createProjectAssistantStore, type ProjectAssistantStore } from './project-assistant-store'
 import {
@@ -6,19 +7,31 @@ import {
   deferred,
   ok,
   otherProject,
-  project
+  project,
+  message,
+  otherSubject
 } from './assistant.test-fixture'
 import {
   ConversationSchema,
+  PageCursorSchema,
+  SessionSchema,
   type OperationOutput,
   type Result
 } from '@orca-cloud/project-assistant-contract'
 
 let store: ProjectAssistantStore | undefined
-afterEach(() => store?.dispose())
+afterEach(() => {
+  store?.dispose()
+  localStorage.clear()
+})
 
-it('opens the reserved agent before General and ignores an ordinary room with the same name', async () => {
+it('opens General automatically in the most recently updated workspace', async () => {
   const { bridge } = createAssistantFixture()
+  const general = ConversationSchema.parse({
+    ...conversation,
+    id: '30000000-0000-4000-8000-000000000003',
+    title: 'General'
+  })
   const agent = ConversationSchema.parse({
     ...conversation,
     id: '30000000-0000-4000-8000-000000000002',
@@ -27,14 +40,72 @@ it('opens the reserved agent before General and ignores an ordinary room with th
   })
   vi.spyOn(bridge, 'listConversations').mockResolvedValue(
     ok({
-      items: [{ ...conversation, title: 'Workspace agent' }, agent],
+      items: [agent, conversation, general],
+      nextCursor: null
+    })
+  )
+  vi.spyOn(bridge, 'listProjects').mockResolvedValue(
+    ok({
+      items: [otherProject, { ...project, updatedAt: '2026-11-13T00:00:00Z' }],
       nextCursor: null
     })
   )
   store = createProjectAssistantStore(bridge)
   await store.start()
+  await vi.waitFor(() => {
+    expect(store?.getState().projectId).toBe(project.id)
+    expect(store?.getState().conversationId).toBe(general.id)
+  })
+})
+
+it('restores a room from a later catalog page and keeps the selection scoped to its account', async () => {
+  const { bridge, emitSession } = createAssistantFixture()
+  const general = ConversationSchema.parse({
+    ...conversation,
+    id: '30000000-0000-4000-8000-000000000003',
+    title: 'General'
+  })
+  const projects = vi.spyOn(bridge, 'listProjects').mockImplementation(async ({ cursor }) =>
+    ok({
+      items: cursor ? [project] : [{ ...otherProject, updatedAt: '2026-11-13T00:00:00Z' }],
+      nextCursor: cursor ? null : PageCursorSchema.parse('more-projects')
+    })
+  )
+  vi.spyOn(bridge, 'listConversations').mockImplementation(async ({ projectId, cursor }) =>
+    ok({
+      items: projectId !== project.id ? [] : cursor ? [conversation] : [general],
+      nextCursor: projectId === project.id && !cursor ? PageCursorSchema.parse('more-rooms') : null
+    })
+  )
+  vi.spyOn(bridge, 'listMessages').mockImplementation(async ({ conversationId }) =>
+    ok({ items: conversationId === conversation.id ? [message] : [], nextCursor: null })
+  )
+  store = createProjectAssistantStore(bridge)
+  await store.start()
+  await vi.waitFor(() => expect(store?.getState().projectId).toBe(otherProject.id))
   await store.selectProject(project.id)
-  await vi.waitFor(() => expect(store?.getState().conversationId).toBe(agent.id))
+  await store.loadConversations(true)
+  await store.selectConversation(conversation.id)
+  store.dispose()
+  store = createProjectAssistantStore(bridge)
+  await store.start()
+  await vi.waitFor(() => {
+    expect(store?.getState().projectId).toBe(project.id)
+    expect(store?.getState().conversationId).toBe(conversation.id)
+    expect(store?.getState().messages).toMatchObject({ kind: 'ready', value: { items: [message] } })
+  })
+  expect(projects).toHaveBeenCalledWith(expect.objectContaining({ cursor: 'more-projects' }))
+  emitSession(
+    SessionSchema.parse({
+      kind: 'signed-in',
+      subject: otherSubject,
+      email: 'other@example.test'
+    })
+  )
+  await vi.waitFor(() => {
+    expect(store?.getState().projectId).toBe(otherProject.id)
+    expect(store?.getState().conversationId).toBeNull()
+  })
 })
 
 it('opens the initial discussion after creating a workspace without a second create request', async () => {

@@ -9,6 +9,7 @@ import { createRestartSession } from './helpers/orca-restart'
 import { waitForProjectAssistantAnswer } from './helpers/project-assistant-generation'
 
 import {
+  createAssistantWorkspace,
   realAssistantEnabled,
   realAssistantAccount,
   realAssistantEnvironment
@@ -52,11 +53,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
     await account.getByLabel('Password', { exact: true }).fill(password)
   }
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'New workspace', exact: true }).click()
-  await page.getByLabel('Workspace name', { exact: true }).fill(projectName)
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(page.getByRole('heading', { name: projectName })).toBeVisible()
+  await createAssistantWorkspace(page, projectName)
 
   await selectAssistantSection(page, 'Context')
   const context = page.getByRole('region', { name: 'Context', exact: true })
@@ -74,8 +71,8 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await expect(context.getByRole('status')).toContainText('Context saved as version 2')
 
   await selectAssistantSection(page, 'Conversation')
-  await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-  await page.getByLabel('Conversation title').fill('客户端方案验证')
+  await page.getByRole('button', { name: 'New room', exact: true }).click()
+  await page.getByLabel('Room name').fill('客户端方案验证')
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   await beginAssistantPlan(page)
   await page.getByLabel('Plan title', { exact: true }).fill('客户端 MVP 验收方案')
@@ -139,12 +136,12 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await account.getByLabel('Email', { exact: true }).fill(email)
   await account.getByLabel('Password', { exact: true }).fill(password)
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.getByRole('button', { name: projectName, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
   await selectAssistantSection(page, 'Context')
   await expect(context.getByText(corrected, { exact: true })).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  await page.getByRole('button', { name: projectName, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
   await selectAssistantSection(page, 'Plans')
   await plans.getByRole('button', { name: '客户端 MVP 验收方案', exact: true }).click()
   await expect(plans.getByText('Plan v2 · context v2', { exact: true })).toBeVisible()
@@ -165,14 +162,13 @@ test('keeps the project assistant session across an Electron restart', async ({}
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'New workspace', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toBeVisible()
     await session.close(launched.app)
     launched = await session.launch()
     await launched.page.getByRole('button', { name: 'Workspaces', exact: true }).click()
     await expect(
-      launched.page.getByRole('button', { name: 'New workspace', exact: true })
+      launched.page.getByRole('button', { name: 'Switch workspace', exact: true })
     ).toBeVisible()
-    await expect(launched.page.getByRole('button', { name: /^Desktop MVP / }).first()).toBeVisible()
     expect(
       await launched.app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows().some((window) => window.isVisible())

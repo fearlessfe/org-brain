@@ -1,13 +1,14 @@
 import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
 import { useEffect, useRef } from 'react'
-import { Bot } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
+import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantMarkdown } from './AssistantMarkdown'
+import { AssistantTurn } from './AssistantTurn'
 
 export function AssistantChat({
   store,
@@ -39,7 +40,7 @@ export function AssistantChat({
     if (followLatest.current && transcript.current) {
       transcript.current.scrollTop = transcript.current.scrollHeight
     }
-  }, [latestMessage, state.turn])
+  }, [state.conversationId, latestMessage, state.turn])
   return (
     <section
       className="flex min-h-0 flex-1 flex-col"
@@ -47,10 +48,7 @@ export function AssistantChat({
     >
       {!state.conversationId ? (
         <AssistantEmpty>
-          {translate(
-            'projectAssistant.startConversation',
-            'Choose or create a conversation. Saved context carries across conversations in this workspace.'
-          )}
+          {translate('projectAssistant.startConversation', 'Choose or create a room.')}
         </AssistantEmpty>
       ) : (
         <>
@@ -62,19 +60,7 @@ export function AssistantChat({
               followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
             }}
           >
-            <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-2 pb-8 sm:px-6">
-              {room && (
-                <div className="flex flex-col items-center gap-2 py-8 sm:py-10">
-                  <div className="flex size-12 items-center justify-center rounded-full bg-muted text-foreground">
-                    <Bot className="size-6" />
-                  </div>
-                  <h3 className="text-sm font-semibold">
-                    {workspaceAgent
-                      ? translate('projectAssistant.workspaceAgent', 'Cloud agent')
-                      : `# ${room.title}`}
-                  </h3>
-                </div>
-              )}
+            <div className="mx-auto w-full max-w-4xl px-2 pt-4 pb-6 sm:px-6">
               <AssistantResource
                 resource={state.messages}
                 retry={() => {
@@ -84,28 +70,15 @@ export function AssistantChat({
                 {(page) => (
                   <>
                     {state.messageHistory === 'legacy' && page.nextCursor && (
-                      <p role="status" className="text-sm text-muted-foreground">
+                      <p role="status" className="mb-6 text-sm text-muted-foreground">
                         {translate(
                           'projectAssistant.legacyMessages',
                           'This server loads messages from the beginning. Load later messages to reach the latest turn and its controls.'
                         )}
                       </p>
                     )}
-                    {page.items[0] && (
-                      <time
-                        className="mb-6 text-center text-xs text-muted-foreground"
-                        dateTime={page.items[0].createdAt}
-                      >
-                        {new Date(page.items[0].createdAt).toLocaleString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit'
-                        })}
-                      </time>
-                    )}
                     <div
-                      className="space-y-5"
+                      className="space-y-6 sm:space-y-8"
                       role="log"
                       aria-label={translate('projectAssistant.messages', 'Messages')}
                       aria-live="off"
@@ -134,11 +107,11 @@ export function AssistantChat({
                               </time>
                             </div>
                             {fromUser ? (
-                              <p className="min-w-0 max-w-[85%] rounded-3xl bg-conversation-accent px-5 py-3 text-sm break-words whitespace-pre-wrap text-conversation-accent-foreground">
+                              <p className="min-w-0 max-w-[85%] rounded-3xl bg-primary px-5 py-3 text-sm break-words whitespace-pre-wrap text-primary-foreground">
                                 {message.text}
                               </p>
                             ) : (
-                              <div className="min-w-0 max-w-[90%] rounded-3xl bg-muted px-5 py-3 break-words">
+                              <div className="w-full min-w-0 break-words">
                                 <AssistantMarkdown text={message.text} />
                               </div>
                             )}
@@ -146,19 +119,11 @@ export function AssistantChat({
                         )
                       })}
                     </div>
-                    {page.items.length === 0 && (
-                      <div className="flex flex-1 items-center pb-8">
-                        <div className="max-w-lg rounded-3xl bg-muted px-5 py-3 text-sm">
-                          {translate(
-                            'projectAssistant.noMessages',
-                            'Start with what you want to achieve and any constraints.'
-                          )}
-                        </div>
-                      </div>
-                    )}
                     {page.nextCursor && (
                       <Button
                         variant="outline"
+                        size="sm"
+                        className="mt-6"
                         onClick={() => {
                           void store.loadMessages(true)
                         }}
@@ -189,6 +154,3 @@ export function AssistantChat({
     </section>
   )
 }
-
-import { AssistantComposer } from './AssistantComposer'
-import { AssistantTurn } from './AssistantTurn'

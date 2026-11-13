@@ -32,8 +32,8 @@ for (const round of [1, 2, 3]) {
     await context.getByRole('button', { name: 'Save context', exact: true }).click()
     await expect(context.getByText('Context version 1', { exact: true })).toBeVisible()
     await selectAssistantSection(page, 'Conversation')
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await page.getByLabel('Conversation title').fill('背景变更期间生成方案')
+    await page.getByRole('button', { name: 'New room', exact: true }).click()
+    await page.getByLabel('Room name').fill('背景变更期间生成方案')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     const identity = await page.evaluate(async (projectName) => {

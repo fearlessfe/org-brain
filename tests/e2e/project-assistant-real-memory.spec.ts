@@ -50,8 +50,8 @@ test('uses sourced semantic memory, removes deleted context, and reindexes a res
       await expect(context.getByText('Context version 3', { exact: true })).toBeVisible()
     }
     await selectAssistantSection(page, 'Conversation')
-    await page.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await page.getByLabel('Conversation title').fill(`记忆核对 v${version}`)
+    await page.getByRole('button', { name: 'New room', exact: true }).click()
+    await page.getByLabel('Room name').fill(`记忆核对 v${version}`)
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await beginAssistantPlan(page)
     const title = `语义记忆方案 v${version}`

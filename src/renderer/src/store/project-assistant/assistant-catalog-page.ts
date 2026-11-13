@@ -1,0 +1,31 @@
+import type { OperationOutput, Result } from '@orca-cloud/project-assistant-contract'
+
+type PageCursor = NonNullable<OperationOutput<'listProjects'>['nextCursor']>
+type CatalogPage<T> = { items: T[]; nextCursor: PageCursor | null }
+
+export async function readCatalogPage<T extends { id: string }>({
+  page,
+  list,
+  complete,
+  valid
+}: {
+  page: CatalogPage<T> | null
+  list: (cursor?: PageCursor) => Promise<Result<CatalogPage<T>>>
+  complete: (items: T[]) => boolean
+  valid: () => boolean
+}): Promise<Result<CatalogPage<T>>> {
+  const items = new Map(page?.items.map((item) => [item.id, item]))
+  let result = await list(page?.nextCursor ?? undefined)
+  while (result.kind === 'ok') {
+    for (const item of result.value.items) {
+      items.set(item.id, item)
+    }
+    const { nextCursor } = result.value
+    const loaded = [...items.values()]
+    if (page || !nextCursor || !valid() || complete(loaded)) {
+      return { kind: 'ok', value: { items: loaded, nextCursor } }
+    }
+    result = await list(nextCursor)
+  }
+  return result
+}
