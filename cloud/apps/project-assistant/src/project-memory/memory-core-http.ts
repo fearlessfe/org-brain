@@ -18,9 +18,14 @@ const EnvelopeSchema = z.object({ code: z.number().int(), data: z.unknown().opti
 
 export function createMemoryCoreHttp(config: ValidMemoryCoreConfig) {
   return async function request(
-    path: '/health' | `/v3/conversation/${'add' | 'query' | 'search' | 'delete'}`,
+    path:
+      | '/health'
+      | `/v3/conversation/${'add' | 'query' | 'search' | 'delete'}`
+      | `/v3/meta/${string}`
+      | `/v3/internal/orca-workspace/${'reconcile' | 'user-key'}`,
     payload: unknown,
-    signal: AbortSignal
+    signal: AbortSignal,
+    userKey?: string
   ): Promise<unknown> {
     const deadline = AbortSignal.timeout(config.timeoutMs)
     const combined = AbortSignal.any([signal, deadline])
@@ -30,6 +35,7 @@ export function createMemoryCoreHttp(config: ValidMemoryCoreConfig) {
         headers: {
           Authorization: `Bearer ${config.apiKey}`,
           'x-tdai-service-id': config.serviceId,
+          ...(userKey ? { 'x-tdai-user-key': userKey } : {}),
           'Content-Type': 'application/json'
         },
         body: payload === undefined ? undefined : JSON.stringify(payload),

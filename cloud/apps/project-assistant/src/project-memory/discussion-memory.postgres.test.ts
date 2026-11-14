@@ -22,7 +22,7 @@ import { domainTransaction } from '../postgres/domain-transaction.js'
 import { requireProject } from '../project-domain/project-access.js'
 import { verifyDiscussionRecords } from './discussion-sources.js'
 import { createMemorySyncWorker } from './memory-sync-worker.js'
-import { createMemoryRecall } from './memory-recall.js'
+import { createMemoryRecall, verifyMemoryRecords } from './memory-recall.js'
 import { createContextRoutes } from '../http/context-routes.js'
 
 describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
@@ -183,9 +183,9 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         readProject: (input) =>
           domainTransaction(db.applicationPool, (client) => requireProject({ ...input, client })),
         readCompletedTurns: async () => [],
-        verifyDiscussionRecords: (input) =>
+        verifyMemoryRecords: (input) =>
           domainTransaction(db.applicationPool, (client) =>
-            verifyDiscussionRecords({ ...input, client })
+            verifyMemoryRecords({ ...input, client })
           )
       })
       const snapshot = ok(

@@ -3,3 +3,7 @@ COPY apply-router-patch.mjs router-patch.json LICENSE.upstream /app/orca-patch/
 RUN node /app/orca-patch/apply-router-patch.mjs
 COPY orca-semantic.ts /app/src/gateway/orca-semantic.ts
 COPY verify-vector-store.mjs /app/orca-patch/verify-vector-store.mjs
+COPY apply-workspace-patch.mjs workspace-patch.json owner-patch.json /app/orca-patch/
+RUN node /app/orca-patch/apply-workspace-patch.mjs
+COPY orca-workspace.ts /app/src/gateway/orca-workspace.ts
+COPY verify-workspace-store.mjs /app/orca-patch/verify-workspace-store.mjs

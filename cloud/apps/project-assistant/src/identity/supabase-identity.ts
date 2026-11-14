@@ -6,12 +6,14 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { jwtVerify } from 'jose'
 import { z } from 'zod'
+import { AccountDirectoryConfigSchema, createAccountDirectory } from './account-directory.js'
 
 const ConfigSchema = z
   .object({
     issuer: z.string().url(),
     audience: z.literal('authenticated'),
-    jwtSecret: z.string().min(32)
+    jwtSecret: z.string().min(32),
+    directory: AccountDirectoryConfigSchema.optional()
   })
   .strict()
 
@@ -35,7 +37,14 @@ export function loadIdentityConfig(env: NodeJS.ProcessEnv): IdentityConfig {
   return parseConfig({
     issuer: env.PROJECT_ASSISTANT_AUTH_ISSUER,
     audience: env.PROJECT_ASSISTANT_AUTH_AUDIENCE,
-    jwtSecret: env.PROJECT_ASSISTANT_AUTH_JWT_SECRET
+    jwtSecret: env.PROJECT_ASSISTANT_AUTH_JWT_SECRET,
+    directory:
+      env.PROJECT_ASSISTANT_AUTH_DIRECTORY_URL || env.PROJECT_ASSISTANT_AUTH_DIRECTORY_API_KEY
+        ? {
+            url: env.PROJECT_ASSISTANT_AUTH_DIRECTORY_URL,
+            apiKey: env.PROJECT_ASSISTANT_AUTH_DIRECTORY_API_KEY
+          }
+        : undefined
   })
 }
 
@@ -55,6 +64,7 @@ export function unauthenticated(): Result<never> {
 export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityVerifier {
   const config = parseConfig(input)
   const key = new TextEncoder().encode(config.jwtSecret)
+  const directory = config.directory ? createAccountDirectory(config.directory) : undefined
   return {
     async verifyAccessToken(token) {
       if (token.length > 8192 || !token) return unauthenticated()
@@ -72,6 +82,11 @@ export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityV
           !claims.success ||
           claims.data.iat > Math.floor(Date.now() / 1000) ||
           claims.data.exp <= claims.data.iat
+        )
+          return unauthenticated()
+        if (
+          directory &&
+          (await directory(claims.data.sub, new AbortController().signal)).status !== 'active'
         )
           return unauthenticated()
         return {

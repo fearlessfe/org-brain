@@ -7,12 +7,14 @@ import {
   SubjectSchema,
   VersionSchema,
   type Identity,
-  type ProjectId
+  type ProjectId,
+  type Subject
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { getContextVersion } from '../project-context/context-versions.js'
 import { fail } from '../project-domain/domain-error.js'
+import { requireProject } from '../project-domain/project-access.js'
 import { hasUnindexedDiscussion } from './discussion-sources.js'
 
 export { MemoryFailureSchema } from '@orca-cloud/project-assistant-contract'
@@ -33,6 +35,18 @@ export const bindingColumns = `id, project_id AS "projectId", subject,
   context_version AS "contextVersion", record, state, remote_ids AS "remoteIds",
   failure_reason AS "failureReason", attempts`
 export type MemoryTransaction = { client: PoolClient; identity: Identity; projectId: ProjectId }
+
+export async function readMemorySourceSubject(input: MemoryTransaction) {
+  const project = await requireProject(input)
+  const result = await input.client.query<Record<string, unknown>>(
+    `SELECT subject FROM project_assistant.context_sync_outbox
+     WHERE project_id=$1 AND context_version=$2`,
+    [input.projectId, project.contextVersion]
+  )
+  return result.rows.length === 0
+    ? project.owner
+    : z.object({ subject: SubjectSchema }).parse(result.rows[0]).subject
+}
 
 export async function prepareMemorySources(input: MemoryTransaction) {
   const context = await getContextVersion(input)
@@ -89,18 +103,19 @@ export async function prepareMemorySources(input: MemoryTransaction) {
   return context
 }
 
-export async function readMemoryStatus(input: MemoryTransaction) {
+export async function readMemoryStatus(input: MemoryTransaction & { sourceSubject?: Subject }) {
   const context = await getContextVersion(input)
+  const subject = input.sourceSubject ?? (await readMemorySourceSubject(input))
   const result = await input.client.query<Record<string, unknown>>(
     `SELECT ${bindingColumns} FROM project_assistant.memory_bindings
      WHERE project_id=$1 AND subject=$2 AND context_version=$3`,
-    [input.projectId, input.identity.subject, context.version]
+    [input.projectId, subject, context.version]
   )
   const bindings = result.rows.map((row) => MemoryBindingSchema.parse(row))
   const obsolete = await input.client.query<Record<string, unknown>>(
     `SELECT count(*) AS pending,max(failure_reason) AS reason FROM project_assistant.memory_bindings
      WHERE project_id=$1 AND subject=$2 AND context_version<>$3 AND state<>'retired'`,
-    [input.projectId, input.identity.subject, context.version]
+    [input.projectId, subject, context.version]
   )
   const pending = z
     .object({
@@ -121,7 +136,7 @@ export async function readMemoryStatus(input: MemoryTransaction) {
     bindings.filter((binding) => binding.record.sources.every((source) => !('kind' in source)))
       .length !== context.entries.length ||
     bindings.some((binding) => binding.state !== 'synced') ||
-    (await hasUnindexedDiscussion({ ...input, version: context.version }))
+    (await hasUnindexedDiscussion({ ...input, sourceSubject: subject, version: context.version }))
   )
     return { kind: 'pending' as const, contextVersion: context.version, cleanup }
   return { kind: 'synced' as const, contextVersion: context.version, cleanup }

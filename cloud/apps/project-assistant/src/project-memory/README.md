@@ -128,3 +128,30 @@ These fixtures test persistence/transport, not actual vector ranking. Real clien
 The dedicated workspace agent and General remain separate conversations. Their completed user and assistant messages use the same discussion-memory pipeline as ordinary rooms. PostgreSQL stores the original messages. The sync worker sends sourced discussion chunks to the configured MemoryCore service, and generation verifies recalled quotations against their original messages before using them. The workspace UUID and authenticated subject define memory scope; room and agent identities remain in source attribution.
 
 An agent suggestion is unconfirmed discussion. It becomes formal context only through the existing confirmed extraction, manual save, or accepted proposal. Only discussions in the current context version are eligible; editing context invalidates older discussion recall while preserving the original chat history. MemoryCore indexes and recalls records; it does not run or schedule the agent.
+
+
+## Workspace organization and panel authority
+
+`MemoryBackend.workspaces` is an optional provider-neutral capability. MemoryCore enables it only with `PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL=orca-workspace-v1`. Existing data-only backends and older Core deployments keep their existing contract.
+
+Migration `012-workspace-memory.sql` enqueues existing Workspaces and captures project and member changes in the same business transaction. The worker reads complete desired snapshots, delivers them outside PostgreSQL transactions, and records acknowledged revisions, bounded failure reasons, attempts and retry time in `project_assistant.workspace_memory_sync`. Same-session advisory locks coordinate workers. A newer change cannot be acknowledged by an older snapshot. Startup resumes pending work, and a 30-second refresh reconciles account state and external metadata drift. Logout changes neither users nor memberships.
+
+Workspace IDs remain `${teamPrefix}${projectId}`; Memory user IDs remain the trusted Auth subject; default Memory Agent IDs remain `project-assistant:${projectId}`. These are the IDs already attached to L0 records, source envelopes and bindings. Owner maps to Team admin, member maps to Team member. Account inactivity removes active grants without deleting memory or other Workspace relationships. Team and Agent ownership can follow an authoritative owner change. Existing private assets retain their original owner and visibility.
+
+The default Agent is team-visible. Its automatic chat-memory asset remains private. The isolated panel connects through the Orca gateway, which checks the trusted account directory and current PostgreSQL membership on every request and again before releasing a response. All organization, ACL and data mutations through this gateway are denied. Panel roles cannot grant business access. L0 browsing forces the current caller's user namespace and validates persisted bindings and source visibility. It cannot read another member's private memory by submitting that member's user ID.
+
+Shared Orca recall uses the current context's persisted source-author namespace while authorizing the current reader separately. Original source IDs and records stay unchanged, including when that author leaves. Confirmed context must match current bindings and exact sources. Discussion and message sources additionally require participation in the originating room before and after external I/O. `verifyMemoryRecords` repeats these checks during model-input assembly and final snapshot persistence. Removing the reader stops access immediately. Old context, unbound records and altered quotations are never accepted as shared memory.
+
+Required server configuration for organization synchronization:
+
+| Variable | Meaning |
+| --- | --- |
+| `PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL` | `orca-workspace-v1`; requires the additive pinned Core overlay. |
+| `PROJECT_ASSISTANT_AUTH_DIRECTORY_URL` | Trusted Supabase Auth base URL, including `/auth/v1` when accessed through its gateway. |
+| `PROJECT_ASSISTANT_AUTH_DIRECTORY_API_KEY` | Server-only service-role credential for account status and profile lookup. Missing users and banned or deleted accounts are inactive. Directory failure denies access. |
+| `PROJECT_ASSISTANT_MEMORY_PANEL_GATEWAY_KEY` | Separate server-only random credential of at least 32 characters. It must differ from the Core API key. Enables the read-only panel gateway. |
+| `PROJECT_ASSISTANT_MEMORY_TEAM_PREFIX` | Optional existing Team prefix; defaults to `orca-project-assistant-`. Changing it changes identity bindings. |
+
+The panel instance ID must equal the configured Memory service ID, and its gateway URL must end in `/internal/memory-panel` on this backend. This ID selects metadata within the already isolated deployment; it does not provide physical isolation. Core stays private. `GET <API_PREFIX>/memory-panel/session` accepts the existing Orca bearer session and returns only that user's normal-user panel login credential. This credential is sensitive and must not be logged. The panel does not receive Core or Auth administrator credentials.
+
+Inspect `workspace_memory_sync` for recovery status, or invoke `workspaceMemory.runOnce(signal)` through the existing backend composition for a bounded retry. The same worker performs initial backfill and ongoing synchronization; there is no separate one-off writer.

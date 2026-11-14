@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { MemoryBackend } from '../ports/memory.js'
 import { MemoryCoreConfigSchema } from './memory-core-contract.js'
 import { createMemoryCoreClient } from './memory-core-client.js'
+import { createMemoryCoreWorkspaces } from './memory-core-workspaces.js'
 
 const ConfigurationSchema = z
   .object({
@@ -19,6 +20,9 @@ export function parseMemoryBackendConfiguration(env: NodeJS.ProcessEnv) {
       serviceId: env.PROJECT_ASSISTANT_MEMORY_SERVICE_ID,
       recallMode: env.PROJECT_ASSISTANT_MEMORY_RECALL_MODE,
       semanticProtocol: env.PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL,
+      organizationProtocol: env.PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL,
+      panelGatewayKey: env.PROJECT_ASSISTANT_MEMORY_PANEL_GATEWAY_KEY,
+      teamPrefix: env.PROJECT_ASSISTANT_MEMORY_TEAM_PREFIX,
       timeoutMs: z.coerce
         .number()
         .int()
@@ -33,7 +37,14 @@ export function createMemoryBackend(config: z.infer<typeof ConfigurationSchema>)
   switch (config.provider) {
     case 'memory-core': {
       const client = createMemoryCoreClient(config.configuration)
-      return { port: client, fitsWrite: client.fitsWrite, capabilities: client.capabilities }
+      return {
+        port: client,
+        fitsWrite: client.fitsWrite,
+        capabilities: client.capabilities,
+        ...(config.configuration.organizationProtocol
+          ? { workspaces: createMemoryCoreWorkspaces(config.configuration) }
+          : {})
+      }
     }
     default: {
       const exhaustive: never = config.provider

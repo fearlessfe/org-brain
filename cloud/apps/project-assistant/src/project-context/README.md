@@ -20,19 +20,19 @@ Manual sources require no external record. Message sources must be actual user m
 
 ## Snapshot assembly
 
-`createContextSnapshotPort({ model, conversation?, readProject, readCompletedTurns, readPlanVersion?, verifyDiscussionRecords? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v3`).
+`createContextSnapshotPort({ model, conversation?, readProject, readCompletedTurns, readPlanVersion?, verifyMemoryRecords? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v3`).
 
 - `model` supplies the existing `ModelPort.countTokens`.
 - `readProject({ identity, projectId }): Promise<Project>` wraps `requireProject` in a short `domainTransaction`.
 - `readCompletedTurns({ identity, conversationId, contextVersion, beforeSequence, limit }): Promise<Message[]>` wraps P05's transaction-scoped reader. Only DB-proven complete turns at the current context version are eligible.
-- `verifyDiscussionRecords({ identity, projectId, version, records })` verifies unconfirmed quotations against original completed messages. Discussion recall is rejected when this reader is absent; persistence repeats the check under the project lock.
+- `verifyMemoryRecords({ identity, projectId, version, records })` verifies unconfirmed quotations against original completed messages. Discussion recall is rejected when this reader is absent; persistence repeats the check under the project lock.
 - `readPlanVersion({ identity, planId, version }): Promise<PlanVersion>` is required only when a plan is explicitly selected. Missing support fails closed. The returned record must equal the supplied plan.
 
 Do not keep a database transaction open across token counting or model calls. Assemble first, then persist through P05's claim-checked transaction, then stream the persisted input. The final snapshot write checks the version again because an edit may occur while the provider counts tokens.
 
 `Snapshot.history` preserves the requested same-conversation messages for audit. **It is not the list injected into the model.** `Snapshot.input.messages` is authoritative: only exact matches to eligible DB messages, paired as complete user/assistant turns, enter this list. Current-turn duplicates, unfinished turns, altered messages and older-version turns are excluded. The current message is added exactly once. Raw conversation history remains readable through the normal message API.
 
-The system message contains application rules. Project name/current context, the explicitly selected historical plan and memory are encoded as project data; author-tagged messages reuse P03's `authorMessage`. Memory records with any wrong account/project/version, removed entry or mismatched source are excluded together with an `invalid-source` degradation marker. This is a local safeguard, not a substitute for P07's source bindings or real semantic recall.
+The system message contains application rules. Project name/current context, the explicitly selected historical plan and memory are encoded as project data; author-tagged messages reuse P03's `authorMessage`. Memory records with a wrong project or version, removed entry or mismatched source are excluded with an `invalid-source` degradation marker. `verifyMemoryRecords` checks persisted bindings, original source authors and the current reader's source permissions during assembly and final persistence. Without this callback, assembly accepts only the caller's confirmed context sources and rejects discussion.
 
 The context budget counts full current context plus fixed application framing using the provider counter. Total input is counted separately. Oversized mandatory context/current message/selected plan fails with `input-too-large`. Optional memory is trimmed from the end before removing oldest complete history turns. The final provider input, SHA-256, actual count and counter version are saved. Counter failure, inconsistent counter versions and cancellation fail closed; no character-based estimate is used. Output is explicitly bounded to 8,000 tokens. Limits are caller-supplied and must be wired to server configuration.
 

@@ -73,5 +73,11 @@ export const migrations: readonly Migration[] = [
     name: 'workspace-agent',
     checksum: '5a99af06fcb5b65ce8570b9da3af4a8a4519c765b7bc29968a5c07b2d7bf16e0',
     sql: readFileSync(new URL('./sql/011-workspace-agent.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 12,
+    name: 'workspace-memory',
+    checksum: '87dba9a61ea0f2b347d2a2867066ee10f461e0de73d286acdf9622eb72819356',
+    sql: readFileSync(new URL('./sql/012-workspace-memory.sql', import.meta.url), 'utf8')
   }
 ]

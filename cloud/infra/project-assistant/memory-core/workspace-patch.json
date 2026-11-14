@@ -1,0 +1,14 @@
+{
+  "path": "src/gateway/server.ts",
+  "sha256": "01dbd99f9c1327650c736a44550f5bc88a6a3dab8874f5f20ab864464aa20666",
+  "edits": [
+    {
+      "before": "import { handleInternalMetaRoute, V3_INTERNAL_PREFIX } from \"../metadata/router/internal-meta-router.js\";",
+      "after": "import { handleInternalMetaRoute, V3_INTERNAL_PREFIX } from \"../metadata/router/internal-meta-router.js\";\nimport { reconcileOrcaWorkspace, getOrcaWorkspaceUserKey, OrcaWorkspaceFailure } from \"./orca-workspace.js\";\nimport { extractInstanceId } from \"../metadata/router/instance.js\";"
+    },
+    {
+      "before": "      // \u2500\u2500 v3 internal metadata\uff08/v3/internal/meta/*\uff0c\u4ec5 Bearer\uff09\u2500\u2500",
+      "after": "      if (method === \"POST\" && [\"/v3/internal/orca-workspace/reconcile\", \"/v3/internal/orca-workspace/user-key\"].includes(pathname)) {\n        if (!this.config.server.apiKey) {\n          sendJson(res, 503, errorEnvelope(503, \"Workspace registry requires authentication\", makeRequestId()));\n          return;\n        }\n        if (!this.checkAuthForV2(req, res)) return;\n        const requestId = makeRequestId();\n        try {\n          const service = await this.ensureMetadataService(extractInstanceId(req.headers));\n          if (!service) throw new OrcaWorkspaceFailure(503);\n          const body: unknown = await parseJsonBody(req);\n          const data = pathname.endsWith(\"/reconcile\")\n            ? await reconcileOrcaWorkspace(service, body)\n            : await getOrcaWorkspaceUserKey(service, body);\n          sendJson(res, 200, { code: 0, message: \"success\", data, request_id: requestId });\n        } catch (error) {\n          const status = error instanceof OrcaWorkspaceFailure ? error.status : 503;\n          sendJson(res, status, errorEnvelope(status, \"Workspace registry unavailable\", requestId));\n        }\n        return;\n      }\n\n      // \u2500\u2500 v3 internal metadata\uff08/v3/internal/meta/*\uff0c\u4ec5 Bearer\uff09\u2500\u2500"
+    }
+  ]
+}

@@ -66,22 +66,23 @@ export function fingerprintModelInput(input: ModelInput) {
 
 export function verifiedMemory(
   context: ContextVersion,
-  subject: string,
+  subject: string | ReadonlySet<string>,
   memory: MemoryRecall
 ): MemoryRecall {
   if (memory.kind === 'degraded') return memory
+  const subjects = typeof subject === 'string' ? new Set([subject]) : subject
   const entries = new Map(context.entries.map((entry) => [entry.id, entry]))
   const valid = memory.records.every((record) =>
     record.sources.every((source) => {
       if ('kind' in source)
         return (
-          source.subject === subject &&
+          subjects.has(source.subject) &&
           source.projectId === context.projectId &&
           source.contextVersion === context.version
         )
       const entry = entries.get(source.entryId)
       return (
-        source.subject === subject &&
+        subjects.has(source.subject) &&
         source.projectId === context.projectId &&
         source.contextVersion === context.version &&
         entry !== undefined &&

@@ -8,6 +8,7 @@ import {
   type MemorySource
 } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
+import type { WorkspaceMemoryPort } from '../project-memory/workspace-memory-contract.js'
 
 export const MemoryScopeSchema = z
   .object({ subject: SubjectSchema, projectId: ProjectIdSchema })
@@ -66,4 +67,5 @@ export type MemoryBackend = {
   port: MemoryPort
   capabilities: Pick<z.infer<typeof CapabilitiesSchema>, 'memory' | 'semanticRecall'>
   fitsWrite(input: MemoryWrite): boolean
+  workspaces?: WorkspaceMemoryPort
 }

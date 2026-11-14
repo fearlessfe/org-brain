@@ -23,6 +23,10 @@ import { createMemorySyncWorker } from './project-memory/memory-sync-worker.js'
 import { createMemoryRecall } from './project-memory/memory-recall.js'
 import { createBackendGeneration } from './backend-generation.js'
 import { domainResult, fail } from './project-domain/domain-error.js'
+import { createWorkspaceMemorySync } from './project-memory/workspace-memory-sync.js'
+import { createMemoryCoreWorkspaces } from './project-memory/memory-core-workspaces.js'
+import { createAccountDirectory } from './identity/account-directory.js'
+import { createMemoryPanelGateway } from './http/memory-panel-gateway.js'
 
 export function createProjectAssistantBackend(options: {
   pool: Pool
@@ -37,6 +41,36 @@ export function createProjectAssistantBackend(options: {
     (config.memory.kind === 'enabled' ? createMemoryBackend(config.memory) : undefined)
   const memory = memoryBackend?.port
   const verifier = createSupabaseIdentityVerifier(config.identity)
+  const directory = config.identity.directory
+    ? createAccountDirectory(config.identity.directory)
+    : undefined
+  if (memoryBackend?.workspaces && !directory)
+    throw new Error('Workspace memory synchronization requires a trusted account directory')
+  const workspaceMemory =
+    memoryBackend?.workspaces && directory
+      ? createWorkspaceMemorySync({
+          pool,
+          port: memoryBackend.workspaces,
+          lookupAccount: directory
+        })
+      : undefined
+  const panelCore =
+    !options.memoryBackend &&
+    config.memory.kind === 'enabled' &&
+    config.memory.configuration.organizationProtocol &&
+    config.memory.configuration.panelGatewayKey
+      ? createMemoryCoreWorkspaces(config.memory.configuration)
+      : undefined
+  const memoryPanel =
+    panelCore && directory
+      ? createMemoryPanelGateway({
+          pool,
+          core: panelCore,
+          directory,
+          verifier,
+          issuer: config.identity.issuer
+        })
+      : undefined
   const domain = createProjectDomain({
     pool,
     assertProjectCanArchive,
@@ -75,9 +109,10 @@ export function createProjectAssistantBackend(options: {
           retryTurn: () => domainResult(async () => fail('unsupported-capability'))
         }
   const workers: Array<{
-    name: 'generation' | 'memory' | 'publisher'
+    name: 'generation' | 'memory' | 'publisher' | 'memory-workspaces'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
+  if (workspaceMemory) workers.push({ name: 'memory-workspaces', run: workspaceMemory.run })
   const sync = memoryBackend
     ? createMemorySync({ pool, memory: memoryBackend.port, fitsWrite: memoryBackend.fitsWrite })
     : undefined
@@ -138,7 +173,9 @@ export function createProjectAssistantBackend(options: {
     capabilities,
     workers,
     runTurn,
-    sync
+    sync,
+    workspaceMemory,
+    memoryPanel
   }
 }
 export type ProjectAssistantBackend = ReturnType<typeof createProjectAssistantBackend>

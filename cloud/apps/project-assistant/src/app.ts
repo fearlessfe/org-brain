@@ -32,6 +32,7 @@ export function createApp(backend?: ProjectAssistantBackend) {
     )
   )
   if (backend) {
+    if (backend.memoryPanel) app.route('/', backend.memoryPanel)
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
     app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))

@@ -257,7 +257,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         })
       )
       const roomAgents = await database.pool.query(
-        "SELECT conversation_id,assistant_id FROM project_assistant.conversation_participants WHERE conversation_id IN ($1,$2) AND kind='assistant' ORDER BY conversation_id",
+        "SELECT conversation_id,assistant_id FROM project_assistant.conversation_participants WHERE conversation_id IN ($1,$2) AND kind='assistant' ORDER BY CASE WHEN conversation_id=$1 THEN 0 ELSE 1 END",
         [conversation.id, next.id]
       )
       expect(roomAgents.rows).toEqual([

@@ -43,3 +43,10 @@ P10 必须退出时清理凭据、终止订阅、增加会话代次并丢弃迟�
 runner 创建带 `p01-<random UUID>` 邮箱的独立用户，通过 Mailpit 邮件确认后登录；启动临时 loopback Hono listener 验证真实 token 和伪造身份正文，测试 refresh、错误用途/篡改/过期凭据、密码找回与新旧密码登录、退出后的刷新失效及 access JWT 保留。结束只删除该用户和读取过的该用户邮件，关闭临时 listener；输出仅状态、固定步骤名与非敏感结果。
 
 它证明 A01/A13 的身份部分，不能替代 P02 项目授权或 P10 桌面完整链路。
+
+
+## Workspace memory account checks
+
+When `PROJECT_ASSISTANT_AUTH_DIRECTORY_URL` and `PROJECT_ASSISTANT_AUTH_DIRECTORY_API_KEY` are configured, the verifier also checks the trusted Auth account on every request. Banned, deleted and missing accounts cannot use an otherwise valid access JWT. Directory errors deny access. The organization worker uses the same directory for profile and inactive-state synchronization. The read-only MemoryPanel gateway repeats the account check before releasing responses.
+
+This optional account check does not turn logout into membership revocation. Logout keeps its existing refresh-token and access-token semantics for an active account. The directory credential stays on the server; it is never returned with a panel login credential.

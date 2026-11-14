@@ -58,7 +58,7 @@ export function createContextSnapshotPort(options: {
   model: Pick<ModelPort, 'countTokens'>
   readCompletedTurns: CompletedTurnsReader
   readProject: SnapshotProjectReader
-  verifyDiscussionRecords?: (input: {
+  verifyMemoryRecords?: (input: {
     identity: Identity
     projectId: ProjectId
     version: number
@@ -78,11 +78,7 @@ export function createContextSnapshotPort(options: {
         const history = parseCommand(z.array(MessageSchema).max(1000), request.history)
         const plan = parseCommand(PlanVersionSchema.nullable(), request.plan)
         const budget = parseCommand(BudgetSchema, request.budget)
-        let memory = verifiedMemory(
-          context,
-          request.identity.subject,
-          parseCommand(MemoryRecallSchema, request.memory)
-        )
+        let memory = parseCommand(MemoryRecallSchema, request.memory)
         if (request.templateVersion !== CONTEXT_TEMPLATE_VERSION) fail('unsupported-capability')
         if (
           context.projectId !== request.projectId ||
@@ -99,20 +95,27 @@ export function createContextSnapshotPort(options: {
           if (request.signal.aborted) fail('cancelled')
         }
         checkCancelled()
-        if (
-          memory.kind === 'available' &&
-          memory.records.some((record) => record.sources.some((source) => 'kind' in source))
-        ) {
+        const subjects = new Set([request.identity.subject])
+        if (memory.kind === 'available' && options.verifyMemoryRecords) {
           if (
-            !options.verifyDiscussionRecords ||
-            !(await options.verifyDiscussionRecords({
+            await options.verifyMemoryRecords({
               identity: request.identity,
               projectId: request.projectId,
               version: context.version,
               records: memory.records
-            }))
-          )
-            memory = { kind: 'degraded', reason: 'invalid-source', records: [] }
+            })
+          ) {
+            for (const record of memory.records)
+              for (const source of record.sources) subjects.add(source.subject)
+          } else memory = { kind: 'degraded', reason: 'invalid-source', records: [] }
+        }
+        memory = verifiedMemory(context, subjects, memory)
+        if (
+          memory.kind === 'available' &&
+          !options.verifyMemoryRecords &&
+          memory.records.some((record) => record.sources.some((source) => 'kind' in source))
+        ) {
+          memory = { kind: 'degraded', reason: 'invalid-source', records: [] }
         }
         const project = await options.readProject({
           identity: request.identity,

@@ -67,6 +67,13 @@ export const MemoryCoreConfigSchema = z
       .default('orca-project-assistant-'),
     recallMode: z.enum(['semantic', 'keyword']).default('semantic'),
     semanticProtocol: z.literal('orca-semantic-v1').optional(),
+    organizationProtocol: z.literal('orca-workspace-v1').optional(),
+    panelGatewayKey: z
+      .string()
+      .min(32)
+      .max(4096)
+      .regex(/^[^\s]+$/)
+      .optional(),
     timeoutMs: z.number().int().min(1).max(60_000).default(10_000),
     maxScanRecords: z.number().int().min(1).max(1000).default(1000)
   })

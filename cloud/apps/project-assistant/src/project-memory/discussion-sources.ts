@@ -1,8 +1,10 @@
 import type {
   ContextVersion,
   MemoryRecord,
-  DiscussionMemorySource
+  DiscussionMemorySource,
+  Subject
 } from '@orca-cloud/project-assistant-contract'
+import { requireConversation } from '../project-domain/project-access.js'
 import type { MemoryTransaction } from './memory-source-state.js'
 import type { MemoryBackend } from '../ports/memory.js'
 import { DiscussionMessageSchema, discussionMemoryRecords } from './discussion-memory-records.js'
@@ -10,13 +12,15 @@ import { DiscussionMessageSchema, discussionMemoryRecords } from './discussion-m
 const columns = `attempt_id AS "attemptId",message_id AS "messageId",
   conversation_id AS "conversationId",turn_id AS "turnId",text,author`
 
-export async function hasUnindexedDiscussion(input: MemoryTransaction & { version: number }) {
+export async function hasUnindexedDiscussion(
+  input: MemoryTransaction & { version: number; sourceSubject?: Subject }
+) {
   const result = await input.client.query(
     `SELECT 1 FROM project_assistant.memory_discussion_messages d
      WHERE d.project_id=$1 AND d.context_version=$3 AND NOT EXISTS
        (SELECT 1 FROM project_assistant.memory_bindings b WHERE b.project_id=$1 AND b.subject=$2
         AND b.context_version=$3 AND b.discussion_attempt_id=d.attempt_id) LIMIT 1`,
-    [input.projectId, input.identity.subject, input.version]
+    [input.projectId, input.sourceSubject ?? input.identity.subject, input.version]
   )
   return result.rows.length > 0
 }
@@ -67,15 +71,17 @@ export async function verifyDiscussionSource(
     source: DiscussionMemorySource
     text: string
     version: number
+    sourceSubject?: Subject
   }
 ) {
   const { source } = input
   if (
-    source.subject !== input.identity.subject ||
+    source.subject !== (input.sourceSubject ?? input.identity.subject) ||
     source.projectId !== input.projectId ||
     source.contextVersion !== input.version
   )
     return false
+  await requireConversation({ ...input, conversationId: source.conversationId })
   const rows = await input.client.query<Record<string, unknown>>(
     `SELECT ${columns} FROM project_assistant.memory_discussion_messages
      WHERE project_id=$1 AND context_version=$2 AND message_id=$3 AND attempt_id=$4`,
@@ -93,7 +99,7 @@ export async function verifyDiscussionSource(
 }
 
 export async function verifyDiscussionRecords(
-  input: MemoryTransaction & { records: MemoryRecord[]; version: number }
+  input: MemoryTransaction & { records: MemoryRecord[]; version: number; sourceSubject?: Subject }
 ) {
   for (const record of input.records) {
     for (const source of record.sources) {
