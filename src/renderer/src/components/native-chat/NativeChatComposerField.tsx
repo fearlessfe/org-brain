@@ -43,6 +43,7 @@ export type NativeChatComposerFieldProps = {
   imageAttachments: readonly NativeChatComposerImageAttachment[]
   /** The paired server a structured chat runs on, which reads back files stored there. */
   attachmentEnvironmentId?: string
+  secretUpload?: React.ReactNode
   sendButtonDisabled: boolean
   /** Why the send button is disabled, when the user can do something about it. */
   sendBlockedReason?: string | null
@@ -131,6 +132,7 @@ export function NativeChatComposerField({
   notices,
   imageAttachments,
   attachmentEnvironmentId,
+  secretUpload,
   sendButtonDisabled,
   sendBlockedReason,
   isWorking,
@@ -339,6 +341,7 @@ export function NativeChatComposerField({
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <NativeChatComposerActions
                 attachDisabled={attachDisabled}
+                secretUpload={secretUpload}
                 dictationDisabled={dictationDisabled}
                 sendDisabled={sendButtonDisabled}
                 sendBlockedReason={sendBlockedReason}

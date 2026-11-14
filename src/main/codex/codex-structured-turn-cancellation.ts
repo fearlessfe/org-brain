@@ -4,6 +4,7 @@ import { providerDiagnosticOf } from '../../shared/agent-session-failure'
 import type { AgentSessionCancelOutcome } from '../native-chat/agent-session-wire/structured-agent-session-adapter'
 import type { CodexSession } from './codex-structured-session-state'
 import type { CodexJournalTranslationAdmission } from './codex-structured-journal-contracts'
+import { cancelCodexSecureInput } from './codex-secure-input-tool'
 
 /**
  * Codex's interrupt handler answers -32600 when the named turn is not its running one (no turn,
@@ -50,6 +51,7 @@ export async function interruptCodexTurn(input: {
   }
   if (threadId === session.threadId) {
     session.abortedTurnIds?.add(turnId)
+    cancelCodexSecureInput(session, turnId)
   }
   const promptAdmission = input.onConfirmed?.()
   if (promptAdmission && !promptAdmission.accepted) {

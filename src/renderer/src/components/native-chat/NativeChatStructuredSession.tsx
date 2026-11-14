@@ -7,6 +7,7 @@ import { structuredAgentSessionPaneKey } from '../../../../shared/structured-age
 import { useStructuredChatLiveSession } from './use-structured-chat-live-session'
 import { NativeChatApprovalCard } from './NativeChatApprovalCard'
 import { NativeChatComposer, type NativeChatComposerHandle } from './NativeChatComposer'
+import { NativeChatSecretRequestForm } from './NativeChatSecretRequest'
 import type { NativeChatOptionPickerRequest } from './native-chat-composer-types'
 import { structuredAgentSessionDraftScopeKey } from './native-chat-composer-draft-store'
 import { NativeChatEmptyState } from './NativeChatEmptyState'
@@ -333,6 +334,9 @@ export function NativeChatStructuredSession(
       </div>
       {readFailedFinally ? null : (
         <>
+          {props.isVisible && props.isFocusedGroup ? (
+            <NativeChatSecretRequestForm target={props.target} sessionId={props.sessionId} />
+          ) : null}
           {/* Host-held drafts, never transcript rows. Above the status area, so running shells and agents sit next to the composer. */}
           <NativeChatQueuedMessageList
             controller={submits.queuedMessages}
@@ -398,6 +402,7 @@ export function NativeChatStructuredSession(
               {...stopControls.composer}
               steerQueued={stopControls.stopping ? undefined : submits.queuedMessages.steerNewest}
               structuredTransport={structuredTransport}
+              showSecretUpload={props.isVisible}
               launchSeed={{ ...launchDraftSignal, ownsTabWideLaunchDraft: true }}
               notices={notices}
               recallSource={{ messages: session.messages }}

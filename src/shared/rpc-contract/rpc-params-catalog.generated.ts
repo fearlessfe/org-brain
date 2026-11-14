@@ -388,6 +388,13 @@ import {
 } from './managed-server-params'
 import { NativeChatSession, NativeChatUnsubscribe } from './native-chat-params'
 import {
+  NativeChatSecretRequestCancel,
+  NativeChatSecretRequestRead,
+  NativeChatSecretRequestStart,
+  NativeChatSecretUpload,
+  NativeChatSecretUseStart
+} from './native-chat-secret-params'
+import {
   NotificationGetMissedSinceParams,
   NotificationRegisterPushParams,
   NotificationUnsubscribeParams,
@@ -1101,6 +1108,12 @@ export const RPC_PARAMS_BY_METHOD = {
   'nativeChat.readSession': NativeChatSession,
   'nativeChat.subscribe': NativeChatSession,
   'nativeChat.unsubscribe': NativeChatUnsubscribe,
+  'nativeChatSecret.cancel': NativeChatSecretRequestCancel,
+  'nativeChatSecret.pending': NativeChatSecretRequestRead,
+  'nativeChatSecret.request': NativeChatSecretRequestStart,
+  'nativeChatSecret.upload': NativeChatSecretUpload,
+  'nativeChatSecret.use': NativeChatSecretUseStart,
+  'nativeChatSecret.useApprove': NativeChatSecretRequestCancel,
   'network.browserTunnel': BrowserNetworkTunnelAttachParams,
   'notifications.getMissedSince': NotificationGetMissedSinceParams,
   'notifications.registerPush': NotificationRegisterPushParams,

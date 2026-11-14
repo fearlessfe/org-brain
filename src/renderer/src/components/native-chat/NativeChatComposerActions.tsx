@@ -15,6 +15,7 @@ import type { NativeChatOptionPickerRequest } from './native-chat-composer-types
 
 export type NativeChatComposerActionsProps = {
   attachDisabled: boolean
+  secretUpload?: React.ReactNode
   dictationDisabled: boolean
   sendDisabled: boolean
   /** Shown on the disabled send button: what the user can do to send. */
@@ -46,6 +47,7 @@ export type NativeChatComposerActionsProps = {
 
 export function NativeChatComposerActions({
   attachDisabled,
+  secretUpload,
   dictationDisabled,
   sendDisabled,
   sendBlockedReason,
@@ -127,6 +129,7 @@ export function NativeChatComposerActions({
             {translate('components.native-chat.composer.attach', 'Attach file')}
           </TooltipContent>
         </Tooltip>
+        {secretUpload}
         <NativeChatComposerPermissionPicker
           surface={sessionOptionsSurface}
           snapshot={sessionOptionsSnapshot}

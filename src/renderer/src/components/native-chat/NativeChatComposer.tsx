@@ -30,6 +30,7 @@ import { useNativeChatStructuredComposerSend } from './use-native-chat-structure
 import { useImeEnterGestureOwnership } from '@/lib/ime-composition-keyboard-event'
 import { useNativeChatComposerAppMenuSelection } from './use-native-chat-composer-app-menu-selection'
 import { useNativeChatComposerSubmit } from './use-native-chat-composer-submit'
+import { NativeChatSecretUpload } from './NativeChatSecretUpload'
 
 export type {
   NativeChatComposerHandle,
@@ -67,6 +68,7 @@ const NativeChatComposerPane = forwardRef<NativeChatComposerHandle, NativeChatCo
       readTerminalScreen,
       launchSeed,
       structuredTransport,
+      showSecretUpload,
       steerQueued,
       recallSource,
       inputOwnedByCard = false,
@@ -364,6 +366,15 @@ const NativeChatComposerPane = forwardRef<NativeChatComposerHandle, NativeChatCo
         notices={notices}
         imageAttachments={imageAttachments}
         attachmentEnvironmentId={structuredTransport?.runtimeEnvironmentId ?? undefined}
+        secretUpload={
+          showSecretUpload && !inputOwnedByCard ? (
+            <NativeChatSecretUpload
+              terminalTabId={terminalTabId}
+              targetPtyId={targetPtyId}
+              structuredEnvironmentId={structuredTransport?.runtimeEnvironmentId}
+            />
+          ) : null
+        }
         sendButtonDisabled={sendButtonDisabled}
         sendBlockedReason={sendBlockedReason}
         isWorking={isWorking}

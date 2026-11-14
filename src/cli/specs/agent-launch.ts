@@ -3,6 +3,28 @@ import { GLOBAL_FLAGS } from '../args'
 
 export const AGENT_LAUNCH_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['agent', 'use-secret'],
+    summary: 'Run an approved server command with a saved credential',
+    usage:
+      'orca agent use-secret --name <credential> --reason <purpose> --program <absolute-path> [--argv <json-array>] [--env <variable>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'name', 'reason', 'program', 'argv', 'env'],
+    notes: [
+      'The current Orca chat asks the user to approve this executable, its arguments, and the credential delivery method.',
+      'The program receives the credential on stdin by default. Pass --env to set a variable for this invocation.',
+      'The tool reports the status and credential name. The program receives the plaintext value and must be trusted.'
+    ]
+  },
+  {
+    path: ['agent', 'request-secret'],
+    summary: 'Ask for a credential in the current Orca chat and wait for the result',
+    usage: 'orca agent request-secret --name <filename> --reason <purpose> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'name', 'reason'],
+    notes: [
+      'Run from an Orca native chat on the execution host. The user enters the value in the secure chat form.',
+      'Pass the credential name and purpose. The command returns its status and name.'
+    ]
+  },
+  {
     path: ['agent', 'launch'],
     summary: 'Start an agent in an existing workspace, as a chat or a terminal per your settings',
     usage:

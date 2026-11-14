@@ -11,6 +11,7 @@ import {
 } from './codex-app-server-connection'
 import type { CodexStructuredPermissionPolicy } from './codex-structured-permission-policy'
 import { readCodexThreadId } from './codex-structured-thread-facts'
+import { CODEX_SECRET_USE_TOOL, CODEX_SECURE_INPUT_TOOL } from './codex-secure-input-tool'
 
 export type CodexOpenedThread = {
   threadId: string
@@ -45,6 +46,15 @@ function isCodexNoRolloutError(error: unknown, threadId: string): boolean {
   )
 }
 
+function refusesDynamicTools(error: unknown): boolean {
+  return (
+    isCodexAppServerRequestError(error) &&
+    error.method === 'thread/start' &&
+    (error.code === -32600 || error.code === -32602) &&
+    /unknown field [`'"]?dynamicTools\b/i.test(error.message)
+  )
+}
+
 export async function openCodexThread(
   connection: Pick<CodexAppServerConnection, 'request'>,
   launch: {
@@ -67,12 +77,22 @@ export async function openCodexThread(
     ...launch.permissionPolicy,
     ...(launch.threadConfig ? { config: launch.threadConfig } : {})
   }
-  const startThread = (): Promise<unknown> =>
-    connection.request(
-      'thread/start',
-      { ...threadSettings, ...(launch.model ? { model: launch.model } : {}) },
-      { timeoutMs }
-    )
+  const startThread = async (): Promise<unknown> => {
+    const params = { ...threadSettings, ...(launch.model ? { model: launch.model } : {}) }
+    try {
+      return await connection.request(
+        'thread/start',
+        { ...params, dynamicTools: [CODEX_SECURE_INPUT_TOOL, CODEX_SECRET_USE_TOOL] },
+        { timeoutMs }
+      )
+    } catch (error) {
+      if (!refusesDynamicTools(error)) {
+        throw error
+      }
+      // The app-server rejected these parameters before opening a thread.
+      return connection.request('thread/start', params, { timeoutMs })
+    }
+  }
   let supersededThreadId: string | undefined
   let opened: unknown
   if (!resumeThreadId) {

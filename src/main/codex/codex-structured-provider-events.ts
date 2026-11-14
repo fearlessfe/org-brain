@@ -1,9 +1,13 @@
 import type { CodexAppServerServerRequest } from './codex-app-server-connection'
 import { disposeCodexServerRequest } from './codex-server-request-disposition'
 import type { CodexJournalTranslationAdmission } from './codex-structured-journal-translation'
-import * as codexRewind from './codex-structured-rewind'
 import type { CodexSession, CodexStructuredSessionEvent } from './codex-structured-session-state'
-import { readCodexThreadId } from './codex-structured-thread-facts'
+import { readCodexThreadId, readCodexTurnId } from './codex-structured-thread-facts'
+import {
+  cancelCodexSecureInput,
+  handleCodexSecureInput,
+  observeCodexSecureInputResolution
+} from './codex-secure-input-tool'
 
 type EmitCodexEvent = (
   session: CodexSession,
@@ -21,7 +25,7 @@ export function translateCodexNotification(input: {
   emit: EmitCodexEvent
 }): CodexJournalTranslationAdmission {
   const { sessionId, session, method, params, observedAt, dispatchSequenceAtReceipt } = input
-  codexRewind.observeCodexRewindActivity(session, method, params)
+  observeCodexTurnActivity(session, method, params)
   session.turnOpenWaits.observe(session.threadId, method, params)
   return deliverCodexNotification(
     sessionId,
@@ -32,6 +36,24 @@ export function translateCodexNotification(input: {
     observedAt,
     dispatchSequenceAtReceipt
   )
+}
+
+function observeCodexTurnActivity(session: CodexSession, method: string, params: unknown): void {
+  if ((readCodexThreadId(params) ?? session.threadId) !== session.threadId) {
+    return
+  }
+  const turnId = readCodexTurnId(params)
+  if (turnId && method === 'turn/started') {
+    session.activeTurnIds?.add(turnId)
+  }
+  if (turnId && method === 'turn/completed') {
+    session.activeTurnIds?.delete(turnId)
+    session.abortedTurnIds?.delete(turnId)
+    cancelCodexSecureInput(session, turnId)
+  }
+  if (method === 'serverRequest/resolved') {
+    observeCodexSecureInputResolution(session, params)
+  }
 }
 
 export function deliverCodexNotification(
@@ -67,6 +89,9 @@ export function deliverCodexServerRequest(
   emit: EmitCodexEvent
 ): CodexJournalTranslationAdmission {
   if (!session) {
+    return { accepted: true }
+  }
+  if (handleCodexSecureInput(sessionId, session, request)) {
     return { accepted: true }
   }
   const disposition = disposeCodexServerRequest(session.prompts, session.connection, request)

@@ -5,7 +5,8 @@ description: >-
   skill sharing, worktree comments, and Orca's embedded browser through the `orca` CLI. Use
   when the user says "$orca-cli", "Orca worktree", "child worktree", "spawn codex/claude in a
   worktree", "read/wait/send Orca terminal", "handoff" / "handover" / "give this to another
-  agent", "Orca browser", "orca artifacts", or "share skills". Prefer it over raw git
+  agent", "Orca browser", "orca artifacts", "share skills", or when an Orca chat
+  needs a user-provided credential. Prefer it over raw git
   worktree, ad hoc PTYs, or Computer Use when Orca state is involved. Use Computer Use only
   when a visible window needs GUI control that a CLI, filesystem, or API cannot do.
 ---
@@ -21,6 +22,22 @@ Use `orca` when Orca's running editor/runtime is the source of truth. Use plain 
 **Dev builds (`pnpm dev`):** after `pnpm build:cli` the dev CLI is `orca-dev`, and `./config/scripts/orca-dev.mjs` invokes it worktree-locally without depending on the /usr/local/bin symlink. Plain `orca` targets any installed production Orca.
 
 Prefer `--json` for agent-driven calls. If the CLI is missing, say so explicitly instead of inspecting source files first.
+
+## Request a credential
+
+When a task in an Orca native chat needs a credential, open the secure form with this command:
+
+```text
+ORCA agent request-secret --name deploy-token --reason "Authenticate the deployment" --json
+```
+
+Use the execution host's `ORCA_CLI_COMMAND` if available. Pass only a filename and purpose. The user submits the value in the chat form. Wait for the result, which contains only the status and credential name. If the request expires or is declined, continue once the user asks you to try again. Keep credential values out of chat, tool arguments, and command output.
+
+To use a saved credential by name, call `agent use-secret` from the same server's Orca chat. Supply an absolute executable path and a JSON array of arguments if it needs them. Orca asks the user to approve this exact invocation and returns only the status and credential name. Use a trusted program that accepts the credential on stdin or through a named environment variable.
+
+```text
+ORCA agent use-secret --name deploy-token --reason "Check GitHub authentication" --program /absolute/path/to/gh --argv '["api","user"]' --env GH_TOKEN --json
+```
 
 ## Full Handoffs
 

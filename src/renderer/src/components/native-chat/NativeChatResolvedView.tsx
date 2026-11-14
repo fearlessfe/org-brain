@@ -425,6 +425,7 @@ export function NativeChatResolvedView({
           terminalTabId={terminalTabId}
           paneKey={paneKey}
           targetPtyId={targetPtyId}
+          showSecretUpload={isVisible}
           agent={agent}
           canSend={canSend}
           isWorking={isWorking}

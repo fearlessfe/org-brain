@@ -1,4 +1,3 @@
-import { readCodexThreadId, readCodexTurnId } from './codex-structured-thread-facts'
 import { agentJournalItemKey } from '../../shared/agent-session-journal-item-key'
 import type { StructuredAgentSessionAdapter } from '../native-chat/agent-session-wire/structured-agent-session-adapter'
 import { createCodexJournalTranslator } from './codex-structured-journal-translation'
@@ -288,22 +287,4 @@ export async function rewindCodexSession(
     throw new Error('agent_session_rewind:proof-mismatch')
   }
   return { ok: true, items }
-}
-
-export function observeCodexRewindActivity(
-  session: CodexSession,
-  method: string,
-  params: unknown
-): void {
-  if ((readCodexThreadId(params) ?? session.threadId) !== session.threadId) {
-    return
-  }
-  const turnId = readCodexTurnId(params)
-  if (turnId && method === 'turn/started') {
-    session.activeTurnIds?.add(turnId)
-  }
-  if (turnId && method === 'turn/completed') {
-    session.activeTurnIds?.delete(turnId)
-    session.abortedTurnIds?.delete(turnId)
-  }
 }

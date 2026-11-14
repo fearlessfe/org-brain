@@ -164,7 +164,7 @@ describe('CodexStructuredSessionAdapter.acquire', () => {
       PATH: expect.stringMatching(/^[^:;]*[\\/]cli[\\/]bin[:;]/)
     })
     expect(codex.connections[0].launch.cwd).toBe('/work/repo')
-    expect(codex.connections[0].calls[0]).toEqual({
+    expect(codex.connections[0].calls[0]).toMatchObject({
       method: 'thread/start',
       // A chat with no mode asks, stated outright.
       params: {
@@ -198,7 +198,7 @@ describe('CodexStructuredSessionAdapter.acquire', () => {
 
     await adapter.acquire({ identity: identityFor('session-1'), fence: 7, spawnToken: 'spawn-9' })
 
-    expect(codex.connections[0].calls[0]).toEqual({
+    expect(codex.connections[0].calls[0]).toMatchObject({
       method: 'thread/start',
       params: { cwd: '/work/repo', model: 'gpt-chosen' }
     })

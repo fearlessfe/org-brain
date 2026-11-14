@@ -40,7 +40,11 @@ describe('openCodexThread', () => {
         cwd: '/workspace',
         approvalPolicy: 'never',
         sandbox: 'danger-full-access',
-        approvalsReviewer: 'user'
+        approvalsReviewer: 'user',
+        dynamicTools: [
+          expect.objectContaining({ name: 'orca_request_secret' }),
+          expect.objectContaining({ name: 'orca_use_secret' })
+        ]
       },
       { timeoutMs: 2_000 }
     )
@@ -132,6 +136,24 @@ describe('openCodexThread', () => {
     )
   })
 
+  it('opens an ordinary thread when older Codex explicitly refuses the tool parameter', async () => {
+    const request = vi
+      .fn<CodexAppServerConnection['request']>()
+      .mockRejectedValueOnce(
+        new CodexAppServerRequestError('thread/start', -32602, 'unknown field `dynamicTools`')
+      )
+      .mockResolvedValueOnce({ thread: { id: 'thread-legacy' } })
+
+    await expect(
+      openCodexThread(connectionFor(request), { cwd: '/workspace', resumeThreadId: null }, 2_000)
+    ).resolves.toMatchObject({ threadId: 'thread-legacy' })
+    expect(request).toHaveBeenLastCalledWith(
+      'thread/start',
+      { cwd: '/workspace' },
+      { timeoutMs: 2_000 }
+    )
+  })
+
   it('does not retry without excludeTurns after an unsupported-field refusal', async () => {
     const refusal = new CodexAppServerRequestError(
       'thread/resume',
@@ -219,7 +241,7 @@ describe('openCodexThread', () => {
       ])
       expect(request).toHaveBeenLastCalledWith(
         'thread/start',
-        { cwd: '/workspace' },
+        expect.objectContaining({ cwd: '/workspace' }),
         {
           timeoutMs: 2_000
         }
@@ -244,7 +266,7 @@ describe('openCodexThread', () => {
       expect(request.mock.calls[0]?.[1]).not.toHaveProperty('model')
       expect(request).toHaveBeenLastCalledWith(
         'thread/start',
-        { cwd: '/workspace', model: 'gpt-chosen' },
+        expect.objectContaining({ cwd: '/workspace', model: 'gpt-chosen' }),
         { timeoutMs: 2_000 }
       )
     })

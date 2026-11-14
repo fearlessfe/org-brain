@@ -1,6 +1,11 @@
 import { AGENT_SESSION_CURRENT_REQUESTS_CLIENT_CAPABILITY } from './agent-session-current-requests-capability'
 import { AI_VAULT_CHAT_FORK_SOURCE_CAPABILITY } from './ai-vault-resume-preparation'
 import { JIRA_AGENT_ACCESS_RUNTIME_CAPABILITY } from './jira-agent-capability'
+import {
+  NATIVE_CHAT_SECRET_REQUEST_RUNTIME_CAPABILITY,
+  NATIVE_CHAT_SECRET_RUNTIME_CAPABILITY,
+  NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY
+} from './native-chat-secret'
 import { JIRA_STATUS_FILTER_RUNTIME_CAPABILITY } from './jira-quick-filters'
 import { JIRA_SAVED_FILTER_RUNTIME_CAPABILITY } from './jira-saved-filter-capability'
 import * as jiraDetailCapabilities from './jira-detail-capabilities'
@@ -171,6 +176,9 @@ export const NATIVE_REMOTE_RUNTIME_CLIENT_CAPABILITIES = [
 ] as const
 
 export const RUNTIME_CAPABILITIES = [
+  NATIVE_CHAT_SECRET_RUNTIME_CAPABILITY,
+  NATIVE_CHAT_SECRET_REQUEST_RUNTIME_CAPABILITY,
+  NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY,
   AI_VAULT_CHAT_FORK_SOURCE_CAPABILITY,
   jiraDetailCapabilities.JIRA_TRANSITION_FIELDS_RUNTIME_CAPABILITY,
   JIRA_AGENT_ACCESS_RUNTIME_CAPABILITY,

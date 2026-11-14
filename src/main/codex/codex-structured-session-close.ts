@@ -9,6 +9,7 @@ import {
 } from './codex-structured-session-state'
 import type { StructuredAgentSessionEndedEvent } from '../native-chat/agent-session-wire/structured-agent-session-adapter'
 import type { StructuredAgentSessionLogger } from '../native-chat/agent-session-wire/structured-agent-session-logger'
+import { cancelCodexSecureInput } from './codex-secure-input-tool'
 
 export function handleCodexSessionExit(input: {
   sessions: Map<string, CodexSession>
@@ -55,6 +56,7 @@ export function handleCodexSessionExit(input: {
     })
   }
   session.ended = true
+  cancelCodexSecureInput(session)
   // Nothing can echo for this child any more; the journal's pending-submission
   // recovery is what settles the sends these were armed for.
   session.dispatchEchoes.clear()
@@ -97,6 +99,7 @@ export async function closeCodexPublishedSession(
     requested: options?.requestedClose ?? true,
     reason: options?.unexpectedReason ?? new Error('codex session closed')
   }
+  cancelCodexSecureInput(session)
   // Keep the session indexed until the child exit is observed. A timeout or
   // failed kill must leave the live connection available for a safe retry.
   const exited = await session.connection.close()
