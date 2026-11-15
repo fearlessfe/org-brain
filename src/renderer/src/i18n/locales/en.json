@@ -20427,6 +20427,14 @@
     "earlierMessages": "Load earlier messages",
     "revisionChanged": "This plan has a newer version. Open it in Plans and choose Revise this version; your draft stays here.",
     "historicalPlan": "You are viewing a saved version. Open the latest version before revising this plan.",
-    "openLatestPlan": "Open latest version (v{{version}})"
+    "openLatestPlan": "Open latest version (v{{version}})",
+    "summaryProgress": "Progress",
+    "summaryNext": "Next steps",
+    "conversationSummary": "Conversation summary",
+    "summaryCoverage": "{{count}} completed turns summarized, through source message {{sequence}}.",
+    "summaryAuthority": "Derived task notes. Current saved context takes priority.",
+    "summaryFacts": "Key source quotations",
+    "discussionSources": "Recalled discussion sources",
+    "discussionContextVersion": "Discussion from context version {{version}}"
   }
 }

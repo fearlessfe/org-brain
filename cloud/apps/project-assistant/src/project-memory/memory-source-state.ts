@@ -108,7 +108,7 @@ export async function readMemoryStatus(input: MemoryTransaction & { sourceSubjec
   const subject = input.sourceSubject ?? (await readMemorySourceSubject(input))
   const result = await input.client.query<Record<string, unknown>>(
     `SELECT ${bindingColumns} FROM project_assistant.memory_bindings
-     WHERE project_id=$1 AND subject=$2 AND context_version=$3`,
+     WHERE project_id=$1 AND subject=$2 AND context_version=$3 AND state<>'retired'`,
     [input.projectId, subject, context.version]
   )
   const bindings = result.rows.map((row) => MemoryBindingSchema.parse(row))

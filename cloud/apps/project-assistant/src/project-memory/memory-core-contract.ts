@@ -67,6 +67,7 @@ export const MemoryCoreConfigSchema = z
       .default('orca-project-assistant-'),
     recallMode: z.enum(['semantic', 'keyword']).default('semantic'),
     semanticProtocol: z.literal('orca-semantic-v1').optional(),
+    historyProtocol: z.literal('orca-history-v1').optional(),
     organizationProtocol: z.literal('orca-workspace-v1').optional(),
     panelGatewayKey: z
       .string()

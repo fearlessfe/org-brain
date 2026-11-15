@@ -16,19 +16,24 @@ import { MemorySearchSchema, type MemoryPort } from '../ports/memory.js'
 import {
   bindingColumns,
   MemoryBindingSchema,
-  readMemoryStatus,
   readMemorySourceSubject,
   type MemoryBinding,
   type MemoryTransaction
 } from './memory-source-state.js'
+import { requireProject } from '../project-domain/project-access.js'
 import { verifyDiscussionRecords } from './discussion-sources.js'
 
-function matchesBinding(record: MemoryRecord, bindings: MemoryBinding[], context: ContextVersion) {
+type ScopedBinding = MemoryBinding & { projection: 'current' | 'history' }
+
+function matchesBinding(record: MemoryRecord, bindings: ScopedBinding[], context: ContextVersion) {
   const matches = bindings.filter((binding) => binding.remoteIds.includes(record.recordId))
   const binding = matches[0]
   return matches.length === 1 &&
     binding?.state === 'synced' &&
-    binding.contextVersion === context.version &&
+    (binding.projection === 'history'
+      ? binding.contextVersion <= context.version &&
+        record.sources.every((source) => 'kind' in source)
+      : binding.contextVersion === context.version) &&
     binding.record.text === record.text &&
     JSON.stringify(binding.record.sources) === JSON.stringify(record.sources)
     ? binding
@@ -40,15 +45,33 @@ async function visibleRecord(
     record: MemoryRecord
     sourceSubject: Subject
     context: ContextVersion
+    bindingVersion?: number
   }
 ) {
   const { record, context } = input
+  const version = input.bindingVersion ?? context.version
+  const messageIds = record.sources.flatMap((source) =>
+    'kind' in source
+      ? [source.messageId]
+      : source.source.kind === 'message'
+        ? [source.source.messageId]
+        : []
+  )
+  if (
+    (
+      await input.client.query(
+        'SELECT 1 FROM project_assistant.withdrawn_messages WHERE message_id=ANY($1::uuid[]) LIMIT 1',
+        [messageIds]
+      )
+    ).rows.length
+  )
+    return false
   if (
     !record.sources.every((source) => {
       if (
         source.subject !== input.sourceSubject ||
         source.projectId !== input.projectId ||
-        source.contextVersion !== context.version
+        source.contextVersion !== version
       )
         return false
       if ('kind' in source) return true
@@ -62,8 +85,7 @@ async function visibleRecord(
   )
     return false
   try {
-    if (!(await verifyDiscussionRecords({ ...input, version: context.version, records: [record] })))
-      return false
+    if (!(await verifyDiscussionRecords({ ...input, version, records: [record] }))) return false
     await assertContextSources({
       ...input,
       sources: record.sources.flatMap((source) => ('kind' in source ? [] : [source.source]))
@@ -73,6 +95,43 @@ async function visibleRecord(
     if (error instanceof DomainError && error.detail.code === 'not-found') return false
     throw error
   }
+}
+
+async function candidateBindings(
+  input: MemoryTransaction & {
+    records: MemoryRecord[]
+    author: Subject
+    projection: 'current' | 'history'
+  }
+) {
+  if (input.records.length > 100) return null
+  const table =
+    input.projection === 'history'
+      ? 'project_assistant.memory_history_bindings'
+      : 'project_assistant.memory_bindings'
+  const result = await input.client.query<Record<string, unknown>>(
+    `SELECT ${bindingColumns} FROM ${table}
+     WHERE project_id=$1 AND subject=$2 AND remote_ids && $3::text[]
+       ${
+         input.projection === 'history'
+           ? `AND EXISTS(SELECT 1 FROM project_assistant.long_conversation_workspaces w WHERE w.project_id=$1 AND w.enabled)
+         AND EXISTS(SELECT 1 FROM project_assistant.conversation_completion_events e WHERE e.id=source_event_id AND e.valid)`
+           : ''
+       }
+       LIMIT $4`,
+    [
+      input.projectId,
+      input.author,
+      input.records.map((record) => record.recordId),
+      input.records.length + 1
+    ]
+  )
+  return result.rows.length > input.records.length
+    ? null
+    : result.rows.map((row) => ({
+        ...MemoryBindingSchema.parse(row),
+        projection: input.projection
+      }))
 }
 
 // A shared source is trusted only through its current persisted binding and reader permissions.
@@ -86,24 +145,37 @@ export async function verifyMemoryRecords(
   if (context.version !== input.version) return false
   if (input.records.length === 0) return true
   const author = await readMemorySourceSubject(input)
-  const result = await input.client.query<Record<string, unknown>>(
-    `SELECT ${bindingColumns} FROM project_assistant.memory_bindings
-     WHERE project_id=$1 AND subject=$2 AND remote_ids && $3::text[]`,
-    [input.projectId, author, input.records.map((record) => record.recordId)]
-  )
-  const bindings = result.rows.map((row) => MemoryBindingSchema.parse(row))
+  const current = await candidateBindings({ ...input, author, projection: 'current' })
+  const project = await requireProject(input)
+  const historical = await candidateBindings({
+    ...input,
+    author: project.owner,
+    projection: 'history'
+  })
+  if (!current || !historical) return false
+  const bindings = [...current, ...historical]
   for (const record of input.records) {
     const binding = matchesBinding(record, bindings, context)
     if (
       !binding ||
-      !(await visibleRecord({ ...input, record, context, sourceSubject: binding.subject }))
+      !(await visibleRecord({
+        ...input,
+        record,
+        context,
+        sourceSubject: binding.subject,
+        bindingVersion: binding.contextVersion
+      }))
     )
       return false
   }
   return true
 }
 
-export function createMemoryRecall(options: { pool: Pool; memory: Pick<MemoryPort, 'read'> }) {
+export function createMemoryRecall(options: {
+  pool: Pool
+  memory: Pick<MemoryPort, 'read'>
+  projection?: 'current' | 'history'
+}) {
   return {
     query(
       input: Omit<
@@ -123,36 +195,12 @@ export function createMemoryRecall(options: { pool: Pool; memory: Pick<MemoryPor
         const before = await domainTransaction(options.pool, async (client) => {
           const transaction = { client, identity, projectId }
           const context = await getContextVersion(transaction)
-          const author = await readMemorySourceSubject(transaction)
-          const status = await readMemoryStatus({ ...transaction, sourceSubject: author })
-          const result = await client.query<Record<string, unknown>>(
-            `SELECT ${bindingColumns} FROM project_assistant.memory_bindings
-             WHERE project_id=$1 AND subject=$2 AND context_version=$3 AND state='synced'
-             ORDER BY id LIMIT 1001`,
-            [projectId, author, context.version]
-          )
-          const bindings = result.rows.map((row) => MemoryBindingSchema.parse(row))
-          if (bindings.length > 1000) return null
-          const visible = new Set<string>()
-          for (const binding of bindings) {
-            if (
-              await visibleRecord({
-                ...transaction,
-                record: binding.record,
-                context,
-                sourceSubject: author
-              })
-            )
-              visible.add(binding.id)
-          }
-          return { author, status, visible, bindings }
+          const author =
+            options.projection === 'history'
+              ? (await requireProject(transaction)).owner
+              : await readMemorySourceSubject(transaction)
+          return { author, version: context.version }
         })
-        if (!before || before.status.kind !== 'synced')
-          return {
-            kind: 'degraded',
-            reason: before?.status.kind === 'degraded' ? before.status.reason : 'unverified',
-            records: []
-          }
         let recalled: MemoryRecall
         try {
           const result = MemoryRecallSchema.safeParse(
@@ -173,21 +221,37 @@ export function createMemoryRecall(options: { pool: Pool; memory: Pick<MemoryPor
         return domainTransaction(options.pool, async (client): Promise<MemoryRecall> => {
           const transaction = { client, identity, projectId }
           const context = await getContextVersion(transaction)
-          const author = await readMemorySourceSubject(transaction)
-          if (context.version !== before.status.contextVersion || author !== before.author)
+          const author =
+            options.projection === 'history'
+              ? (await requireProject(transaction)).owner
+              : await readMemorySourceSubject(transaction)
+          if (context.version !== before.version || author !== before.author)
             return { kind: 'degraded', reason: 'unverified', records: [] }
           if (recalled.kind === 'degraded') return recalled
+          if (
+            recalled.records.length > query.limit ||
+            new Set(recalled.records.map((r) => r.recordId)).size !== recalled.records.length
+          )
+            return { kind: 'degraded', reason: 'invalid-source', records: [] }
+          const bindings = await candidateBindings({
+            ...transaction,
+            author,
+            records: recalled.records,
+            projection: options.projection ?? 'current'
+          })
+          if (!bindings) return { kind: 'degraded', reason: 'invalid-source', records: [] }
           const retained: typeof recalled.records = []
           const seen = new Set<string>()
           for (const record of recalled.records) {
-            const binding = matchesBinding(record, before.bindings, context)
+            const binding = matchesBinding(record, bindings, context)
             if (!binding) return { kind: 'degraded', reason: 'invalid-source', records: [] }
-            if (!before.visible.has(binding.id)) continue
             if (
-              !(await verifyMemoryRecords({
+              !(await visibleRecord({
                 ...transaction,
-                version: context.version,
-                records: [record]
+                record,
+                context,
+                sourceSubject: binding.subject,
+                bindingVersion: binding.contextVersion
               }))
             )
               continue

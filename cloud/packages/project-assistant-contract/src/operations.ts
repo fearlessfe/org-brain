@@ -6,6 +6,7 @@ import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './
 import {
   AttemptIdSchema,
   ConversationIdSchema,
+  MessageIdSchema,
   PlanIdSchema,
   ProjectIdSchema,
   ProposalIdSchema,
@@ -99,6 +100,8 @@ export const OperationSchemas = {
       .object({ items: z.array(MessageSchema), nextCursor: PageCursorSchema.nullable() })
       .strict()
   },
+  getMessage: { input: z.object({ messageId: MessageIdSchema }).strict(), output: MessageSchema },
+  getTurnSnapshot: { input: TurnRequestSchema, output: SnapshotSchema },
   submitTurn: { input: SubmitTurnSchema, output: TurnSchema },
   getTurn: { input: TurnRequestSchema, output: TurnSchema },
   retryTurn: { input: AttemptCommandSchema, output: TurnSchema },

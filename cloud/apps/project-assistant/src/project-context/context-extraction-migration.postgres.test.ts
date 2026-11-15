@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { AttemptIdSchema, TurnIdSchema } from '@orca-cloud/project-assistant-contract'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { appendUserMessage } from '../project-domain/messages.js'
 import { describe, expect, it } from 'vitest'
 import { createTestDatabase } from '../../test-support/project-database.js'
 import { identity, ok } from '../../test-support/generation-database.js'
@@ -32,17 +35,40 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           })
         )
         const domain = createGenerationDomain({ pool: database.applicationPool })
-        const turn = ok(
-          await domain.submitTurn({
+        const turnId = TurnIdSchema.parse(randomUUID())
+        const attemptId = AttemptIdSchema.parse(randomUUID())
+        // Seed the historical schema rather than running today's submit command against registry seven.
+        await domainTransaction(database.applicationPool, async (client) => {
+          await client.query(
+            `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id)
+            VALUES($1,$2,$3,$4,$5,$6,'{"kind":"chat"}',$7)`,
+            [
+              turnId,
+              project.id,
+              conversation.id,
+              identity.subject,
+              randomUUID(),
+              'a'.repeat(64),
+              attemptId
+            ]
+          )
+          await client.query(
+            `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,1,'{"kind":"queued"}')`,
+            [attemptId, turnId]
+          )
+          const message = await appendUserMessage({
+            client,
             identity,
-            input: {
-              conversationId: conversation.id,
-              requestId: randomUUID(),
-              text: 'Maybe desktop',
-              mode: { kind: 'chat' }
-            }
+            conversationId: conversation.id,
+            turnId,
+            text: 'Maybe desktop'
           })
-        )
+          await client.query('UPDATE project_assistant.turns SET message_id=$2 WHERE id=$1', [
+            turnId,
+            message.id
+          ])
+        })
+        const turn = ok(await domain.getTurn({ identity, input: { turnId } }))
         const claim = ok(
           await domain.claim({ identity, turnId: turn.id, workerId: 'migration', leaseMs: 30000 })
         )
@@ -70,6 +96,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         }
         expect(await domain.commit(completion)).toMatchObject({ kind: 'error' })
         await applyMigrations(database.pool, migrations)
+        await database.grantRuntime()
         await applyMigrations(database.pool, migrations)
         expect(ok(await domain.commit(completion)).sequence).toBeGreaterThan(proposal.sequence)
         expect(

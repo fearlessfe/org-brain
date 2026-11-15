@@ -10,6 +10,7 @@ import { translate } from '@/i18n/i18n'
 import type { Resource } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantResource } from './AssistantFeedback'
+import { AssistantConversationMemory } from './AssistantConversationMemory'
 
 export function AssistantSnapshot({
   store,
@@ -79,6 +80,7 @@ export function AssistantSnapshot({
                           'Additional memory uses semantic recall.'
                         )}
                 </p>
+                <AssistantConversationMemory snapshot={snapshot} store={store} />
                 <details>
                   <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     {translate('projectAssistant.systemInput', 'System input')}

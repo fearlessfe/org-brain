@@ -2,6 +2,7 @@ import {
   OperationSchemas,
   ProjectIdSchema,
   SnapshotSchema,
+  SnapshotIdSchema,
   type Identity,
   type OperationInput,
   type Snapshot
@@ -14,14 +15,34 @@ import { requireConversation, requireProject } from '../project-domain/project-a
 import { getContextVersion } from './context-versions.js'
 import { fingerprintModelInput } from './snapshot-input.js'
 import { verifyMemoryRecords } from '../project-memory/memory-recall.js'
+import { verifyCheckpointSnapshot } from '../conversation-history/checkpoint-snapshot.js'
+
+export { assertSnapshotSources } from '../conversation-history/snapshot-source-access.js'
 
 const SnapshotRowSchema = z.object({ payload: SnapshotSchema })
+
+export async function getTurnSnapshot(input: {
+  client: PoolClient
+  identity: Identity
+  input: OperationInput<'getTurnSnapshot'>
+}) {
+  const command = parseCommand(OperationSchemas.getTurnSnapshot.input, input.input)
+  const result = await input.client.query<Record<string, unknown>>(
+    `SELECT a.snapshot_id FROM project_assistant.turns t
+    JOIN project_assistant.generation_attempts a ON a.id=t.current_attempt_id WHERE t.id=$1`,
+    [command.turnId]
+  )
+  const row = z.object({ snapshot_id: SnapshotIdSchema }).safeParse(result.rows[0])
+  if (!row.success) fail('not-found')
+  return getContextSnapshot({ ...input, input: { snapshotId: row.data.snapshot_id } })
+}
 
 // P05 owns the attempt lock and claim validation; this function never opens another transaction.
 export async function persistContextSnapshot(input: {
   client: PoolClient
   identity: Identity
   snapshot: Snapshot
+  secretInteractions?: boolean
 }) {
   const snapshot = parseCommand(SnapshotSchema, input.snapshot)
   if (
@@ -78,6 +99,11 @@ export async function persistContextSnapshot(input: {
     snapshot.budget.countedInputTokens > snapshot.budget.inputTokens
   )
     fail('invalid-input')
+  const checkpointId = await verifyCheckpointSnapshot({
+    ...input,
+    snapshot,
+    projectName: project.name
+  })
   const existing = await input.client.query<Record<string, unknown>>(
     'SELECT payload FROM project_assistant.context_snapshots WHERE attempt_id = $1',
     [snapshot.attemptId]
@@ -101,6 +127,11 @@ export async function persistContextSnapshot(input: {
       JSON.stringify(snapshot)
     ]
   )
+  if (checkpointId)
+    await input.client.query(
+      'INSERT INTO project_assistant.snapshot_checkpoints(snapshot_id,checkpoint_id,template_version) VALUES($1,$2,$3)',
+      [snapshot.id, checkpointId, snapshot.input.templateVersion]
+    )
   return snapshot
 }
 
@@ -123,5 +154,33 @@ export async function getContextSnapshot(input: {
   )
   const snapshot = SnapshotRowSchema.parse(rows.rows[0]).payload
   await requireConversation({ ...input, conversationId: snapshot.currentMessage.conversationId })
+  for (const conversationId of new Set(
+    snapshot.memory.records.flatMap((record) =>
+      record.sources.flatMap((source) => ('kind' in source ? [source.conversationId] : []))
+    )
+  ))
+    await requireConversation({ ...input, conversationId })
+  const withdrawn = await input.client.query(
+    `SELECT 1 FROM project_assistant.withdrawn_messages WHERE message_id=ANY($1::uuid[]) LIMIT 1`,
+    [
+      [
+        snapshot.currentMessage.id,
+        ...snapshot.history.map((m) => m.id),
+        ...snapshot.memory.records.flatMap((r) =>
+          r.sources.flatMap((s) =>
+            'kind' in s ? [s.messageId] : s.source.kind === 'message' ? [s.source.messageId] : []
+          )
+        )
+      ]
+    ]
+  )
+  const stale = await input.client.query(
+    `SELECT 1 FROM project_assistant.snapshot_checkpoints sc
+     JOIN project_assistant.conversation_checkpoints c ON c.id=sc.checkpoint_id
+     JOIN project_assistant.conversation_checkpoint_state s ON s.conversation_id=c.conversation_id
+     WHERE sc.snapshot_id=$1 AND c.epoch<>s.epoch`,
+    [snapshot.id]
+  )
+  if (withdrawn.rows.length || stale.rows.length) fail('not-found')
   return snapshot
 }

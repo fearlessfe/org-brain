@@ -88,6 +88,17 @@ describe('project assistant renderer ownership', () => {
     expect(store.getState().selectedProject).toBeNull()
     expect(store.getState().actionError?.message).not.toContain('private')
   })
+  it('does not reuse a cached original after the source endpoint denies access', async () => {
+    const { bridge, store } = await setup()
+    vi.spyOn(bridge, 'listMessages').mockResolvedValue(ok({ items: [message], nextCursor: null }))
+    await store.loadMessages()
+    vi.spyOn(bridge, 'getMessage').mockResolvedValue({
+      kind: 'error',
+      error: { code: 'not-found', message: 'Resource not found', retryable: false }
+    })
+    await store.showSource({ kind: 'message', messageId: message.id })
+    expect(store.getState().source).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+  })
   it('does not reopen a source dialog dismissed during its request', async () => {
     const { bridge, store } = await setup()
     const pending = deferred<Result<OperationOutput<'listMessages'>>>()

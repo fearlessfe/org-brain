@@ -21,11 +21,14 @@ import { parseModelConfiguration, type ModelConfiguration } from './model-config
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
 import { checkedModelFetch } from './model-request.js'
 import { countModelTokens } from './token-counter.js'
-import { createCloudSecretModelTools } from '../cloud-secrets/model-tools.js'
+import {
+  cloudSecretToolCatalog,
+  createCloudSecretModelTools
+} from '../cloud-secrets/model-tools.js'
 import type { CloudSecretToolSession } from '../cloud-secrets/credential-domain.js'
 import { checkedSecretModelFetch } from './secret-model-request.js'
 
-function modelAgent(options: {
+export function modelAgent(options: {
   input: ModelInput
   configuration: ModelConfiguration
   transport: typeof fetch
@@ -66,7 +69,7 @@ function modelAgent(options: {
   return agent
 }
 
-function agentMessages(input: ModelInput): CoreMessage[] {
+export function agentMessages(input: ModelInput): CoreMessage[] {
   return input.messages.map((message) =>
     message.role === 'user'
       ? { role: 'user', content: message.content }
@@ -74,7 +77,11 @@ function agentMessages(input: ModelInput): CoreMessage[] {
   )
 }
 
-function executionOptions(conversation: Conversation, signal: AbortSignal, input: ModelInput) {
+export function executionOptions(
+  conversation: Conversation,
+  signal: AbortSignal,
+  input: ModelInput
+) {
   return {
     abortSignal: signal,
     maxSteps: 1,
@@ -156,7 +163,12 @@ export function createMastraModelPort(options: {
       }
     },
     countTokens(request) {
-      return countModelTokens({ ...request, configuration, transport })
+      return countModelTokens({
+        ...request,
+        configuration,
+        transport,
+        ...(options.secretSession?.() ? { tools: cloudSecretToolCatalog(configuration.model) } : {})
+      })
     },
     async *stream(request): AsyncIterable<ModelStreamEvent> {
       const snapshot = SnapshotSchema.safeParse(request.snapshot)

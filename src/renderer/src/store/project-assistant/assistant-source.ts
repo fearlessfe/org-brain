@@ -21,6 +21,10 @@ export function createSourceReader(runtime: AssistantRuntime) {
         if (source.kind === 'plan') {
           return runtime.bridge.getPlanVersion({ planId: source.planId, version: source.version })
         }
+        const message = await runtime.bridge.getMessage({ messageId: source.messageId })
+        if (message.kind === 'ok' || message.error.code !== 'unsupported-capability') {
+          return message
+        }
         const loaded = runtime.get().messages
         const found =
           loaded.kind === 'ready'

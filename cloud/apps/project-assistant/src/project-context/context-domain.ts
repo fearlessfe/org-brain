@@ -12,7 +12,7 @@ import {
   resolveContextProposal,
   type ProposalChangeRecorder
 } from './context-proposals.js'
-import { getContextSnapshot } from './context-snapshot-store.js'
+import { getContextSnapshot, getTurnSnapshot } from './context-snapshot-store.js'
 import { getContextVersion, patchContext, restoreContext } from './context-versions.js'
 import { readMemoryStatus } from '../project-memory/memory-source-state.js'
 
@@ -25,6 +25,8 @@ export function createContextDomain(options: {
     return domainResult(() => domainTransaction(options.pool, operation))
   }
   return {
+    getTurnSnapshot: (input: { identity: Identity; input: OperationInput<'getTurnSnapshot'> }) =>
+      execute((client) => getTurnSnapshot({ ...input, client })),
     getMemoryStatus: ({
       identity,
       input

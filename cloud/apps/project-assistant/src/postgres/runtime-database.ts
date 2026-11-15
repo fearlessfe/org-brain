@@ -41,11 +41,11 @@ export async function openRuntimeDatabase(databaseUrl: string): Promise<Pool> {
         ).rows
       )
     if (
-      applied.length !== migrations.length ||
-      applied.some((entry, index) => {
-        const expected = migrations[index]
+      applied.length < migrations.length ||
+      migrations.some((expected, index) => {
+        const entry = applied[index]
         return (
-          !expected ||
+          !entry ||
           entry.version !== expected.version ||
           entry.name !== expected.name ||
           entry.checksum !== expected.checksum

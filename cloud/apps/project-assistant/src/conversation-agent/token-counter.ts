@@ -8,6 +8,7 @@ import {
 import type { ModelConfiguration } from './model-configuration.js'
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
 import { providerMessages } from './model-request.js'
+import type { cloudSecretToolCatalog } from '../cloud-secrets/model-tools.js'
 
 const CountResponseSchema = z.object({
   input_tokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
@@ -24,6 +25,7 @@ export async function countModelTokens(options: {
   signal: AbortSignal
   configuration: ModelConfiguration
   transport: typeof fetch
+  tools?: ReturnType<typeof cloudSecretToolCatalog>
 }): Promise<Result<{ tokens: number; counterVersion: string }>> {
   const { configuration, transport } = options
   const parsed = ModelInputSchema.safeParse(options.input)
@@ -45,7 +47,8 @@ export async function countModelTokens(options: {
       body: JSON.stringify({
         model: parsed.data.model,
         system: [{ type: 'text', text: parsed.data.system }],
-        messages: providerMessages(parsed.data)
+        messages: providerMessages(parsed.data),
+        ...(options.tools ? { tools: options.tools } : {})
       })
     }
     let response: Response

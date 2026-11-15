@@ -91,5 +91,17 @@ export const migrations: readonly Migration[] = [
     name: 'credential-identities',
     checksum: '646803299a380a913a542e62fb6977a93e8568a7bddebc0c6f1833893191c5f0',
     sql: readFileSync(new URL('./sql/014-credential-identities.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 15,
+    name: 'conversation-checkpoints',
+    checksum: 'b92efe6297762803cf5e3c12bc183eb145e27da958c3d1f6c5d6a5af8e50fe75',
+    sql: readFileSync(new URL('./sql/015-conversation-checkpoints.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 16,
+    name: 'discussion-history',
+    checksum: '6147aaa8eddd38f2253252c7e4a63ed3a9de830e490ec5c44a9d4803dad2d7ae',
+    sql: readFileSync(new URL('./sql/016-discussion-history.sql', import.meta.url), 'utf8')
   }
 ]

@@ -20,6 +20,7 @@ export function parseMemoryBackendConfiguration(env: NodeJS.ProcessEnv) {
       serviceId: env.PROJECT_ASSISTANT_MEMORY_SERVICE_ID,
       recallMode: env.PROJECT_ASSISTANT_MEMORY_RECALL_MODE,
       semanticProtocol: env.PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL,
+      historyProtocol: env.PROJECT_ASSISTANT_MEMORY_HISTORY_PROTOCOL,
       organizationProtocol: env.PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL,
       panelGatewayKey: env.PROJECT_ASSISTANT_MEMORY_PANEL_GATEWAY_KEY,
       teamPrefix: env.PROJECT_ASSISTANT_MEMORY_TEAM_PREFIX,
@@ -41,6 +42,9 @@ export function createMemoryBackend(config: z.infer<typeof ConfigurationSchema>)
         port: client,
         fitsWrite: client.fitsWrite,
         capabilities: client.capabilities,
+        ...(config.configuration.historyProtocol
+          ? { history: createMemoryCoreClient(config.configuration, 'history') }
+          : {}),
         ...(config.configuration.organizationProtocol
           ? { workspaces: createMemoryCoreWorkspaces(config.configuration) }
           : {})

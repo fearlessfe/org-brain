@@ -50,5 +50,6 @@ export function createProjectDomainRoutes(options: {
     options.domain.createConversation
   )
   route('listMessages', OperationSchemas.listMessages.input, options.domain.listMessages)
+  route('getMessage', OperationSchemas.getMessage.input, options.domain.getMessage)
   return app
 }

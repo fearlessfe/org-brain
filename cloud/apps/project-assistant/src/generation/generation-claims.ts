@@ -73,8 +73,19 @@ export async function requireClaim(client: PoolClient, claim: GenerationClaim) {
     fail('attempt-conflict')
   return { record, project }
 }
-export async function renewClaim(client: PoolClient, claim: GenerationClaim, leaseMs: number) {
-  await requireClaim(client, claim)
+export async function renewClaim(
+  client: PoolClient,
+  claim: GenerationClaim,
+  leaseMs: number,
+  hooks: GenerationHooks = {}
+) {
+  const { record: claimedRecord } = await requireClaim(client, claim)
+  if (claimedRecord.turn.attempt.state.kind === 'streaming')
+    await hooks.assertSnapshotSources?.({
+      client,
+      claim,
+      snapshotId: claimedRecord.turn.attempt.state.snapshotId
+    })
   await client.query(
     "UPDATE project_assistant.generation_attempts SET lease_expires_at=clock_timestamp()+$2::int*interval '1 millisecond' WHERE id=$1",
     [claim.attemptId, LeaseSchema.parse(leaseMs)]

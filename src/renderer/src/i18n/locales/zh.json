@@ -20348,6 +20348,14 @@
     "legacyMessages": "此服务器从最早的消息开始加载。请继续加载后续消息，以查看最新一轮及其操作按钮。",
     "historicalPlan": "你正在查看已保存的历史版本。请先打开最新版本，再修订此方案。",
     "openLatestPlan": "打开最新版本（v{{version}}）",
-    "revisionChanged": "此方案已有新版本。请在方案页打开它并选择“修订此版本”；此处草稿会保留。"
+    "revisionChanged": "此方案已有新版本。请在方案页打开它并选择“修订此版本”；此处草稿会保留。",
+    "summaryProgress": "进展",
+    "summaryNext": "下一步",
+    "conversationSummary": "会话摘要",
+    "summaryCoverage": "已整理 {{count}} 个完整回合，最新来源为第 {{sequence}} 条消息。",
+    "summaryAuthority": "摘要为派生任务记录，以当前已保存的背景为准。",
+    "summaryFacts": "关键原文摘录",
+    "discussionSources": "召回的讨论来源",
+    "discussionContextVersion": "背景版本 {{version}} 时的讨论"
   }
 }

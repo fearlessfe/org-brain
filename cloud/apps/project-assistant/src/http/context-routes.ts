@@ -48,21 +48,29 @@ export function createContextRoutes(options: {
   route('resolveProposal', OperationSchemas.resolveProposal.input, options.domain.resolveProposal)
   route('getContext', OperationSchemas.getContext.input, options.domain.getContext)
   route('getMemoryStatus', OperationSchemas.getMemoryStatus.input, options.domain.getMemoryStatus)
+  route(
+    'getTurnSnapshot',
+    OperationSchemas.getTurnSnapshot.input,
+    options.domain.getTurnSnapshot,
+    snapshotForClient
+  )
   route('patchContext', OperationSchemas.patchContext.input, options.domain.patchContext)
   route('restoreContext', OperationSchemas.restoreContext.input, options.domain.restoreContext)
   route(
     'getSnapshot',
     OperationSchemas.getSnapshot.input,
     options.domain.getSnapshot,
-    (snapshot, supported): Snapshot => {
-      if (
-        supported ||
-        snapshot.memory.kind === 'degraded' ||
-        !snapshot.memory.records.some((record) => record.sources.some((source) => 'kind' in source))
-      )
-        return snapshot
-      return { ...snapshot, memory: { kind: 'degraded', reason: 'unsupported', records: [] } }
-    }
+    snapshotForClient
   )
   return app
+}
+
+function snapshotForClient(snapshot: Snapshot, supported: boolean): Snapshot {
+  if (
+    supported ||
+    snapshot.memory.kind === 'degraded' ||
+    !snapshot.memory.records.some((record) => record.sources.some((source) => 'kind' in source))
+  )
+    return snapshot
+  return { ...snapshot, memory: { kind: 'degraded', reason: 'unsupported', records: [] } }
 }

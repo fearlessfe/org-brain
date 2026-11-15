@@ -68,4 +68,5 @@ export type MemoryBackend = {
   capabilities: Pick<z.infer<typeof CapabilitiesSchema>, 'memory' | 'semanticRecall'>
   fitsWrite(input: MemoryWrite): boolean
   workspaces?: WorkspaceMemoryPort
+  history?: MemoryPort & { fitsWrite: MemoryBackend['fitsWrite'] }
 }

@@ -50,6 +50,19 @@ await assert.rejects(
     filter: scope
   })
 )
+for (let i = 0; i < 1002; i++) {
+  assert.equal(
+    store.upsertL0(
+      row(`large-${i}`, { teamId: 'large-team' }),
+      new Float32Array(i === 1001 ? [1, 0] : [0, 1])
+    ),
+    true
+  )
+}
+assert.deepEqual(
+  (await search({ ...scope, teamId: 'large-team' })).map((r) => r.id),
+  ['large-1001']
+)
 await assert.rejects(
   searchVerifiedVectors({
     store,
@@ -116,6 +129,7 @@ console.log(
     kind: 'passed',
     checks: [
       'stored-vector-proof',
+      '1002-record-scoped-semantic-search',
       'metadata-only-rejected',
       'scope-before-top-k-200-foreign-records',
       'four-scope-boundaries',

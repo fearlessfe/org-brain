@@ -8,7 +8,8 @@ const LimitsSchema = z
     inputTokens: z.coerce.number().int().min(1).max(200_000).default(24_000),
     contextTokens: z.coerce.number().int().min(1).max(200_000).default(12_000),
     outputTokens: z.coerce.number().int().min(1).max(8_000).default(8_000),
-    leaseMs: z.coerce.number().int().min(100).max(300_000).default(30_000)
+    leaseMs: z.coerce.number().int().min(100).max(300_000).default(30_000),
+    modelWindowTokens: z.coerce.number().int().min(4096).max(2_000_000).optional()
   })
   .refine((value) => value.contextTokens <= value.inputTokens)
 const OptionalInteger = z.coerce.number().int().positive().optional()
@@ -47,6 +48,7 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       'PROJECT_ASSISTANT_MEMORY_SERVICE_ID',
       'PROJECT_ASSISTANT_MEMORY_RECALL_MODE',
       'PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL',
+      'PROJECT_ASSISTANT_MEMORY_HISTORY_PROTOCOL',
       'PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL',
       'PROJECT_ASSISTANT_MEMORY_PANEL_GATEWAY_KEY',
       'PROJECT_ASSISTANT_MEMORY_TEAM_PREFIX',
@@ -79,7 +81,8 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       inputTokens: env.PROJECT_ASSISTANT_INPUT_TOKENS,
       contextTokens: env.PROJECT_ASSISTANT_CONTEXT_TOKENS,
       outputTokens: env.PROJECT_ASSISTANT_OUTPUT_TOKENS,
-      leaseMs: env.PROJECT_ASSISTANT_GENERATION_LEASE_MS
+      leaseMs: env.PROJECT_ASSISTANT_GENERATION_LEASE_MS,
+      modelWindowTokens: env.PROJECT_ASSISTANT_MODEL_CONTEXT_TOKENS
     })
     return { model, memory, realtime, limits }
   } catch {

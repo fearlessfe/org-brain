@@ -97,11 +97,6 @@ export async function searchVerifiedVectors(input: {
     bindings.push(scope.taskId)
   }
   const where = clauses.join(' AND ')
-  const bounded = sqlite
-    .getRawDb()
-    .prepare(`SELECT record_id FROM l0_conversations WHERE ${where} LIMIT 1001`)
-    .all(...bindings)
-  if (bounded.length > 1000) throw new Error('Semantic scope exceeds verified boundary')
   // Exact scoped distance avoids this sqlite-vec build's post-KNN IN filtering.
   const rows = sqlite
     .getRawDb()

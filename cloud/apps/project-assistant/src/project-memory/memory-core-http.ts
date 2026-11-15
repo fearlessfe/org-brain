@@ -16,13 +16,17 @@ export class MemoryCoreFailure extends Error {
 
 const EnvelopeSchema = z.object({ code: z.number().int(), data: z.unknown().optional() })
 
-export function createMemoryCoreHttp(config: ValidMemoryCoreConfig) {
-  return async function request(
+export function createMemoryCoreHttp(
+  config: ValidMemoryCoreConfig,
+  projection: 'current' | 'history' = 'current'
+) {
+  const send = async function request(
     path:
       | '/health'
       | `/v3/conversation/${'add' | 'query' | 'search' | 'delete'}`
       | `/v3/meta/${string}`
-      | `/v3/internal/orca-workspace/${'reconcile' | 'user-key'}`,
+      | `/v3/internal/orca-workspace/${'reconcile' | 'user-key'}`
+      | `/v3/internal/orca-history/${'capabilities' | 'add' | 'query' | 'search' | 'delete'}`,
     payload: unknown,
     signal: AbortSignal,
     userKey?: string
@@ -63,6 +67,40 @@ export function createMemoryCoreHttp(config: ValidMemoryCoreConfig) {
       if (error instanceof MemoryCoreFailure) throw error
       throw new MemoryCoreFailure(deadline.aborted ? 'timeout' : 'unavailable')
     }
+  }
+  let verifiedUntil = 0
+  return async (...args: Parameters<typeof send>): Promise<unknown> => {
+    const [path, payload, signal, userKey] = args
+    if (projection !== 'history' || !path.startsWith('/v3/conversation/')) return send(...args)
+    if (
+      config.historyProtocol !== 'orca-history-v1' ||
+      config.semanticProtocol !== 'orca-semantic-v1' ||
+      config.recallMode !== 'semantic'
+    )
+      throw new MemoryCoreFailure('unsupported')
+    if (Date.now() >= verifiedUntil) {
+      const capability = await send('/v3/internal/orca-history/capabilities', undefined, signal)
+      if (
+        !z
+          .object({
+            protocol: z.literal('orca-history-v1'),
+            isolation: z.literal('separate-l0-store'),
+            semantic: z.literal('orca-semantic-v1')
+          })
+          .safeParse(capability).success
+      )
+        throw new MemoryCoreFailure('unsupported')
+      verifiedUntil = Date.now() + 30_000
+    }
+    const action = z
+      .enum(['add', 'query', 'search', 'delete'])
+      .parse(path.slice('/v3/conversation/'.length))
+    return send(
+      `/v3/internal/orca-history/${action}`,
+      { ...z.record(z.unknown()).parse(payload), orca_history_v1: true },
+      signal,
+      userKey
+    )
   }
 }
 export type MemoryCoreHttp = ReturnType<typeof createMemoryCoreHttp>

@@ -25,6 +25,12 @@ export async function commitGeneration(input: {
 }) {
   const { client, claim, change, hooks } = input
   const { record, project } = await requireClaim(client, claim)
+  if (record.turn.attempt.state.kind === 'streaming')
+    await hooks.assertSnapshotSources?.({
+      client,
+      claim,
+      snapshotId: record.turn.attempt.state.snapshotId
+    })
   const contextVersion = project.contextVersion
   if (change.kind === 'complete' && change.plan !== null) fail('unsupported-capability')
   if (change.kind === 'extraction-complete') {

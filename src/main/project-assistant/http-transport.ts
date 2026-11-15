@@ -46,6 +46,18 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
           throw new AssistantClientError(error)
         }
         if (
+          response.status === 404 &&
+          input.kind === 'api' &&
+          ['/operations/getMessage', '/operations/getTurnSnapshot'].some((suffix) =>
+            input.path.endsWith(suffix)
+          )
+        ) {
+          throw clientError(
+            'unsupported-capability',
+            'Source message lookup is not supported by this server'
+          )
+        }
+        if (
           response.status === 401 ||
           response.status === 403 ||
           (input.kind === 'auth' && response.status === 400)

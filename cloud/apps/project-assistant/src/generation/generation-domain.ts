@@ -54,7 +54,7 @@ export function createGenerationDomain(options: { pool: Pool; hooks?: Generation
     claim: (input: { identity: Identity; turnId: TurnId; workerId: string; leaseMs: number }) =>
       execute((client) => claimTurn({ ...input, client, hooks })),
     renew: ({ claim, leaseMs }: { claim: GenerationClaim; leaseMs: number }) =>
-      execute((client) => renewClaim(client, claim, leaseMs)),
+      execute((client) => renewClaim(client, claim, leaseMs, hooks)),
     commit,
     fail: ({ claim, error }: { claim: GenerationClaim; error: ApiError }) =>
       execute((client) => failGeneration({ client, claim, error, hooks })),

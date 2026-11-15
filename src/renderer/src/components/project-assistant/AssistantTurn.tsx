@@ -57,12 +57,16 @@ export function AssistantTurn({
             )}
           </p>
         )}
-      {state.kind === 'streaming' && (
+      {(state.kind === 'streaming' || completed) && (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => {
-            void store.showSnapshot(state.snapshotId)
+            if (state.kind === 'streaming') {
+              void store.showSnapshot(state.snapshotId)
+            } else {
+              void store.showTurnSnapshot(view.turn.id)
+            }
           }}
         >
           {translate('projectAssistant.viewInput', 'View generation input')}

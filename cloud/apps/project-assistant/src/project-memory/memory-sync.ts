@@ -121,10 +121,21 @@ export function createMemorySync(options: {
           let processed = 0
           for (const binding of due) {
             checkCancelled()
-            const state = await transaction((client) =>
-              readMemoryStatus({ client, identity, projectId })
-            )
-            const obsolete = binding.contextVersion !== state.contextVersion
+            const state = await transaction(async (client) => {
+              const status = await readMemoryStatus({ client, identity, projectId })
+              const source = binding.record.sources[0]
+              const available =
+                source && 'kind' in source
+                  ? (
+                      await client.query(
+                        `SELECT 1 FROM project_assistant.memory_discussion_messages WHERE message_id=$1 AND attempt_id=$2 AND context_version=$3`,
+                        [source.messageId, source.attemptId, source.contextVersion]
+                      )
+                    ).rows.length === 1
+                  : true
+              return { ...status, available }
+            })
+            const obsolete = binding.contextVersion !== state.contextVersion || !state.available
             if (!obsolete && state.cleanup.kind !== 'clear-at-last-check') continue
             const write = {
               scope: { subject: identity.subject, projectId },

@@ -8,3 +8,5 @@ export * from './operations.js'
 export * from './desktop.js'
 export * from './memory-status.js'
 export * from './cloud-secrets.js'
+
+export * from './conversation-checkpoint.js'

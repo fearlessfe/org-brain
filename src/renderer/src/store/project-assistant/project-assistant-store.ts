@@ -115,6 +115,14 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
         (snapshot) => set({ snapshot })
       )
     },
+    showTurnSnapshot: (turnId: OperationInput<'getTurnSnapshot'>['turnId']) => {
+      set({ snapshot: { kind: 'loading' } })
+      return runtime.read(
+        'snapshot',
+        () => bridge.getTurnSnapshot({ turnId }),
+        (snapshot) => set({ snapshot })
+      )
+    },
     closeSnapshot: () => {
       runtime.cancelRead('snapshot')
       set({ snapshot: { kind: 'idle' } })

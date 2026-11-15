@@ -5,11 +5,17 @@ import type {
   Identity,
   TurnMode,
   PlanVersion,
-  Usage
+  Usage,
+  SnapshotId
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import type { GenerationClaim, GenerationCommit } from '../ports/generation.js'
 export type GenerationHooks = {
+  assertSnapshotSources?: (input: {
+    client: PoolClient
+    claim: GenerationClaim
+    snapshotId: SnapshotId
+  }) => Promise<void>
   validatePlanMode?: (input: {
     client: PoolClient
     identity: Identity

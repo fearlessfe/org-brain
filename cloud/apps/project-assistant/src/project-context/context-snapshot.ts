@@ -24,10 +24,12 @@ import { DomainError, domainResult, fail, parseCommand } from '../project-domain
 import {
   completedHistory,
   CONTEXT_TEMPLATE_VERSION,
+  CONTINUATION_TEMPLATE_VERSION,
   fingerprintModelInput,
   snapshotInput,
   verifiedMemory
 } from './snapshot-input.js'
+import type { readConversationContinuation } from '../conversation-history/conversation-history.js'
 
 export type CompletedTurnsReader = (input: {
   identity: Identity
@@ -59,6 +61,11 @@ export function createContextSnapshotPort(options: {
   model: Pick<ModelPort, 'countTokens'>
   readCompletedTurns: CompletedTurnsReader
   readProject: SnapshotProjectReader
+  readContinuation?: (input: {
+    identity: Identity
+    conversationId: ConversationId
+    beforeSequence: number
+  }) => Promise<Awaited<ReturnType<typeof readConversationContinuation>> | null>
   verifyMemoryRecords?: (input: {
     identity: Identity
     projectId: ProjectId
@@ -80,7 +87,11 @@ export function createContextSnapshotPort(options: {
         const plan = parseCommand(PlanVersionSchema.nullable(), request.plan)
         const budget = parseCommand(BudgetSchema, request.budget)
         let memory = parseCommand(MemoryRecallSchema, request.memory)
-        if (request.templateVersion !== CONTEXT_TEMPLATE_VERSION) fail('unsupported-capability')
+        if (
+          request.templateVersion !==
+          (request.continuation ? CONTINUATION_TEMPLATE_VERSION : CONTEXT_TEMPLATE_VERSION)
+        )
+          fail('unsupported-capability')
         if (
           context.projectId !== request.projectId ||
           (options.conversation !== undefined &&
@@ -110,7 +121,7 @@ export function createContextSnapshotPort(options: {
               for (const source of record.sources) subjects.add(source.subject)
           } else memory = { kind: 'degraded', reason: 'invalid-source', records: [] }
         }
-        memory = verifiedMemory(context, subjects, memory)
+        memory = verifiedMemory(context, subjects, memory, Boolean(options.verifyMemoryRecords))
         if (
           memory.kind === 'available' &&
           !options.verifyMemoryRecords &&
@@ -138,19 +149,39 @@ export function createContextSnapshotPort(options: {
           )
           if (JSON.stringify(storedPlan) !== JSON.stringify(plan)) fail('not-found')
         }
-        const eligible = await options.readCompletedTurns({
+        const continuation = await options.readContinuation?.({
           identity: request.identity,
           conversationId: currentMessage.conversationId,
-          contextVersion: context.version,
-          beforeSequence: currentMessage.sequence,
-          limit: 100
+          beforeSequence: currentMessage.sequence
         })
+        if (
+          JSON.stringify(request.continuation ?? null) !==
+          JSON.stringify(
+            continuation
+              ? { checkpoint: continuation.checkpoint, hasMore: continuation.hasMore }
+              : null
+          )
+        )
+          fail('attempt-conflict')
+        if (continuation?.hasMore) fail('input-too-large')
+        const eligible =
+          continuation?.history ??
+          (await options.readCompletedTurns({
+            identity: request.identity,
+            conversationId: currentMessage.conversationId,
+            contextVersion: context.version,
+            beforeSequence: currentMessage.sequence,
+            limit: 100
+          }))
         checkCancelled()
         const turns = completedHistory(
           history,
           parseCommand(z.array(MessageSchema), eligible),
-          currentMessage
+          currentMessage,
+          Boolean(continuation)
         )
+        if (continuation && JSON.stringify(turns.flat()) !== JSON.stringify(history))
+          fail('invalid-input')
         let counterVersion: string | undefined
         const count = async (input: ModelInput) => {
           checkCancelled()
@@ -175,6 +206,7 @@ export function createContextSnapshotPort(options: {
             templateVersion: request.templateVersion,
             outputTokens: budget.outputTokens,
             secretInteractions: options.secretInteractions,
+            checkpoint: request.continuation?.checkpoint,
             workspaceAgent:
               options.conversation !== undefined &&
               isWorkspaceAgentConversation(options.conversation)
@@ -191,7 +223,7 @@ export function createContextSnapshotPort(options: {
         while (counted.tokens > budget.inputTokens) {
           if (memory.kind === 'available' && memory.records.length > 0) {
             memory = { ...memory, records: memory.records.slice(0, -1) }
-          } else if (turns.length > 0) turns.shift()
+          } else if (turns.length > 0 && !continuation) turns.shift()
           else fail('input-too-large')
           input = makeInput()
           counted = await count(input)

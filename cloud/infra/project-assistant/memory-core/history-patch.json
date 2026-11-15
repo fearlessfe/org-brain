@@ -1,0 +1,18 @@
+{
+  "path": "src/gateway/server.ts",
+  "sha256": "dc5ac5c2991fc6b5fb8b63df80147f0902b1756aea40b82cbfe35320260ea2eb",
+  "edits": [
+    {
+      "before": "import { handleV2Route, errorEnvelope, makeRequestId } from \"./v2-router.js\";",
+      "after": "import { handleV2Route, errorEnvelope, makeRequestId, parseV2Auth } from \"./v2-router.js\";\nimport { handleOrcaHistory, closeOrcaHistoryStores } from \"./orca-history.js\";"
+    },
+    {
+      "before": "      // ── Offload V2 routes (async ingest + mmd query) ──",
+      "after": "      if (pathname.startsWith(\"/v3/internal/orca-history/\")) {\n        if (!this.config.server.apiKey || !this.checkAuthForV2(req,res)) return;\n        const requestId=makeRequestId();\n        const auth=parseV2Auth(req,res,requestId,sendJson);\n        if (!auth) return;\n        try {\n          const data=await handleOrcaHistory({action:pathname.slice(\"/v3/internal/orca-history/\".length),\n            body:method===\"POST\" ? await parseJsonBody(req) : {},auth,requestId,deps:v2Deps,dataDir:this.config.data.baseDir});\n          sendJson(res,data.code===0 ? 200 : data.code,data);\n        } catch { sendJson(res,503,errorEnvelope(503,\"History index unavailable\",requestId)); }\n        return;\n      }\n\n      // ── Offload V2 routes (async ingest + mmd query) ──"
+    },
+    {
+      "before": "    await this.core.destroy();",
+      "after": "    closeOrcaHistoryStores();\n    await this.core.destroy();"
+    }
+  ]
+}

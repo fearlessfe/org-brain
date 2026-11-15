@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { assembleContinuationInput } from './conversation-history/continuation-input.js'
 import { ConversationSchema, type MemoryRecall } from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import { domainTransaction } from './postgres/domain-transaction.js'
@@ -11,7 +12,19 @@ import { createMastraModelPort } from './conversation-agent/mastra-model.js'
 import { createContextSnapshotPort } from './project-context/context-snapshot.js'
 import { extractTurnContext } from './project-context/context-turn-pipeline.js'
 import { getContextVersion } from './project-context/context-versions.js'
-import { CONTEXT_TEMPLATE_VERSION } from './project-context/snapshot-input.js'
+import {
+  CONTEXT_TEMPLATE_VERSION,
+  CONTINUATION_TEMPLATE_VERSION
+} from './project-context/snapshot-input.js'
+import {
+  longConversationEnabled,
+  readConversationContinuation
+} from './conversation-history/conversation-history.js'
+import {
+  conversationRecallQuery,
+  excludeRecentMemory,
+  combineHistoryRecall
+} from './conversation-history/history-query.js'
 import { readPlanVersion } from './project-domain/plans.js'
 import {
   conversationColumns,
@@ -32,6 +45,7 @@ export function createBackendGeneration(options: {
   domain: GenerationDomain
   config: EnabledBackend
   recall?: ReturnType<typeof createMemoryRecall>
+  historyRecall?: ReturnType<typeof createMemoryRecall>
   transport?: typeof fetch
   secrets?: CloudSecrets
 }): ReturnType<typeof createGenerationRunner> {
@@ -40,6 +54,12 @@ export function createBackendGeneration(options: {
     domainResult(async () => {
       if (options.config.model.kind !== 'enabled') fail('unsupported-capability')
       const configuration = options.config.model.configuration
+      const inputTokens = Math.min(
+        options.config.limits.inputTokens,
+        (options.config.limits.modelWindowTokens ?? Number.MAX_SAFE_INTEGER) -
+          options.config.limits.outputTokens
+      )
+      if (inputTokens <= 0) fail('input-too-large')
       const binding = await domainTransaction(options.pool, async (client) => {
         const { record } = await authorizeTurn({ ...input, client, write: true })
         const rows = await client.query<Record<string, unknown>>(
@@ -80,6 +100,12 @@ export function createBackendGeneration(options: {
           domainTransaction(options.pool, (client) => requireProject({ ...input, client })),
         readCompletedTurns: (input) =>
           domainTransaction(options.pool, (client) => readCompletedTurns({ ...input, client })),
+        readContinuation: (input) =>
+          domainTransaction(options.pool, async (client) =>
+            (await longConversationEnabled({ ...input, client }))
+              ? readConversationContinuation({ ...input, client })
+              : null
+          ),
         readPlanVersion: (input) =>
           domainTransaction(options.pool, (client) =>
             readPlanVersion({ ...input, projectId: conversation.projectId, client })
@@ -113,14 +139,28 @@ export function createBackendGeneration(options: {
                   identity: claim.identity,
                   projectId: claim.projectId
                 })
-                const history = await readCompletedTurns({
+                const continuation = (await longConversationEnabled({
                   client,
                   identity: claim.identity,
-                  conversationId: conversation.id,
-                  contextVersion: context.version,
-                  beforeSequence: currentMessage.sequence,
-                  limit: 100
-                })
+                  conversationId: conversation.id
+                }))
+                  ? await readConversationContinuation({
+                      client,
+                      identity: claim.identity,
+                      conversationId: conversation.id,
+                      beforeSequence: currentMessage.sequence
+                    })
+                  : null
+                const history =
+                  continuation?.history ??
+                  (await readCompletedTurns({
+                    client,
+                    identity: claim.identity,
+                    conversationId: conversation.id,
+                    contextVersion: context.version,
+                    beforeSequence: currentMessage.sequence,
+                    limit: 100
+                  }))
                 const plan =
                   record.turn.mode.kind === 'revise-plan'
                     ? await readPlanVersion({
@@ -139,6 +179,14 @@ export function createBackendGeneration(options: {
                   context,
                   currentMessage,
                   history,
+                  ...(continuation
+                    ? {
+                        continuation: {
+                          checkpoint: continuation.checkpoint,
+                          hasMore: continuation.hasMore
+                        }
+                      }
+                    : {}),
                   plan,
                   extracted: effects.rows.length > 0
                 }
@@ -153,35 +201,86 @@ export function createBackendGeneration(options: {
                 domain: options.domain,
                 signal
               })
-            const source = await readSource()
+            let source = await readSource()
             let memory: MemoryRecall = { kind: 'degraded', reason: 'unsupported', records: [] }
             if (options.recall) {
               const recalled = await options.recall.query({
                 identity: claim.identity,
                 projectId: claim.projectId,
-                text: source.currentMessage.text.trim().slice(0, 2048),
+                text: conversationRecallQuery({
+                  question: source.currentMessage.text,
+                  checkpoint: source.continuation?.checkpoint,
+                  history: source.history
+                }),
                 limit: 20,
                 signal
               })
               if (recalled.kind === 'error') throw new DomainError(recalled.error)
-              memory = recalled.value
+              memory = excludeRecentMemory(recalled.value, source.history)
             }
-            const result = await assembler.assemble({
-              ...source,
-              memory,
-              identity: claim.identity,
-              projectId: claim.projectId,
-              attemptId: claim.attemptId,
-              model: configuration.model,
-              templateVersion: CONTEXT_TEMPLATE_VERSION,
-              budget: {
-                inputTokens: options.config.limits.inputTokens,
-                contextTokens: options.config.limits.contextTokens,
-                outputTokens: options.config.limits.outputTokens
-              },
+            if (source.continuation && options.historyRecall) {
+              const recalled = await options.historyRecall.query({
+                identity: claim.identity,
+                projectId: claim.projectId,
+                text: conversationRecallQuery({
+                  question: source.currentMessage.text,
+                  checkpoint: source.continuation.checkpoint,
+                  history: source.history
+                }),
+                limit: 20,
+                signal
+              })
+              if (recalled.kind === 'error') throw new DomainError(recalled.error)
+              memory = excludeRecentMemory(
+                combineHistoryRecall(memory, recalled.value),
+                source.history
+              )
+            }
+            const assemble = (current: typeof source, assemblySignal: AbortSignal) =>
+              assembler.assemble({
+                ...current,
+                memory,
+                identity: claim.identity,
+                projectId: claim.projectId,
+                attemptId: claim.attemptId,
+                model: configuration.model,
+                templateVersion: current.continuation
+                  ? CONTINUATION_TEMPLATE_VERSION
+                  : CONTEXT_TEMPLATE_VERSION,
+                budget: {
+                  inputTokens,
+                  contextTokens: Math.min(options.config.limits.contextTokens, inputTokens),
+                  outputTokens: options.config.limits.outputTokens
+                },
+                signal: assemblySignal
+              })
+            const restored = await assembleContinuationInput({
+              pool: options.pool,
+              conversationId: conversation.id,
+              source,
+              readSource,
+              assemble,
               signal
             })
-            if (result.kind === 'error') throw new DomainError(result.error)
+            source = restored.source
+            const result = restored.result
+            if (result.kind === 'error')
+              throw new DomainError(
+                result.error.code === 'input-too-large' && source.continuation
+                  ? {
+                      ...result.error,
+                      message:
+                        'Earlier conversation context could not be fully restored within the input budget. Please retry after conversation summary processing finishes.',
+                      retryable: true
+                    }
+                  : result.error
+              )
+            if (source.continuation && result.value.budget.countedInputTokens >= inputTokens * 0.75)
+              await options.pool.query(
+                `UPDATE project_assistant.conversation_checkpoint_state SET urgent=true,requested=true
+                WHERE conversation_id=$1`,
+                [conversation.id]
+              )
             return result.value
           })
       })

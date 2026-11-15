@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   MessageSchema,
+  ConversationIdSchema,
   OperationSchemas,
   type ConversationId,
   type Identity,
@@ -13,6 +14,33 @@ import { fail, parseCommand } from './domain-error.js'
 import { MaximumPositionSchema, MessageRowsSchema, messageColumns } from './domain-rows.js'
 import { nextPageCursor, readPageCursor } from './page-cursor.js'
 import { requireConversation } from './project-access.js'
+
+export async function getMessage(
+  client: PoolClient,
+  identity: Identity,
+  input: OperationInput<'getMessage'>
+) {
+  const command = parseCommand(OperationSchemas.getMessage.input, input)
+  const scope = await client.query<Record<string, unknown>>(
+    'SELECT conversation_id FROM project_assistant.messages WHERE id=$1',
+    [command.messageId]
+  )
+  const row = z.object({ conversation_id: z.string().uuid() }).safeParse(scope.rows[0])
+  if (!row.success) fail('not-found')
+  await requireConversation({
+    client,
+    identity,
+    conversationId: ConversationIdSchema.parse(row.data.conversation_id)
+  })
+  const result = await client.query<Record<string, unknown>>(
+    `SELECT ${messageColumns} FROM project_assistant.messages m
+    JOIN project_assistant.conversation_participants cp ON cp.id=m.participant_id WHERE m.id=$1
+    AND NOT EXISTS(SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id)`,
+    [command.messageId]
+  )
+  if (!result.rows[0]) fail('not-found')
+  return MessageSchema.parse(result.rows[0])
+}
 
 export async function listMessages(
   client: PoolClient,

@@ -25,7 +25,9 @@
     "pretest:real-memory": "pnpm run build",
     "pretest:postgres": "pnpm --filter @orca-cloud/project-assistant-contract build",
     "test:real-business": "node scripts/real-business.mjs",
-    "pretest:real-business": "pnpm run build"
+    "pretest:real-business": "pnpm run build",
+    "test:real-continuity": "node scripts/real-conversation-continuity.mjs",
+    "pretest:real-continuity": "pnpm run build"
   },
   "dependencies": {
     "zod": "3.25.76",

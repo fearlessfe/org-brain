@@ -5,6 +5,34 @@ import { createHttpTransport } from './http-transport'
 import { parseClientConfig } from './client-config'
 
 describe('project assistant HTTP deadlines', () => {
+  it('distinguishes an older missing source endpoint from an authorized not-found response', async () => {
+    const f = await fixture((_request, response) => {
+      response.writeHead(404).end('Not Found')
+    })
+    const http = createHttpTransport(parseClientConfig(f.config))
+    await expect(
+      http.open({
+        kind: 'api',
+        path: '/v1/operations/getMessage',
+        signal: new AbortController().signal
+      })
+    ).rejects.toMatchObject({ error: { code: 'unsupported-capability' } })
+
+    const denied = await fixture((_request, response) => {
+      response.writeHead(404, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          error: { code: 'not-found', message: 'Message not found', retryable: false }
+        })
+      )
+    })
+    await expect(
+      createHttpTransport(parseClientConfig(denied.config)).open({
+        kind: 'api',
+        path: '/v1/operations/getMessage',
+        signal: new AbortController().signal
+      })
+    ).rejects.toMatchObject({ error: { code: 'not-found' } })
+  })
   it('times out a connection that never returns headers', async () => {
     const f = await fixture(() => {})
     const http = createHttpTransport(parseClientConfig({ ...f.config, timeoutMs: 100 }))

@@ -170,6 +170,8 @@ export function createAssistantFixture(): AssistantFixture {
     listPlanVersions: async () => ok({ items: [planVersion], nextCursor: null }),
     getPlanVersion: async () => ok(planVersion),
     getSnapshot: async () => unsupported(),
+    getMessage: async () => unsupported(),
+    getTurnSnapshot: async () => unsupported(),
     watchTurn: async (_, listener) => {
       turnListeners.add(listener)
       return ok({

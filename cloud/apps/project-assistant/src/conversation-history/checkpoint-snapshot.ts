@@ -1,0 +1,96 @@
+import { z } from 'zod'
+import {
+  PlanVersionSchema,
+  type Identity,
+  type Snapshot
+} from '@orca-cloud/project-assistant-contract'
+import type { PoolClient } from 'pg'
+import { fail } from '../project-domain/domain-error.js'
+import { readPlanVersion } from '../project-domain/plans.js'
+import { snapshotInput, CONTINUATION_TEMPLATE_VERSION } from '../project-context/snapshot-input.js'
+import { CheckpointSchema } from './checkpoint-contract.js'
+import { longConversationEnabled, readConversationContinuation } from './conversation-history.js'
+import { CONTINUATION_PLAN_TEMPLATE, planModelInput } from '../project-domain/plan-input.js'
+
+export async function verifyCheckpointSnapshot(input: {
+  client: PoolClient
+  identity: Identity
+  snapshot: Snapshot
+  projectName: string
+  secretInteractions?: boolean
+}) {
+  const { snapshot } = input
+  let data: unknown
+  try {
+    data = JSON.parse(snapshot.input.messages[0]?.content ?? '')
+  } catch {
+    data = null
+  }
+  const block = z.object({ conversationCheckpoint: CheckpointSchema.nullable() }).safeParse(data)
+  const isPlan = snapshot.input.templateVersion === CONTINUATION_PLAN_TEMPLATE
+  if (snapshot.input.templateVersion !== CONTINUATION_TEMPLATE_VERSION && !isPlan) {
+    if (
+      z.object({ conversationCheckpoint: z.unknown() }).safeParse(data).success &&
+      data &&
+      Object.hasOwn(data, 'conversationCheckpoint')
+    )
+      fail('invalid-input')
+    return null
+  }
+  if (!block.success) fail('invalid-input')
+  const access = { ...input, conversationId: snapshot.currentMessage.conversationId }
+  if (!(await longConversationEnabled(access))) fail('unsupported-capability')
+  const source = await readConversationContinuation({
+    ...access,
+    beforeSequence: snapshot.currentMessage.sequence,
+    checkpointId: block.data.conversationCheckpoint?.id ?? null
+  })
+  if (
+    source.hasMore ||
+    JSON.stringify(source.checkpoint) !== JSON.stringify(block.data.conversationCheckpoint) ||
+    JSON.stringify(source.history) !== JSON.stringify(snapshot.history)
+  )
+    fail('invalid-input')
+  const plan =
+    snapshot.plan === null
+      ? null
+      : PlanVersionSchema.parse(
+          await readPlanVersion({
+            ...input,
+            projectId: snapshot.projectId,
+            planId: snapshot.plan.planId,
+            version: snapshot.plan.version
+          })
+        )
+  if (
+    plan &&
+    JSON.stringify({ planId: plan.planId, version: plan.version, markdown: plan.markdown }) !==
+      JSON.stringify(snapshot.plan)
+  )
+    fail('invalid-input')
+  const thread = await input.client.query<{ resource_id: string; secret_interactions: boolean }>(
+    `SELECT c.resource_id,t.secret_interactions FROM project_assistant.conversations c
+     JOIN project_assistant.turns t ON t.conversation_id=c.id WHERE t.id=$1`,
+    [snapshot.currentMessage.turnId]
+  )
+  const workspaceAgent =
+    thread.rows[0]?.resource_id === `project-assistant:workspace-agent:${snapshot.projectId}`
+  const baseInput = snapshotInput({
+    projectName: input.projectName,
+    context: snapshot.context,
+    memory: snapshot.memory,
+    history: source.history,
+    currentMessage: snapshot.currentMessage,
+    plan,
+    model: snapshot.input.model,
+    templateVersion: CONTINUATION_TEMPLATE_VERSION,
+    outputTokens: snapshot.input.maxOutputTokens,
+    workspaceAgent,
+    secretInteractions:
+      workspaceAgent && Boolean(input.secretInteractions) && thread.rows[0]?.secret_interactions,
+    checkpoint: source.checkpoint
+  })
+  const expected = isPlan ? planModelInput(baseInput) : baseInput
+  if (JSON.stringify(expected) !== JSON.stringify(snapshot.input)) fail('invalid-input')
+  return source.checkpoint?.id ?? null
+}

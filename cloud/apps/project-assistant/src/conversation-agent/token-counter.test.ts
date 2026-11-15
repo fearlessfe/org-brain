@@ -3,6 +3,7 @@ import { createMastraModelPort } from './mastra-model.js'
 import { parseModelConfiguration } from './model-configuration.js'
 import { countModelTokens, TOKEN_COUNTER_VERSION } from './token-counter.js'
 import { providerMessages } from './model-request.js'
+import { cloudSecretToolCatalog } from '../cloud-secrets/model-tools.js'
 import {
   captureTransport,
   configuration,
@@ -13,6 +14,28 @@ import {
 const signal = () => new AbortController().signal
 
 describe('provider token counter', () => {
+  it('includes the actual credential tool definitions without reading or invoking credentials', async () => {
+    const capture = captureTransport(() => Response.json({ input_tokens: 123 }))
+    let executions = 0
+    const unused = async () => {
+      executions++
+      throw new Error('Must not execute while counting')
+    }
+    const port = createMastraModelPort({
+      conversation,
+      configuration,
+      transport: capture.transport,
+      secretSession: () => ({ request: unused, use: unused, find: unused })
+    })
+    expect(await port.countTokens({ input: snapshot().input, signal: signal() })).toMatchObject({
+      kind: 'ok',
+      value: { tokens: 123 }
+    })
+    expect(capture.requests[0]?.body).toMatchObject({
+      tools: cloudSecretToolCatalog(configuration.model)
+    })
+    expect(executions).toBe(0)
+  })
   it.each(['ECONNRESET', 'UND_ERR_SOCKET'])(
     'recovers one %s without changing the counted input',
     async (code) => {

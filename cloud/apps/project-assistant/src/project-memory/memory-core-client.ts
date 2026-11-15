@@ -46,11 +46,14 @@ function recallFailure(error: unknown): MemoryRecall {
   return { kind: 'degraded', reason, records: [] }
 }
 
-export function createMemoryCoreClient(input: MemoryCoreConfig) {
+export function createMemoryCoreClient(
+  input: MemoryCoreConfig,
+  projection: 'current' | 'history' = 'current'
+) {
   const configuration = MemoryCoreConfigSchema.safeParse(input)
   if (!configuration.success) throw new Error('Invalid MemoryCore configuration')
   const config = configuration.data
-  const request = createMemoryCoreHttp(config)
+  const request = createMemoryCoreHttp(config, projection)
   const unsupportedSemantic =
     config.recallMode === 'semantic' && config.semanticProtocol === undefined
 
@@ -179,7 +182,18 @@ export function createMemoryCoreClient(input: MemoryCoreConfig) {
         const value = parsed.data
         if (!value.sources.every((source) => sourceBelongsToScope(source, value.scope)))
           throw new MemoryCoreFailure('invalid-source')
-        const inventory = await readMemoryInventory({ config, request, scope: value.scope, signal })
+        const scoped = await readMemoryInventory({
+          config,
+          request,
+          scope: value.scope,
+          signal,
+          sessionId: memoryCoreSession(value)
+        })
+        const inventory = value.recordIds.every((id) =>
+          scoped.some((item) => item.message.id === id)
+        )
+          ? scoped
+          : await readMemoryInventory({ config, request, scope: value.scope, signal })
         const targets = [...new Set(value.recordIds)].map((id) =>
           inventory.find((item) => item.message.id === id)
         )

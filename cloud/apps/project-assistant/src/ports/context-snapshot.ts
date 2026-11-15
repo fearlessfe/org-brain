@@ -9,6 +9,7 @@ import type {
   Result,
   Snapshot
 } from '@orca-cloud/project-assistant-contract'
+import type { ConversationCheckpoint } from '../conversation-history/checkpoint-contract.js'
 
 export interface ContextSnapshotPort {
   assemble(input: {
@@ -18,6 +19,7 @@ export interface ContextSnapshotPort {
     context: ContextVersion
     memory: MemoryRecall
     history: Message[]
+    continuation?: { checkpoint: ConversationCheckpoint | null; hasMore: boolean }
     currentMessage: Message
     plan: PlanVersion | null
     model: string

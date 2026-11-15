@@ -178,6 +178,8 @@ export function createProjectAssistantBridge(
     listConversations: operation('listConversations', OperationSchemas.listConversations),
     createConversation: operation('createConversation', OperationSchemas.createConversation),
     listMessages: operation('listMessages', OperationSchemas.listMessages),
+    getMessage: operation('getMessage', OperationSchemas.getMessage),
+    getTurnSnapshot: operation('getTurnSnapshot', OperationSchemas.getTurnSnapshot),
     submitTurn: operation('submitTurn', OperationSchemas.submitTurn),
     getTurn: operation('getTurn', OperationSchemas.getTurn),
     retryTurn: operation('retryTurn', OperationSchemas.retryTurn),

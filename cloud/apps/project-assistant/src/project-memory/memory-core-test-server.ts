@@ -11,6 +11,7 @@ const RequestSchema = z.object({
   offset: z.number().optional(),
   query: z.string().optional(),
   orca_semantic_v1: z.boolean().optional(),
+  orca_history_v1: z.boolean().optional(),
   messages: z.array(z.object({ role: z.literal('user'), content: z.string() })).optional(),
   message_ids: z.array(z.string()).optional()
 })
@@ -28,8 +29,11 @@ type Fault =
   | { path: string; kind: 'disconnect' | 'delay' }
   | { path: string; kind: 'response'; status: number; body: unknown }
 
-export async function startMemoryCoreTestServer(options: { semanticProtocol?: boolean } = {}) {
+export async function startMemoryCoreTestServer(
+  options: { semanticProtocol?: boolean; historyProtocol?: boolean } = {}
+) {
   const rows: Row[] = []
+  const historyRows: Row[] = []
   const calls: Array<{ path: string; body: RequestBody }> = []
   let nextId = 1
   let fault: Fault | undefined
@@ -48,6 +52,24 @@ export async function startMemoryCoreTestServer(options: { semanticProtocol?: bo
       )
       return
     }
+    const isHistory = request.url?.startsWith('/v3/internal/orca-history/') === true
+    if (isHistory && !options.historyProtocol) {
+      response.writeHead(404).end()
+      return
+    }
+    if (request.url === '/v3/internal/orca-history/capabilities') {
+      response.end(
+        JSON.stringify({
+          code: 0,
+          data: {
+            protocol: 'orca-history-v1',
+            isolation: 'separate-l0-store',
+            semantic: 'orca-semantic-v1'
+          }
+        })
+      )
+      return
+    }
     const chunks: Buffer[] = []
     for await (const chunk of request)
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
@@ -58,8 +80,13 @@ export async function startMemoryCoreTestServer(options: { semanticProtocol?: bo
     }
     const body = parsed.data
     const path = request.url ?? ''
+    if (isHistory && body.orca_history_v1 !== true) {
+      response.writeHead(400).end()
+      return
+    }
+    const storage = isHistory ? historyRows : rows
     calls.push({ path, body })
-    const scoped = rows.filter(
+    const scoped = storage.filter(
       (row) =>
         row.team_id === body.team_id &&
         row.user_id === body.user_id &&
@@ -76,7 +103,7 @@ export async function startMemoryCoreTestServer(options: { semanticProtocol?: bo
         agent_id: body.agent_id,
         session_id: body.session_id ?? ''
       }))
-      rows.push(...inserted)
+      storage.push(...inserted)
       data = {
         accepted_ids: inserted.map((row) => row.id),
         total_count: inserted.length,
@@ -109,9 +136,9 @@ export async function startMemoryCoreTestServer(options: { semanticProtocol?: bo
           .filter((row) => row.session_id === body.session_id && body.message_ids?.includes(row.id))
           .map((row) => row.id)
       )
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const row = rows[i]
-        if (row && target.has(row.id)) rows.splice(i, 1)
+      for (let i = storage.length - 1; i >= 0; i--) {
+        const row = storage[i]
+        if (row && target.has(row.id)) storage.splice(i, 1)
       }
       data = { deleted_count: target.size }
     } else {
@@ -139,6 +166,7 @@ export async function startMemoryCoreTestServer(options: { semanticProtocol?: bo
   return {
     url: `http://127.0.0.1:${address.port}`,
     rows,
+    historyRows,
     calls,
     failNext(value: Fault) {
       fault = value
