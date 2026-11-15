@@ -54,6 +54,19 @@ export function createProjectAssistantClient(input: {
         return schema.output.parse(response)
       })
   }
+  function submitCredential(raw: unknown) {
+    return operation(
+      'submitSecret',
+      OperationSchemas.submitSecret
+    )(raw).then((result) =>
+      result.kind === 'error'
+        ? {
+            kind: 'error' as const,
+            error: { ...result.error, message: 'Credential submission could not be completed' }
+          }
+        : result
+    )
+  }
   const bridge = {
     getSession: auth.getSession,
     signIn: auth.signIn,
@@ -61,6 +74,10 @@ export function createProjectAssistantClient(input: {
     signOut: auth.signOut,
     requestPasswordReset: auth.requestPasswordReset,
     updatePassword: auth.updatePassword,
+    getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
+    getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
+    submitSecret: submitCredential,
+    resolveSecretRequest: operation('resolveSecretRequest', OperationSchemas.resolveSecretRequest),
     listProjects: operation('listProjects', OperationSchemas.listProjects),
     createProject: operation('createProject', OperationSchemas.createProject),
     updateProject: operation('updateProject', OperationSchemas.updateProject),

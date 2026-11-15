@@ -1,0 +1,23 @@
+services:
+  secret-executor:
+    image: ${ORCA_SECRET_BROKER_IMAGE:?Build and pin the isolated broker image}
+    network_mode: service:api
+    restart: 'no'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    environment:
+      ORCA_SECRET_EXECUTOR_KEY: ${ORCA_SECRET_EXECUTOR_KEY:?Configure a separate random broker key}
+      ORCA_SECRET_SANDBOX_IMAGE: ${ORCA_SECRET_SANDBOX_IMAGE:?Use the immutable sandbox image ID}
+      ORCA_SECRET_SANDBOX_NETWORK: ${ORCA_SECRET_SANDBOX_NETWORK:-none}
+      ORCA_SECRET_NETWORK_POLICY: ${ORCA_SECRET_NETWORK_POLICY:-none}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - secret-executor-ledger:/data/operations
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: '2' }
+volumes:
+  secret-executor-ledger:

@@ -27,6 +27,8 @@ import { createWorkspaceMemorySync } from './project-memory/workspace-memory-syn
 import { createMemoryCoreWorkspaces } from './project-memory/memory-core-workspaces.js'
 import { createAccountDirectory } from './identity/account-directory.js'
 import { createMemoryPanelGateway } from './http/memory-panel-gateway.js'
+import { createCloudSecrets } from './cloud-secrets/credential-domain.js'
+import { createCloudSecretExecutor } from './cloud-secrets/secret-executor.js'
 
 export function createProjectAssistantBackend(options: {
   pool: Pool
@@ -36,6 +38,22 @@ export function createProjectAssistantBackend(options: {
   memoryBackend?: MemoryBackend
 }) {
   const { pool, config } = options
+  const secretConfiguration = config.secrets
+  const secrets = secretConfiguration
+    ? createCloudSecrets({
+        pool,
+        key: secretConfiguration.key,
+        serverName: secretConfiguration.serverName,
+        issuer: config.identity.issuer,
+        executor:
+          secretConfiguration.executorUrl && secretConfiguration.executorKey
+            ? createCloudSecretExecutor({
+                url: secretConfiguration.executorUrl,
+                key: secretConfiguration.executorKey
+              })
+            : undefined
+      })
+    : undefined
   const memoryBackend =
     options.memoryBackend ??
     (config.memory.kind === 'enabled' ? createMemoryBackend(config.memory) : undefined)
@@ -122,6 +140,7 @@ export function createProjectAssistantBackend(options: {
     domain: generation,
     config,
     recall,
+    secrets,
     transport: options.modelTransport
   })
   if (config.model.kind === 'enabled')
@@ -175,7 +194,8 @@ export function createProjectAssistantBackend(options: {
     runTurn,
     sync,
     workspaceMemory,
-    memoryPanel
+    memoryPanel,
+    secrets
   }
 }
 export type ProjectAssistantBackend = ReturnType<typeof createProjectAssistantBackend>

@@ -94,7 +94,8 @@ function ok<T>(result: Result<T>): T {
 function assembler(
   eligible: Message[] = [],
   count?: (input: ModelInput) => number,
-  resourceId = conversation.resourceId
+  resourceId = conversation.resourceId,
+  secretInteractions = false
 ) {
   const inputs: ModelInput[] = []
   const model: Pick<ModelPort, 'countTokens'> = {
@@ -106,6 +107,7 @@ function assembler(
   return {
     inputs,
     port: createContextSnapshotPort({
+      secretInteractions,
       conversation: {
         ...conversation,
         id: current.conversationId,
@@ -129,6 +131,19 @@ describe('P06 input snapshots', () => {
     expect(ok(await assembler().port.assemble(request())).input.system).not.toContain(
       'cloud context agent'
     )
+  })
+  it('includes credential discovery rules only when the workspace agent has the tools', async () => {
+    const agent = assembler([], undefined, `project-assistant:workspace-agent:${project.id}`, true)
+    const value = ok(await agent.port.assemble(request()))
+    expect(value.input.system).toContain('proactively use the secure credential tools')
+    expect(value.input.system).toContain('never for an internal credential name')
+    expect(value.input.system).toContain('orca_find_credentials')
+    expect(value.input.system).not.toContain('You have no email, scheduling, external-action')
+    expect(value.inputFingerprint).toBe(fingerprintModelInput(value.input))
+    expect(
+      ok(await assembler([], undefined, conversation.resourceId, true).port.assemble(request()))
+        .input.system
+    ).not.toContain('Credential handling:')
   })
   it('keeps the current background and current message exactly once with its provider input hash', async () => {
     const { port, inputs } = assembler()

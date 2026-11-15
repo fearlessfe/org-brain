@@ -20275,6 +20275,11 @@
     }
   },
   "projectAssistant": {
+    "secretInputDescription": "Save this secret to your account on {{server}} for future tasks. The agent cannot see its value.",
+    "secretUseDescription": "This program will receive your saved secret directly. Review the program and arguments before allowing it to run. The agent receives only the result.",
+    "secretSubmitted": "Login details saved for your account. The agent can find them for future tasks without seeing the secret.",
+    "secretApproved": "Approved for this command. Waiting for its result.",
+    "secretUnconfirmed": "The credential request could not be checked. Wait for the connection to recover.",
     "switchWorkspace": "Switch workspace",
     "selectWorkspace": "Select workspace",
     "workspaceAgent": "Cloud agent",

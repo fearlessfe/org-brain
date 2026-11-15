@@ -79,5 +79,17 @@ export const migrations: readonly Migration[] = [
     name: 'workspace-memory',
     checksum: '87dba9a61ea0f2b347d2a2867066ee10f461e0de73d286acdf9622eb72819356',
     sql: readFileSync(new URL('./sql/012-workspace-memory.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 13,
+    name: 'cloud-secrets',
+    checksum: '3c80983f8acd4b593f0670cfff9abf51a7e2c6e1788619b2128e3399b14b04ac',
+    sql: readFileSync(new URL('./sql/013-cloud-secrets.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 14,
+    name: 'credential-identities',
+    checksum: '646803299a380a913a542e62fb6977a93e8568a7bddebc0c6f1833893191c5f0',
+    sql: readFileSync(new URL('./sql/014-credential-identities.sql', import.meta.url), 'utf8')
   }
 ]

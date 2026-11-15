@@ -24,6 +24,7 @@ import { DomainError, domainResult, fail } from './project-domain/domain-error.j
 import type { BackendConfig } from './config.js'
 import type { createMemoryRecall } from './project-memory/memory-recall.js'
 import { verifyMemoryRecords } from './project-memory/memory-recall.js'
+import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/credential-domain.js'
 
 type EnabledBackend = Extract<BackendConfig, { kind: 'enabled' }>
 export function createBackendGeneration(options: {
@@ -32,28 +33,43 @@ export function createBackendGeneration(options: {
   config: EnabledBackend
   recall?: ReturnType<typeof createMemoryRecall>
   transport?: typeof fetch
+  secrets?: CloudSecrets
 }): ReturnType<typeof createGenerationRunner> {
   const workerId = `project-assistant:${randomUUID()}`
   return (input) =>
     domainResult(async () => {
       if (options.config.model.kind !== 'enabled') fail('unsupported-capability')
       const configuration = options.config.model.configuration
-      const conversation = await domainTransaction(options.pool, async (client) => {
+      const binding = await domainTransaction(options.pool, async (client) => {
         const { record } = await authorizeTurn({ ...input, client, write: true })
         const rows = await client.query<Record<string, unknown>>(
           `SELECT ${conversationColumns} FROM project_assistant.conversations c WHERE c.id=$1`,
           [record.turn.conversationId]
         )
         const { position: _, ...conversation } = PositionedConversationSchema.parse(rows.rows[0])
-        return ConversationSchema.parse(conversation)
+        const enabled = await client.query<{ secret_interactions: boolean }>(
+          'SELECT secret_interactions FROM project_assistant.turns WHERE id=$1',
+          [input.turnId]
+        )
+        return {
+          conversation: ConversationSchema.parse(conversation),
+          secretInteractions:
+            enabled.rows[0]?.secret_interactions === true &&
+            record.turn.mode.kind === 'chat' &&
+            conversation.resourceId === `project-assistant:workspace-agent:${record.projectId}`
+        }
       })
+      const conversation = binding.conversation
+      let secretSession: CloudSecretToolSession | undefined
       const model = createMastraModelPort({
         conversation,
         configuration,
-        transport: options.transport
+        transport: options.transport,
+        secretSession: () => secretSession
       })
       const assembler = createContextSnapshotPort({
         conversation,
+        secretInteractions: binding.secretInteractions && Boolean(options.secrets),
         model,
         verifyMemoryRecords: (input) =>
           domainTransaction(options.pool, async (client) => {
@@ -76,6 +92,9 @@ export function createBackendGeneration(options: {
         leaseMs: options.config.limits.leaseMs,
         prepare: ({ claim, signal }) =>
           domainResult(async () => {
+            secretSession = binding.secretInteractions
+              ? options.secrets?.forClaim(claim)
+              : undefined
             const readSource = () =>
               domainTransaction(options.pool, async (client) => {
                 const { record } = await requireClaim(client, claim)

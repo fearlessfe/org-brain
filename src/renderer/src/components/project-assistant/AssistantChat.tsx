@@ -9,6 +9,7 @@ import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantTurn } from './AssistantTurn'
+import { AssistantSecretRequest } from './AssistantSecretRequest'
 
 export function AssistantChat({
   store,
@@ -149,6 +150,7 @@ export function AssistantChat({
             mode={mode}
             setMode={setMode}
           />
+          <AssistantSecretRequest store={store} state={state} />
         </>
       )}
     </section>

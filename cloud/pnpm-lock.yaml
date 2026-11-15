@@ -35,6 +35,9 @@ importers:
       '@mastra/core':
         specifier: 1.82.0
         version: 1.82.0(zod@3.25.76)
+      '@mastra/schema-compat':
+        specifier: 1.3.17
+        version: 1.3.17(zod@3.25.76)
       '@orca-cloud/project-assistant-contract':
         specifier: workspace:*
         version: link:../../packages/project-assistant-contract

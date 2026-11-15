@@ -20196,6 +20196,11 @@
     }
   },
   "projectAssistant": {
+    "secretInputDescription": "将密码或密钥保存至 {{server}} 上的个人账号，供后续任务使用。Agent 无法看到原文。",
+    "secretUseDescription": "此程序将直接接收已保存的密码或密钥。查看程序及参数后允许执行，Agent 只会收到执行结果。",
+    "secretSubmitted": "登录信息已保存。Agent 可以在后续任务中自动找到并使用，无法看到密码或密钥原文。",
+    "secretApproved": "已授权执行本次命令，正在等待结果。",
+    "secretUnconfirmed": "暂时无法核对凭据请求，请等待连接恢复后再提交。",
     "switchWorkspace": "切换工作空间",
     "selectWorkspace": "选择工作空间",
     "workspaceAgent": "云端 Agent",

@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { loadRuntimeComponents } from './backend-runtime-configuration.js'
 import { loadIdentityConfig, type IdentityConfig } from './identity/supabase-identity.js'
+import {
+  loadCloudSecretConfiguration,
+  type CloudSecretConfiguration
+} from './cloud-secrets/secret-configuration.js'
 
 const ConfigSchema = z.object({
   PROJECT_ASSISTANT_HOST: z.enum(['127.0.0.1', '::1', '0.0.0.0']).default('127.0.0.1'),
@@ -23,9 +27,12 @@ const DatabaseUrlSchema = z
 
 export type BackendConfig =
   | { kind: 'disabled' }
-  | ({ kind: 'enabled'; databaseUrl: string; identity: IdentityConfig } & ReturnType<
-      typeof loadRuntimeComponents
-    >)
+  | ({
+      kind: 'enabled'
+      databaseUrl: string
+      identity: IdentityConfig
+      secrets?: CloudSecretConfiguration
+    } & ReturnType<typeof loadRuntimeComponents>)
 
 function readDatabaseUrl(value: unknown, field: string): string {
   const parsed = DatabaseUrlSchema.safeParse(value)
@@ -41,8 +48,10 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
     'PROJECT_ASSISTANT_AUTH_JWT_SECRET'
   ]
   const components = loadRuntimeComponents(env)
+  const secrets = loadCloudSecretConfiguration(env)
   if (!fields.some((field) => env[field] !== undefined)) {
     if (
+      secrets ||
       [components.model, components.memory, components.realtime].some(
         (part) => part.kind === 'enabled'
       )
@@ -59,6 +68,7 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
       'PROJECT_ASSISTANT_DATABASE_URL'
     ),
     identity: loadIdentityConfig(env),
+    ...(secrets ? { secrets } : {}),
     ...components
   }
 }

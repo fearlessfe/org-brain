@@ -10,13 +10,15 @@ import { createAssistantRuntime } from './assistant-runtime'
 import { createAssistantCatalog } from './assistant-catalog'
 import { createAssistantTurns } from './assistant-turns'
 import { createSourceReader } from './assistant-source'
+import { createAssistantSecrets } from './assistant-secrets'
 import { safely, type Session } from './assistant-state'
 
 export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   const runtime = createAssistantRuntime(bridge)
   let onMessagesLoaded = () => {}
   const catalog = createAssistantCatalog(runtime, () => onMessagesLoaded())
-  const turns = createAssistantTurns(runtime, catalog)
+  const secrets = createAssistantSecrets(runtime)
+  const turns = createAssistantTurns(runtime, catalog, secrets.probe)
   onMessagesLoaded = () => {
     void turns.restoreLatestTurn()
   }
@@ -36,6 +38,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     runtime.reset(session)
     if (session.kind === 'signed-in') {
       void catalog.loadProjects()
+      void secrets.probe()
     }
   }
   const start = async () => {
@@ -95,6 +98,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     start,
     dispose: runtime.dispose,
     auth,
+    secrets,
     ...catalog,
     ...turns,
     clearError: () => set({ actionError: null }),

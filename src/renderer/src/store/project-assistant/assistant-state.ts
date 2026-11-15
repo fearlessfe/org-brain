@@ -32,6 +32,7 @@ export type TurnView = {
 }
 export type AssistantState = {
   session: Resource<Session>
+  secretCapability?: Resource<OperationOutput<'getSecretCapability'>>
   projects: Resource<OperationOutput<'listProjects'>>
   projectId: ProjectId | null
   selectedProject: Project | null

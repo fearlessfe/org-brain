@@ -133,6 +133,10 @@ export function createAssistantFixture(): AssistantFixture {
     },
     requestPasswordReset: async () => ok({ kind: 'requested' }),
     updatePassword: async () => ok({ kind: 'updated' }),
+    getSecretCapability: async () => unsupported(),
+    getSecretRequest: async () => unsupported(),
+    submitSecret: async () => unsupported(),
+    resolveSecretRequest: async () => unsupported(),
     onSessionChanged: (listener) => {
       sessionListeners.add(listener)
       return () => {

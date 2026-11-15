@@ -1,10 +1,18 @@
 import { createBrowserUuid } from '@/lib/browser-uuid'
-import type { OperationInput, Turn } from '@orca-cloud/project-assistant-contract'
+import {
+  isWorkspaceAgentConversation,
+  type OperationInput,
+  type Turn
+} from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import type { AssistantCatalog } from './assistant-catalog'
 import { isActiveTurn, safely } from './assistant-state'
 
-export function createAssistantTurns(runtime: AssistantRuntime, catalog: AssistantCatalog) {
+export function createAssistantTurns(
+  runtime: AssistantRuntime,
+  catalog: AssistantCatalog,
+  probeSecrets: () => Promise<void>
+) {
   const { bridge, get, set } = runtime
   let watcher = 0
   let restoration = 0
@@ -90,16 +98,44 @@ export function createAssistantTurns(runtime: AssistantRuntime, catalog: Assista
       runtime.retain('turn', result.value.unsubscribe)
     }
   }
-  const submit = (input: OperationInput<'submitTurn'>) =>
-    runtime.mutate(
+  const submit = (input: OperationInput<'submitTurn'>) => {
+    const state = get()
+    const room =
+      state.conversations.kind === 'ready'
+        ? state.conversations.value.items.find((item) => item.id === input.conversationId)
+        : undefined
+    const cloudChat =
+      input.mode.kind === 'chat' && room !== undefined && isWorkspaceAgentConversation(room)
+    return runtime.mutate(
       'send',
-      () => bridge.submitTurn(input),
+      async () => {
+        const valid = runtime.capture('conversation')
+        if (cloudChat) {
+          await probeSecrets()
+        }
+        if (!valid()) {
+          return {
+            kind: 'error',
+            error: { code: 'cancelled', message: 'The conversation changed.', retryable: false }
+          } as const
+        }
+        const capability = get().secretCapability
+        const enabled = cloudChat && capability?.kind === 'ready' && capability.value.input
+        return bridge.submitTurn({
+          conversationId: input.conversationId,
+          requestId: input.requestId,
+          text: input.text,
+          mode: input.mode,
+          ...(enabled ? { secretInteractions: 1 } : {})
+        })
+      },
       (turn) => {
         void watchTurn(turn)
         void catalog.loadMessages()
       },
       'conversation'
     )
+  }
   const reconnect = async () => {
     const current = get().turn
     if (!current) {

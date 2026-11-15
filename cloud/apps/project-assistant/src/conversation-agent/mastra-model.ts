@@ -21,6 +21,9 @@ import { parseModelConfiguration, type ModelConfiguration } from './model-config
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
 import { checkedModelFetch } from './model-request.js'
 import { countModelTokens } from './token-counter.js'
+import { createCloudSecretModelTools } from '../cloud-secrets/model-tools.js'
+import type { CloudSecretToolSession } from '../cloud-secrets/credential-domain.js'
+import { checkedSecretModelFetch } from './secret-model-request.js'
 
 function modelAgent(options: {
   input: ModelInput
@@ -28,25 +31,36 @@ function modelAgent(options: {
   transport: typeof fetch
   controller: AbortController
   format: 'text' | 'structured'
+  secretTools?: ReturnType<typeof createCloudSecretModelTools>
 }) {
   const { input, configuration, transport, controller, format } = options
   const provider = createAnthropic({
     apiKey: configuration.apiKey,
     baseURL: configuration.baseUrl,
-    fetch: checkedModelFetch({
-      input,
-      baseUrl: configuration.baseUrl,
-      transport,
-      abort: () => controller.abort(),
-      format
-    })
+    fetch: options.secretTools
+      ? checkedSecretModelFetch({
+          input,
+          baseUrl: configuration.baseUrl,
+          transport,
+          executed: options.secretTools.executed,
+          timeoutMs: configuration.timeoutMs,
+          abort: () => controller.abort()
+        })
+      : checkedModelFetch({
+          input,
+          baseUrl: configuration.baseUrl,
+          transport,
+          abort: () => controller.abort(),
+          format
+        })
   })
   const agent = new Agent({
     id: 'project-assistant',
     name: 'Project assistant',
     instructions: input.system,
     model: provider(input.model),
-    maxRetries: 0
+    maxRetries: 0,
+    ...(options.secretTools ? { tools: options.secretTools.tools } : {})
   })
   agent.__setLogger(noopLogger)
   return agent
@@ -82,6 +96,7 @@ export function createMastraModelPort(options: {
   conversation: Conversation
   configuration: ModelConfiguration
   transport?: typeof fetch
+  secretSession?: () => CloudSecretToolSession | undefined
 }): ModelPort {
   const conversation = ConversationSchema.parse(options.conversation)
   const configuration = parseModelConfiguration(options.configuration)
@@ -160,7 +175,12 @@ export function createMastraModelPort(options: {
       }
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(configuration.timeoutMs)
-      const signal = AbortSignal.any([request.signal, controller.signal, deadline])
+      const secretSession = options.secretSession?.()
+      const signal = AbortSignal.any([
+        request.signal,
+        controller.signal,
+        ...(secretSession ? [] : [deadline])
+      ])
       try {
         signal.throwIfAborted()
         const input = snapshot.data.input
@@ -169,8 +189,14 @@ export function createMastraModelPort(options: {
           configuration,
           transport,
           controller,
-          format: 'text'
-        }).stream(agentMessages(input), executionOptions(conversation, signal, input))
+          format: 'text',
+          ...(secretSession
+            ? { secretTools: createCloudSecretModelTools(secretSession, signal) }
+            : {})
+        }).stream(agentMessages(input), {
+          ...executionOptions(conversation, signal, input),
+          ...(secretSession ? { maxSteps: 8 } : {})
+        })
         let finished = false
         for await (const chunk of output.fullStream) {
           signal.throwIfAborted()

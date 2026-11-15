@@ -1,0 +1,5 @@
+FROM node@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85
+COPY execution-protocol.mjs sandbox-runner.mjs /opt/orca/
+USER 65532:65532
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/node", "/opt/orca/sandbox-runner.mjs"]

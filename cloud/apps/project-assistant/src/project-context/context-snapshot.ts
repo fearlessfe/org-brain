@@ -55,6 +55,7 @@ const CountSchema = z.object({
 
 export function createContextSnapshotPort(options: {
   conversation?: Conversation
+  secretInteractions?: boolean
   model: Pick<ModelPort, 'countTokens'>
   readCompletedTurns: CompletedTurnsReader
   readProject: SnapshotProjectReader
@@ -173,6 +174,7 @@ export function createContextSnapshotPort(options: {
             model: request.model,
             templateVersion: request.templateVersion,
             outputTokens: budget.outputTokens,
+            secretInteractions: options.secretInteractions,
             workspaceAgent:
               options.conversation !== undefined &&
               isWorkspaceAgentConversation(options.conversation)
