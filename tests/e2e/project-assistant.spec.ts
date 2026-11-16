@@ -26,12 +26,27 @@ test.describe('Workspaces hidden desktop entry', () => {
 
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(account.getByRole('button', { name: 'Back to sign in' })).toBeVisible()
+    await expect(account.getByRole('heading', { name: 'Create account' })).toBeVisible()
+    await account.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(account.getByRole('alert').first()).toHaveText('Enter a valid email address.')
+    await expect(account.getByLabel('Email', { exact: true })).toBeFocused()
+    await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
+    await account.getByLabel('Password', { exact: true }).fill('a unique password')
+    await account.getByRole('button', { name: 'Show password' }).click()
+    await expect(account.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text')
+    await orcaPage.screenshot({ path: testInfo.outputPath('project-assistant-registration.png') })
     await account.getByRole('button', { name: 'Back to sign in' }).click()
     await account.getByRole('button', { name: 'Forgot password?' }).click()
     await expect(account.getByLabel('Password', { exact: true })).toHaveCount(0)
     await expect(account.getByRole('button', { name: 'Send reset email' })).toBeVisible()
     await account.getByRole('button', { name: 'Back to sign in' }).click()
     await expect(account.getByLabel('Password', { exact: true })).toBeVisible()
+    await expect(account.getByLabel('Password', { exact: true })).toHaveValue('')
+    await expect(account.getByLabel('Password', { exact: true })).toHaveAttribute(
+      'type',
+      'password'
+    )
+    await expect(account.getByLabel('Email', { exact: true })).toHaveValue('desktop@example.test')
 
     expect(
       await electronApp.evaluate(({ BrowserWindow }) =>
@@ -53,3 +68,85 @@ test.describe('Workspaces missing configuration', () => {
     await expect(alert).toContainText('This feature is not available on the connected service yet.')
   })
 })
+
+const confirmationTest = test.extend({
+  // oxlint-disable-next-line no-empty-pattern -- The loopback service is owned by this test fixture.
+  orcaAppExtraEnv: async ({}, provideEnv) => {
+    const { createServer } = await import('node:http')
+    const { once } = await import('node:events')
+    const { setTimeout: delay } = await import('node:timers/promises')
+    const server = createServer((_request, response) => {
+      void delay(600).then(() => {
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            id: '10000000-0000-4000-8000-000000000001',
+            email: 'desktop@example.test',
+            is_anonymous: false
+          })
+        )
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected an isolated loopback auth service')
+    }
+    const origin = `http://127.0.0.1:${address.port}`
+    try {
+      await provideEnv({
+        ...developmentConfiguration,
+        PROJECT_ASSISTANT_API_URL: origin,
+        PROJECT_ASSISTANT_AUTH_URL: `${origin}/auth/v1`
+      })
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()))
+      })
+    }
+  }
+})
+
+confirmationTest(
+  'guides registration and recovery after a delayed service response',
+  async ({ orcaPage, electronApp }, info) => {
+    await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    const account = orcaPage.getByRole('region', { name: 'Workspace account' })
+    await account.getByRole('button', { name: 'Create account', exact: true }).click()
+    await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
+    await account.getByLabel('Password', { exact: true }).fill('a unique password')
+    await orcaPage.getByRole('button', { name: 'Toggle sidebar', exact: true }).click()
+    await orcaPage.emulateMedia({ reducedMotion: 'reduce' })
+    for (const width of [320, 375, 414, 768]) {
+      await orcaPage.setViewportSize({ width, height: 800 })
+      expect(await account.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true
+      )
+    }
+    await orcaPage.setViewportSize({ width: 1024, height: 800 })
+    await orcaPage.emulateMedia({ colorScheme: 'light' })
+    await account.screenshot({ path: info.outputPath('registration-light.png') })
+    await account.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(account.getByRole('button', { name: 'Back to sign in' })).toBeDisabled()
+    await expect(account.getByRole('button', { name: 'Creating account…' })).toBeVisible()
+    await expect(account.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    await expect(account.getByRole('status')).toContainText('desktop@example.test')
+    await expect(account.getByRole('status')).toContainText('finish creating your account')
+    await expect(account.getByLabel('Password', { exact: true })).toHaveCount(0)
+    await orcaPage.emulateMedia({ colorScheme: 'dark' })
+    await account.screenshot({ path: info.outputPath('registration-confirmation-dark.png') })
+    await account.getByRole('button', { name: 'Edit email address' }).click()
+    await expect(account.getByLabel('Email', { exact: true })).toBeFocused()
+    await expect(account.getByLabel('Password', { exact: true })).toHaveValue('')
+    await account.getByRole('button', { name: 'Back to sign in' }).click()
+    await account.getByRole('button', { name: 'Forgot password?' }).click()
+    await account.getByRole('button', { name: 'Send reset email' }).click()
+    await expect(account.getByRole('status')).toContainText('If an account exists')
+    expect(
+      await electronApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((window) => window.isVisible())
+      )
+    ).toBe(false)
+  }
+)

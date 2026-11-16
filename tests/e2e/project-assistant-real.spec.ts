@@ -34,6 +34,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await account.getByLabel('Password', { exact: true }).fill(password)
   if (process.env.PROJECT_ASSISTANT_E2E_REGISTER === '1') {
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
+    await account.getByLabel('Password', { exact: true }).fill(password)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(account.getByRole('status')).toContainText('Check your email')
     const mailpit = process.env.PROJECT_ASSISTANT_AUTH_MAILPIT_URL

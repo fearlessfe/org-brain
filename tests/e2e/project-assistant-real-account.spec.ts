@@ -94,6 +94,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     await account.getByLabel('Email', { exact: true }).fill(email)
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
+    await account.getByLabel('Password', { exact: true }).fill(oldPassword)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(account.getByRole('status')).toContainText('Check your email')
     const signupCallback = await verifyMail('signup')

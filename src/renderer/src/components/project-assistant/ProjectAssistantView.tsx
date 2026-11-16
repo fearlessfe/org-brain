@@ -21,7 +21,8 @@ import {
   useAssistantState
 } from './ProjectAssistantProvider'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
-import { AssistantAccount, AssistantAuth } from './AssistantAuth'
+import { AssistantAuth } from './AssistantAuth'
+import { AssistantAccount } from './AssistantAccount'
 import { AssistantWorkspaces, AssistantWorkspaceHeader } from './AssistantWorkspaces'
 import { AssistantChat } from './AssistantChat'
 import { AssistantContext } from './AssistantContext'

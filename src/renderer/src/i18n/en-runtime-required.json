@@ -3212,6 +3212,7 @@
     "quitApp": "Quit {{appName}}"
   },
   "projectAssistant": {
+    "checkEmail": "Check your email for the confirmation link.",
     "chooseConversation": "Choose conversation",
     "searchWorkspaces": "Search workspaces"
   },
