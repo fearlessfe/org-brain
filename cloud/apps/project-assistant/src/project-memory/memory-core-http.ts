@@ -97,7 +97,7 @@ export function createMemoryCoreHttp(
       .parse(path.slice('/v3/conversation/'.length))
     return send(
       `/v3/internal/orca-history/${action}`,
-      { ...z.record(z.unknown()).parse(payload), orca_history_v1: true },
+      { ...z.record(z.unknown()).parse(payload), orca_history_v1: true, orca_semantic_v1: true },
       signal,
       userKey
     )

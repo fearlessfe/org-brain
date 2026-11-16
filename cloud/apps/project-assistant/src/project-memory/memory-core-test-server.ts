@@ -80,7 +80,7 @@ export async function startMemoryCoreTestServer(
     }
     const body = parsed.data
     const path = request.url ?? ''
-    if (isHistory && body.orca_history_v1 !== true) {
+    if (isHistory && (body.orca_history_v1 !== true || body.orca_semantic_v1 !== true)) {
       response.writeHead(400).end()
       return
     }

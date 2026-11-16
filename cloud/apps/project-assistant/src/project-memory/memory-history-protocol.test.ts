@@ -30,6 +30,56 @@ const value = MemoryWriteSchema.parse({
     ]
   }
 })
+
+describe('isolated history cleanup protocol', () => {
+  it('sends negotiated history and semantic flags through deletion and confirms absence', async () => {
+    const server = await startMemoryCoreTestServer({
+      semanticProtocol: true,
+      historyProtocol: true
+    })
+    try {
+      const client = createMemoryCoreClient(
+        {
+          url: server.url,
+          apiKey: 'fixture-key',
+          serviceId: 'history-cleanup',
+          recallMode: 'semantic',
+          semanticProtocol: 'orca-semantic-v1',
+          historyProtocol: 'orca-history-v1'
+        },
+        'history'
+      )
+      const signal = new AbortController().signal
+      const added = await client.write({ ...value, signal })
+      expect(added.kind).toBe('applied')
+      if (added.kind !== 'applied') throw new Error('Missing history write')
+      expect(await client.read({ kind: 'lookup', ...value, signal })).toEqual(added)
+      expect(
+        await client.delete({
+          scope: value.scope,
+          requestId: value.requestId,
+          generation: value.generation,
+          sources: value.record.sources,
+          recordIds: added.recordIds,
+          signal
+        })
+      ).toEqual(added)
+      expect(await client.read({ kind: 'lookup', ...value, signal })).toEqual({
+        kind: 'not-observed'
+      })
+      expect(server.rows).toHaveLength(0)
+      expect(server.historyRows).toHaveLength(0)
+      expect(server.calls.some((call) => call.path.endsWith('/delete'))).toBe(true)
+      expect(
+        server.calls.every(
+          (call) => call.body.orca_history_v1 === true && call.body.orca_semantic_v1 === true
+        )
+      ).toBe(true)
+    } finally {
+      await server.close()
+    }
+  })
+})
 describe('history capability negotiation with older peers', () => {
   let server: Awaited<ReturnType<typeof startMemoryCoreTestServer>>
   beforeEach(async () => {
