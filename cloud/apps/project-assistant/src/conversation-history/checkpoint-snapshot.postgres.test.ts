@@ -160,6 +160,90 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       await expect(save(snapshot)).rejects.toMatchObject({ detail: { code: 'not-found' } })
     })
 
+    it('keeps two recently summarized exchanges verbatim alongside uncovered turns', async () => {
+      const first = await db.send('First requirement')
+      await db.finish(first)
+      const second = await db.send('Recent requirement')
+      await db.finish(second, 'First sentence. Preserve this exact second sentence.')
+      const third = await db.send('Latest requirement')
+      await db.finish(third, 'Latest full answer, including its original details.')
+      await compact()
+      const summarized = await db.continuation()
+      expect(summarized.checkpoint?.coveredTurns).toBe(3)
+      expect(summarized.history.map((message) => message.text)).toEqual([
+        second.message.text,
+        'First sentence. Preserve this exact second sentence.',
+        third.message.text,
+        'Latest full answer, including its original details.'
+      ])
+
+      const uncovered = await db.send('New uncovered requirement')
+      await db.finish(uncovered, 'New uncovered answer.')
+      const snapshot = ok(await assemble())
+      expect(snapshot.history.map((message) => message.text)).toEqual([
+        ...summarized.history.map((message) => message.text),
+        uncovered.message.text,
+        'New uncovered answer.'
+      ])
+      expect(new Set(snapshot.history.map((message) => message.id)).size).toBe(6)
+      expect(
+        snapshot.input.messages.some((message) =>
+          message.content.includes('Preserve this exact second sentence.')
+        )
+      ).toBe(true)
+      expect(await save(snapshot)).toEqual(snapshot)
+      await db.pool.query(
+        'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES($1)',
+        [second.message.id]
+      )
+      expect(
+        (await db.continuation()).history.some((message) => message.turnId === second.turnId)
+      ).toBe(false)
+      await expect(save(snapshot)).rejects.toMatchObject({ detail: { code: 'invalid-input' } })
+    })
+
+    it('counts overflow only in uncovered turns while retaining the summarized tail', async () => {
+      for (let index = 0; index < 2; index++) {
+        const turn = await db.send(`Covered turn ${index}`)
+        await db.finish(turn)
+      }
+      await compact()
+      for (let index = 0; index < 100; index++) {
+        const turn = await db.send(`Uncovered turn ${index}`)
+        await db.finish(turn)
+      }
+      const full = await db.continuation()
+      expect(full.hasMore).toBe(false)
+      expect(full.history).toHaveLength(204)
+      const overflow = await db.send('Overflow turn')
+      await db.finish(overflow)
+      const bounded = await db.continuation()
+      expect(bounded.hasMore).toBe(true)
+      expect(bounded.history).toHaveLength(204)
+      expect(bounded.history.some((message) => message.turnId === overflow.turnId)).toBe(false)
+    }, 60000)
+
+    it('reduces oversized summarized overlap by whole turns without losing uncovered originals', async () => {
+      const older = await db.send('Older summarized requirement')
+      await db.finish(older, 'Long original answer. '.repeat(3000))
+      const recent = await db.send('Recent summarized requirement')
+      await db.finish(recent, 'Recent complete original answer.')
+      await compact()
+      const uncovered = await db.send('Uncovered requirement must survive')
+      await db.finish(uncovered, 'Uncovered complete original answer.')
+      const snapshot = ok(await assemble(8000))
+      expect(snapshot.history.map((message) => message.text)).toEqual([
+        recent.message.text,
+        'Recent complete original answer.',
+        uncovered.message.text,
+        'Uncovered complete original answer.'
+      ])
+      expect(await save(snapshot)).toEqual(snapshot)
+      const forged = structuredClone(snapshot)
+      forged.history = forged.history.filter((message) => message.turnId !== uncovered.turnId)
+      await expect(save(forged)).rejects.toMatchObject({ detail: { code: 'invalid-input' } })
+    })
+
     it('fails instead of dropping uncovered old turns when the input is too large', async () => {
       const original = await db.send('Old source '.repeat(500))
       await db.finish(original)

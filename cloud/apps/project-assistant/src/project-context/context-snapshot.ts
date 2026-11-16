@@ -182,6 +182,7 @@ export function createContextSnapshotPort(options: {
         )
         if (continuation && JSON.stringify(turns.flat()) !== JSON.stringify(history))
           fail('invalid-input')
+        const coveredTail = [...(continuation?.coveredTailTurnIds ?? [])]
         let counterVersion: string | undefined
         const count = async (input: ModelInput) => {
           checkCancelled()
@@ -223,6 +224,10 @@ export function createContextSnapshotPort(options: {
         while (counted.tokens > budget.inputTokens) {
           if (memory.kind === 'available' && memory.records.length > 0) {
             memory = { ...memory, records: memory.records.slice(0, -1) }
+          } else if (coveredTail.length > 0) {
+            const turnId = coveredTail.shift()
+            const index = turns.findIndex((turn) => turn[0]?.turnId === turnId)
+            if (index >= 0) turns.splice(index, 1)
           } else if (turns.length > 0 && !continuation) turns.shift()
           else fail('input-too-large')
           input = makeInput()
@@ -236,8 +241,8 @@ export function createContextSnapshotPort(options: {
           attemptId: request.attemptId,
           context,
           memory,
-          // Raw requested history is audit data; only proven, budgeted turns reach input.messages.
-          history,
+          // Legacy snapshots retain requested history; continuation snapshots retain canonical budgeted turns.
+          history: continuation ? turns.flat() : history,
           currentMessage,
           plan:
             plan === null

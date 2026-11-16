@@ -45,10 +45,15 @@ export async function verifyCheckpointSnapshot(input: {
     beforeSequence: snapshot.currentMessage.sequence,
     checkpointId: block.data.conversationCheckpoint?.id ?? null
   })
+  let history = source.history
+  for (const turnId of source.coveredTailTurnIds) {
+    if (JSON.stringify(history) === JSON.stringify(snapshot.history)) break
+    history = history.filter((message) => message.turnId !== turnId)
+  }
   if (
     source.hasMore ||
     JSON.stringify(source.checkpoint) !== JSON.stringify(block.data.conversationCheckpoint) ||
-    JSON.stringify(source.history) !== JSON.stringify(snapshot.history)
+    JSON.stringify(history) !== JSON.stringify(snapshot.history)
   )
     fail('invalid-input')
   const plan =
@@ -79,7 +84,7 @@ export async function verifyCheckpointSnapshot(input: {
     projectName: input.projectName,
     context: snapshot.context,
     memory: snapshot.memory,
-    history: source.history,
+    history,
     currentMessage: snapshot.currentMessage,
     plan,
     model: snapshot.input.model,

@@ -32,7 +32,13 @@ export async function readCheckpoint(input: HistoryAccess & { id?: string }) {
 }
 
 export async function readCompletionEvents(
-  input: HistoryAccess & { after: number; beforeSequence?: number; limit: number }
+  input: HistoryAccess & {
+    after: number
+    through?: number
+    direction?: 'latest'
+    beforeSequence?: number
+    limit: number
+  }
 ) {
   await requireConversation(input)
   const limit = z.number().int().min(1).max(101).parse(input.limit)
@@ -45,9 +51,10 @@ export async function readCompletionEvents(
      JOIN project_assistant.messages answer ON answer.id=e.assistant_message_id
      WHERE e.conversation_id=$1 AND e.id>$2 AND e.valid
        AND ($3::bigint IS NULL OR (u.sequence<$3 AND answer.sequence<$3))
+       AND ($5::bigint IS NULL OR e.id<=$5)
        AND NOT EXISTS (SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id IN (u.id,answer.id))
-     ORDER BY e.id LIMIT $4`,
-    [input.conversationId, input.after, input.beforeSequence ?? null, limit]
+     ORDER BY e.id ${input.direction === 'latest' ? 'DESC' : 'ASC'} LIMIT $4`,
+    [input.conversationId, input.after, input.beforeSequence ?? null, limit, input.through ?? null]
   )
   const references = rows.rows.map((row) =>
     z
@@ -89,10 +96,22 @@ export async function readConversationContinuation(
     after: checkpoint?.cursor ?? 0,
     limit: 101
   })
+  const recent = checkpoint
+    ? await readCompletionEvents({
+        ...input,
+        beforeSequence: undefined,
+        after: 0,
+        through: checkpoint.cursor,
+        direction: 'latest',
+        limit: 2
+      })
+    : []
   return {
     checkpoint,
-    history: events
-      .slice(0, 100)
+    coveredTailTurnIds: recent.toReversed().map((event) => event.messages[0].turnId),
+    history: [
+      ...new Map([...recent, ...events.slice(0, 100)].map((event) => [event.id, event])).values()
+    ]
       .sort((a, b) => a.messages[0].sequence - b.messages[0].sequence)
       .flatMap((event) => event.messages),
     hasMore: events.length > 100
