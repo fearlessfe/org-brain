@@ -72,8 +72,8 @@ export async function submitTurn(
         attemptId = AttemptIdSchema.parse(randomUUID())
       const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
       await client.query(
-        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           turnId,
           project.id,
@@ -83,7 +83,8 @@ export async function submitTurn(
           fingerprint,
           JSON.stringify(input.mode),
           attemptId,
-          input.secretInteractions === 1 && input.mode.kind === 'chat'
+          input.secretInteractions === 1 && input.mode.kind === 'chat',
+          input.userInteractions === 1 && input.mode.kind === 'chat'
         ]
       )
       await client.query(

@@ -14,12 +14,12 @@ import {
 } from './context-proposals.js'
 import { getContextSnapshot, getTurnSnapshot } from './context-snapshot-store.js'
 import { getContextVersion, patchContext, restoreContext } from './context-versions.js'
-import { readMemoryStatus } from '../project-memory/memory-source-state.js'
+import { readOfficialMemoryIndexStatus } from '../official-memory/workspace-status.js'
 
 export function createContextDomain(options: {
   pool: Pool
   recordChange?: ProposalChangeRecorder
-  memoryIndexEnabled?: boolean
+  memoryEnabled?: boolean
 }) {
   function execute<T>(operation: Parameters<typeof domainTransaction<T>>[1]) {
     return domainResult(() => domainTransaction(options.pool, operation))
@@ -38,8 +38,8 @@ export function createContextDomain(options: {
         const { projectId } = parseCommand(OperationSchemas.getMemoryStatus.input, input)
         const context = await getContextVersion({ client, identity, projectId })
         return MemoryIndexStatusSchema.parse(
-          options.memoryIndexEnabled
-            ? await readMemoryStatus({ client, identity, projectId })
+          options.memoryEnabled
+            ? await readOfficialMemoryIndexStatus(client, projectId, context.version)
             : {
                 kind: 'degraded',
                 contextVersion: context.version,

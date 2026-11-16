@@ -11,7 +11,8 @@ import type {
   Project,
   Result,
   Turn,
-  Snapshot
+  Snapshot,
+  ResponsePart
 } from '@orca-cloud/project-assistant-contract'
 
 export type Session = Extract<
@@ -26,6 +27,7 @@ export type Resource<T> =
 export type TurnView = {
   turn: Turn
   text: string
+  parts?: ResponsePart[]
   sequence: number
   savedContextVersion: number | null
   streamError: ApiError | null
@@ -33,6 +35,7 @@ export type TurnView = {
 export type AssistantState = {
   session: Resource<Session>
   secretCapability?: Resource<OperationOutput<'getSecretCapability'>>
+  userRequestCapability?: Resource<OperationOutput<'getUserRequestCapability'>>
   projects: Resource<OperationOutput<'listProjects'>>
   projectId: ProjectId | null
   selectedProject: Project | null

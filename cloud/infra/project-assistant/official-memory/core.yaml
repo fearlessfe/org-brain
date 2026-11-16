@@ -1,0 +1,54 @@
+deployMode: standalone
+stateBackend: local
+instanceId: default
+server:
+  host: 0.0.0.0
+  port: 8420
+data:
+  baseDir: /data/tdai-memory
+llm:
+  baseUrl: ${TDAI_LLM_BASE_URL}
+  apiKey: ${TDAI_LLM_API_KEY}
+  model: ${TDAI_LLM_MODEL}
+  maxTokens: 4096
+  timeoutMs: 120000
+memory:
+  capture:
+    enabled: true
+  extraction:
+    enabled: true
+    enableDedup: true
+    maxMemoriesPerSession: 100
+  pipeline:
+    everyNConversations: 5
+    enableWarmup: true
+    l1IdleTimeoutSeconds: 60
+    l2DelayAfterL1Seconds: 30
+    l2MinIntervalSeconds: 60
+    l2MaxIntervalSeconds: 300
+  persona:
+    triggerEveryN: 5
+    maxScenes: 15
+    triggerMode: current
+  storeBackend: sqlite
+  recall:
+    enabled: true
+    strategy: bm25
+    maxResults: 20
+    timeoutMs: 5000
+  embedding:
+    provider: none
+  bm25:
+    enabled: true
+    language: zh
+skill:
+  enabled: true
+  routing:
+    mode: bm25
+    searchTopK: 20
+  extraction:
+    enabled: true
+    maxIterations: 16
+  resources:
+    maxResourceSizeBytes: 128000
+    allowExecutable: false

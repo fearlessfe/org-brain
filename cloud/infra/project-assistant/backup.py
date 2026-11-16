@@ -12,7 +12,7 @@ stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 partial = folder / (stamp + '.partial')
 try:
     with partial.open('xb') as stream:
-        subprocess.run(['docker', 'compose', 'exec', '-T', 'db', 'pg_dump', '-U', 'supabase_admin', '-d', 'postgres', '-Fc'], cwd=root, stdout=stream, check=True)
+        subprocess.run(['docker', 'compose', '-f', 'compose.infrastructure.yaml', 'exec', '-T', 'db', 'pg_dump', '-U', 'supabase_admin', '-d', 'postgres', '-Fc'], cwd=root, stdout=stream, check=True)
     final = partial.with_suffix('.dump')
     partial.rename(final)
 except BaseException:

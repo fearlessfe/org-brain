@@ -1,0 +1,3 @@
+name: orca-project-assistant
+include:
+  - path: ./compose.yaml

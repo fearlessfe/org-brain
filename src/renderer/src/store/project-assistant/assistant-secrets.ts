@@ -5,7 +5,7 @@ import type {
   Result
 } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
-import { isActiveTurn, safely } from './assistant-state'
+import { createAssistantRequestScope } from './assistant-request-scope'
 
 export type AssistantSecrets = {
   probe(): Promise<void>
@@ -20,35 +20,8 @@ export type AssistantSecrets = {
 }
 
 export function createAssistantSecrets(runtime: AssistantRuntime): AssistantSecrets {
-  const { bridge, get, set } = runtime
-  const cancelled = {
-    kind: 'error',
-    error: { code: 'cancelled', message: 'This credential request has ended.', retryable: false }
-  } as const
-  function current(address: OperationInput<'getSecretRequest'>, requireActive = true) {
-    const state = get()
-    const turn = state.turn?.turn
-    return (
-      state.session.kind === 'ready' &&
-      state.session.value.kind === 'signed-in' &&
-      turn?.requestedBy === state.session.value.subject &&
-      turn.conversationId === state.conversationId &&
-      turn.id === address.turnId &&
-      turn.attempt.id === address.expectedAttemptId &&
-      (!requireActive || isActiveTurn(turn))
-    )
-  }
-  async function request<T>(
-    address: OperationInput<'getSecretRequest'>,
-    call: () => Promise<Result<T>>
-  ) {
-    if (!current(address)) {
-      return cancelled
-    }
-    const valid = runtime.capture('conversation')
-    const result = await safely(call)
-    return valid() && current(address, false) ? result : cancelled
-  }
+  const { bridge, set } = runtime
+  const request = createAssistantRequestScope(runtime)
   const address = (value: CloudSecretRequest) => ({
     id: value.id,
     turnId: value.turnId,

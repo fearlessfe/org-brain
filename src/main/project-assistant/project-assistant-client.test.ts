@@ -3,6 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
 import {
   MEMORY_SOURCES_HEADER,
+  RESPONSE_PARTS_HEADER,
+  USER_REQUESTS_HEADER,
   DISCUSSION_MEMORY_CAPABILITY
 } from '@orca-cloud/project-assistant-contract'
 import { parseClientConfig } from './client-config'
@@ -52,9 +54,13 @@ describe('project assistant identity client', () => {
       requests.push(request.url ?? '')
       if (request.url?.startsWith('/auth/v1/token')) {
         expect(request.headers[MEMORY_SOURCES_HEADER]).toBeUndefined()
+        expect(request.headers[RESPONSE_PARTS_HEADER.toLowerCase()]).toBeUndefined()
+        expect(request.headers[USER_REQUESTS_HEADER.toLowerCase()]).toBeUndefined()
         return json(response, token())
       }
       expect(request.headers[MEMORY_SOURCES_HEADER]).toBe(DISCUSSION_MEMORY_CAPABILITY)
+      expect(request.headers[RESPONSE_PARTS_HEADER.toLowerCase()]).toBe('1')
+      expect(request.headers[USER_REQUESTS_HEADER.toLowerCase()]).toBe('1')
       expect(request.headers.authorization).toBe(`Bearer access-${SUBJECT_A}`)
       const body = await requestJson(request)
       expect(body).toEqual({ limit: 50 })

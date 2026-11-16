@@ -1,3 +1,16 @@
+import { askUserToolCatalog, createAskUserTool } from '../user-requests/model-tool.js'
+import type { UserRequests } from '../user-requests/user-requests.js'
+import { z } from 'zod'
+import { modelResponseActivity } from './model-response-activity.js'
+import {
+  createTencentReadTools,
+  tencentReadToolCatalog,
+  TencentReadResultSchema
+} from '../official-memory/read-tools.js'
+import {
+  CloudSecretToolResultSchema,
+  AskUserResultSchema
+} from '@orca-cloud/project-assistant-contract'
 import { Agent } from '@mastra/core/agent'
 import type { CoreMessage } from '@mastra/core/llm'
 import { noopLogger } from '@mastra/core/logger'
@@ -9,6 +22,7 @@ import {
   SnapshotSchema,
   UsageSchema,
   type Conversation,
+  type Snapshot,
   type ModelInput
 } from '@orca-cloud/project-assistant-contract'
 import type { ModelPort, ModelStreamEvent } from '../ports/model.js'
@@ -26,6 +40,7 @@ import {
   createCloudSecretModelTools
 } from '../cloud-secrets/model-tools.js'
 import type { CloudSecretToolSession } from '../cloud-secrets/credential-domain.js'
+import { finalRequestTransport, type FinalRequestReceipt } from './final-request-gate.js'
 import { checkedSecretModelFetch } from './secret-model-request.js'
 
 export function modelAgent(options: {
@@ -34,18 +49,36 @@ export function modelAgent(options: {
   transport: typeof fetch
   controller: AbortController
   format: 'text' | 'structured'
+  askUserTools?: ReturnType<typeof createAskUserTool>
   secretTools?: ReturnType<typeof createCloudSecretModelTools>
+  readTools?: ReturnType<typeof createTencentReadTools>
 }) {
   const { input, configuration, transport, controller, format } = options
+  const executed = () => [
+    ...(options.askUserTools?.executed ?? []),
+    ...(options.secretTools?.executed ?? []),
+    ...(options.readTools?.executed ?? [])
+  ]
+  const withTools = Boolean(options.askUserTools || options.secretTools || options.readTools)
   const provider = createAnthropic({
     apiKey: configuration.apiKey,
     baseURL: configuration.baseUrl,
-    fetch: options.secretTools
+    fetch: withTools
       ? checkedSecretModelFetch({
           input,
           baseUrl: configuration.baseUrl,
           transport,
-          executed: options.secretTools.executed,
+          executed,
+          catalog: [
+            ...(options.askUserTools ? askUserToolCatalog(input.model) : []),
+            ...(options.secretTools ? cloudSecretToolCatalog(input.model) : []),
+            ...(options.readTools ? tencentReadToolCatalog(input.model) : [])
+          ],
+          receiptSchema: z.union([
+            AskUserResultSchema,
+            CloudSecretToolResultSchema,
+            TencentReadResultSchema
+          ]),
           timeoutMs: configuration.timeoutMs,
           abort: () => controller.abort()
         })
@@ -63,7 +96,15 @@ export function modelAgent(options: {
     instructions: input.system,
     model: provider(input.model),
     maxRetries: 0,
-    ...(options.secretTools ? { tools: options.secretTools.tools } : {})
+    ...(withTools
+      ? {
+          tools: {
+            ...options.askUserTools?.tools,
+            ...options.secretTools?.tools,
+            ...options.readTools?.tools
+          }
+        }
+      : {})
   })
   agent.__setLogger(noopLogger)
   return agent
@@ -103,7 +144,14 @@ export function createMastraModelPort(options: {
   conversation: Conversation
   configuration: ModelConfiguration
   transport?: typeof fetch
+  finalRequestGate?: {
+    inputLimit: number
+    windowLimit: number
+    persist: (snapshot: Snapshot, receipt: FinalRequestReceipt) => Promise<void>
+  }
+  askUserSession?: () => ReturnType<UserRequests['forClaim']> | undefined
   secretSession?: () => CloudSecretToolSession | undefined
+  readTools?: (signal: AbortSignal) => ReturnType<typeof createTencentReadTools>
 }): ModelPort {
   const conversation = ConversationSchema.parse(options.conversation)
   const configuration = parseModelConfiguration(options.configuration)
@@ -167,7 +215,15 @@ export function createMastraModelPort(options: {
         ...request,
         configuration,
         transport,
-        ...(options.secretSession?.() ? { tools: cloudSecretToolCatalog(configuration.model) } : {})
+        ...(options.askUserSession?.() || options.secretSession?.() || options.readTools
+          ? {
+              tools: [
+                ...(options.askUserSession?.() ? askUserToolCatalog(configuration.model) : []),
+                ...(options.secretSession?.() ? cloudSecretToolCatalog(configuration.model) : []),
+                ...(options.readTools ? tencentReadToolCatalog(configuration.model) : [])
+              ]
+            }
+          : {})
       })
     },
     async *stream(request): AsyncIterable<ModelStreamEvent> {
@@ -187,11 +243,13 @@ export function createMastraModelPort(options: {
       }
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(configuration.timeoutMs)
+      const finalRequestGate = options.finalRequestGate
       const secretSession = options.secretSession?.()
+      const askUserSession = options.askUserSession?.()
       const signal = AbortSignal.any([
         request.signal,
         controller.signal,
-        ...(secretSession ? [] : [deadline])
+        ...(secretSession || askUserSession ? [] : [deadline])
       ])
       try {
         signal.throwIfAborted()
@@ -199,20 +257,34 @@ export function createMastraModelPort(options: {
         const output = await modelAgent({
           input,
           configuration,
-          transport,
+          transport: finalRequestGate
+            ? finalRequestTransport({
+                ...configuration,
+                transport,
+                inputLimit: finalRequestGate.inputLimit,
+                windowLimit: finalRequestGate.windowLimit,
+                authorizeAndPersist: (receipt) => finalRequestGate.persist(snapshot.data, receipt)
+              })
+            : transport,
           controller,
           format: 'text',
+          ...(askUserSession ? { askUserTools: createAskUserTool(askUserSession, signal) } : {}),
+          ...(options.readTools ? { readTools: options.readTools(signal) } : {}),
           ...(secretSession
             ? { secretTools: createCloudSecretModelTools(secretSession, signal) }
             : {})
         }).stream(agentMessages(input), {
           ...executionOptions(conversation, signal, input),
-          ...(secretSession ? { maxSteps: 8 } : {})
+          ...(askUserSession || secretSession || options.readTools ? { maxSteps: 8 } : {})
         })
         let finished = false
+        let step = 0
         for await (const chunk of output.fullStream) {
           signal.throwIfAborted()
-          if (chunk.type === 'text-delta') yield { kind: 'delta', text: chunk.payload.text }
+          if (chunk.type === 'step-start') step++
+          const activity = modelResponseActivity(chunk, step)
+          if (activity) yield { kind: 'activity', activity }
+          else if (chunk.type === 'text-delta') yield { kind: 'delta', text: chunk.payload.text }
           else if (chunk.type === 'error') throw new Error('Provider stream failed')
           else if (chunk.type === 'finish') {
             const reason = chunk.payload.stepResult.reason

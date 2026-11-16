@@ -1,8 +1,11 @@
+import { clientResponseParts } from './client-response-parts.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   API_PREFIX,
   ERROR_HTTP_STATUS,
   OperationSchemas,
+  RESPONSE_PARTS_HEADER,
+  USER_REQUESTS_HEADER,
   SseEventIdSchema,
   TurnIdSchema,
   formatSseEventId,
@@ -89,9 +92,29 @@ export function createTurnRoutes(options: {
           )
             break
           for (const event of batch.value.events) {
+            const payload = event.event
+            const published =
+              payload.kind === 'checkpoint'
+                ? {
+                    ...event,
+                    event: {
+                      kind: payload.kind,
+                      text: payload.text,
+                      state: payload.state,
+                      ...(c.req.header(RESPONSE_PARTS_HEADER) === '1' && payload.parts
+                        ? {
+                            parts: clientResponseParts(
+                              payload.parts,
+                              c.req.header(USER_REQUESTS_HEADER)
+                            )
+                          }
+                        : {})
+                    }
+                  }
+                : event
             await stream.writeSSE({
               id: formatSseEventId({ turnId: event.turnId, sequence: event.sequence }),
-              data: JSON.stringify(event)
+              data: JSON.stringify(published)
             })
             sequence = event.sequence
           }

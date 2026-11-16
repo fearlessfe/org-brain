@@ -6,23 +6,22 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/copy-postgres-assets.mjs",
+    "build": "node scripts/clean-build.mjs && tsc -p tsconfig.build.json && node scripts/copy-postgres-assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
+    "check:memory-backend": "node scripts/check-memory-backend.mjs",
     "test": "vitest run",
-    "prebuild": "pnpm --filter @orca-cloud/project-assistant-contract build",
-    "pretypecheck": "pnpm --filter @orca-cloud/project-assistant-contract build",
+    "prebuild": "pnpm run check:memory-backend && pnpm --filter @orca-cloud/project-assistant-contract build",
+    "pretypecheck": "pnpm run check:memory-backend && pnpm --filter @orca-cloud/project-assistant-contract build",
     "pretest": "pnpm --filter @orca-cloud/project-assistant-contract build",
     "start": "node dist/index.js",
     "test:postgres": "node scripts/check-postgres-test-env.mjs && vitest run .postgres.test.ts",
     "test:real-model": "node scripts/real-model.mjs",
-    "test:real-memory": "node scripts/real-memory.mjs",
     "test:real-auth": "node scripts/real-auth.mjs",
     "pretest:real-auth": "pnpm run build",
     "pretest:real-model": "pnpm run build",
     "migrate": "node dist/postgres/migrate.js",
     "premigrate": "pnpm run build",
-    "pretest:real-memory": "pnpm run build",
     "pretest:postgres": "pnpm --filter @orca-cloud/project-assistant-contract build",
     "test:real-business": "node scripts/real-business.mjs",
     "pretest:real-business": "pnpm run build",
@@ -30,20 +29,20 @@
     "pretest:real-continuity": "pnpm run build"
   },
   "dependencies": {
-    "zod": "3.25.76",
-    "@orca-cloud/project-assistant-contract": "workspace:*",
-    "hono": "4.13.10",
+    "@ai-sdk/anthropic": "4.0.96",
     "@hono/node-server": "2.1.2",
-    "jose": "6.2.12",
-    "pg": "8.22.0",
     "@mastra/core": "1.82.0",
     "@mastra/schema-compat": "1.3.17",
-    "@ai-sdk/anthropic": "4.0.96"
+    "@orca-cloud/project-assistant-contract": "workspace:*",
+    "hono": "4.13.10",
+    "jose": "6.2.12",
+    "pg": "8.22.0",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/node": "24.19.0",
+    "@types/pg": "8.20.0",
     "typescript": "5.9.3",
-    "vitest": "4.1.11",
-    "@types/pg": "8.20.0"
+    "vitest": "4.1.11"
   }
 }

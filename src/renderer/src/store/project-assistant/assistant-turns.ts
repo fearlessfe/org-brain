@@ -71,7 +71,8 @@ export function createAssistantTurns(
               turn: updated,
               sequence: event.sequence,
               streamError: null,
-              text: event.event.kind === 'checkpoint' ? event.event.text : current.text
+              text: event.event.kind === 'checkpoint' ? event.event.text : current.text,
+              parts: event.event.kind === 'checkpoint' ? event.event.parts : current.parts
             }
           })
           if (!isActiveTurn(updated)) {
@@ -110,7 +111,7 @@ export function createAssistantTurns(
       'send',
       async () => {
         const valid = runtime.capture('conversation')
-        if (cloudChat) {
+        if (input.mode.kind === 'chat') {
           await probeSecrets()
         }
         if (!valid()) {
@@ -120,13 +121,19 @@ export function createAssistantTurns(
           } as const
         }
         const capability = get().secretCapability
+        const userCapability = get().userRequestCapability
         const enabled = cloudChat && capability?.kind === 'ready' && capability.value.input
         return bridge.submitTurn({
           conversationId: input.conversationId,
           requestId: input.requestId,
           text: input.text,
           mode: input.mode,
-          ...(enabled ? { secretInteractions: 1 } : {})
+          ...(enabled ? { secretInteractions: 1 } : {}),
+          ...(input.mode.kind === 'chat' &&
+          userCapability?.kind === 'ready' &&
+          userCapability.value.questions
+            ? { userInteractions: 1 }
+            : {})
         })
       },
       (turn) => {

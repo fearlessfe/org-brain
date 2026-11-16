@@ -1,6 +1,9 @@
+import {
+  loadOfficialMemoryConfiguration,
+  type OfficialMemoryConfiguration
+} from './official-memory/configuration.js'
 import { z } from 'zod'
 import { parseModelConfiguration } from './conversation-agent/model-configuration.js'
-import { parseMemoryBackendConfiguration } from './project-memory/memory-backend.js'
 import { parseRealtimePublisherConfiguration } from './project-notifications/realtime-publisher.js'
 
 const LimitsSchema = z
@@ -19,6 +22,11 @@ const BooleanFlag = z
   .transform((value) => value === 'true')
 
 export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
+  if (Object.keys(env).some((key) => key.startsWith('PROJECT_ASSISTANT_MEMORY_'))) {
+    throw new Error(
+      'Legacy memory configuration is no longer supported; use PROJECT_ASSISTANT_TENCENT_* configuration'
+    )
+  }
   try {
     const modelFields = [
       'PROJECT_ASSISTANT_ANTHROPIC_API_KEY',
@@ -39,25 +47,6 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
               env.PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS
             )
           })
-        }
-      : { kind: 'disabled' as const }
-    const memoryFields = [
-      'PROJECT_ASSISTANT_MEMORY_PROVIDER',
-      'PROJECT_ASSISTANT_MEMORY_URL',
-      'PROJECT_ASSISTANT_MEMORY_API_KEY',
-      'PROJECT_ASSISTANT_MEMORY_SERVICE_ID',
-      'PROJECT_ASSISTANT_MEMORY_RECALL_MODE',
-      'PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL',
-      'PROJECT_ASSISTANT_MEMORY_HISTORY_PROTOCOL',
-      'PROJECT_ASSISTANT_MEMORY_ORGANIZATION_PROTOCOL',
-      'PROJECT_ASSISTANT_MEMORY_PANEL_GATEWAY_KEY',
-      'PROJECT_ASSISTANT_MEMORY_TEAM_PREFIX',
-      'PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS'
-    ]
-    const memory = memoryFields.some((field) => env[field] !== undefined)
-      ? {
-          kind: 'enabled' as const,
-          ...parseMemoryBackendConfiguration(env)
         }
       : { kind: 'disabled' as const }
     const realtimeFields = [
@@ -84,7 +73,14 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       leaseMs: env.PROJECT_ASSISTANT_GENERATION_LEASE_MS,
       modelWindowTokens: env.PROJECT_ASSISTANT_MODEL_CONTEXT_TOKENS
     })
-    return { model, memory, realtime, limits }
+    const officialMemory = loadOfficialMemoryConfiguration(env)
+    const result: { officialMemory?: OfficialMemoryConfiguration } = officialMemory
+      ? { officialMemory }
+      : {}
+    if (model.kind === 'enabled' && !officialMemory) {
+      throw new Error('TencentDB-Agent-Memory is required for generation')
+    }
+    return { model, realtime, limits, ...result }
   } catch {
     throw new Error('Invalid project assistant model, memory, realtime or generation configuration')
   }

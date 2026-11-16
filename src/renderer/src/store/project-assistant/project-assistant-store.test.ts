@@ -168,7 +168,15 @@ describe('project assistant generation and mutations', () => {
       turnId: turn.id,
       attemptId: turn.attempt.id,
       sequence: 1,
-      event: { kind: 'checkpoint', text: 'Partial answer', state: { kind: 'extracting' } }
+      event: {
+        kind: 'checkpoint',
+        text: 'Partial answer',
+        parts: [
+          { kind: 'reasoning', id: 'thought', text: 'Consider the request.' },
+          { kind: 'text', id: 'answer', text: 'Partial answer' }
+        ],
+        state: { kind: 'extracting' }
+      }
     })
     emitTurn(ok(event))
     emitTurn(
@@ -183,6 +191,9 @@ describe('project assistant generation and mutations', () => {
       })
     )
     expect(store.getState().turn?.text).toBe('Partial answer')
+    expect(store.getState().turn?.parts).toEqual(
+      event.event.kind === 'checkpoint' ? event.event.parts : undefined
+    )
     emitTurn(
       ok(
         TurnEventSchema.parse({
@@ -201,6 +212,9 @@ describe('project assistant generation and mutations', () => {
       expect.any(Function)
     )
     expect(store.getState().turn?.text).toBe('Partial answer')
+    expect(store.getState().turn?.parts).toEqual(
+      event.event.kind === 'checkpoint' ? event.event.parts : undefined
+    )
   })
   it('retains committed context receipt when the answer later fails', async () => {
     const { store, emitTurn } = await setup()

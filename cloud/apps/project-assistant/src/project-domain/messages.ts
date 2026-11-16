@@ -69,13 +69,17 @@ export async function listMessages(
   const rows = MessageRowsSchema.parse(
     (
       await client.query<Record<string, unknown>>(
-        `SELECT ${messageColumns} FROM project_assistant.messages m
+        `SELECT ${messageColumns}, (
+       SELECT e.event->'parts' FROM project_assistant.generation_attempts a
+       JOIN project_assistant.turn_events e ON e.turn_id=a.turn_id AND e.sequence=a.checkpoint_sequence
+       WHERE a.turn_id=m.turn_id AND a.state->>'messageId'=m.id::text
+       LIMIT 1) AS parts FROM project_assistant.messages m
      JOIN project_assistant.conversation_participants cp ON cp.id = m.participant_id AND cp.conversation_id = m.conversation_id
      WHERE m.conversation_id = $1 AND ${latest ? '($2::bigint IS NULL OR m.sequence < $2)' : 'm.sequence > $2'}
      AND m.sequence <= $3 ORDER BY m.sequence ${latest ? 'DESC' : 'ASC'} LIMIT $4`,
         [page.conversationId, cursor?.after ?? (latest ? null : 0), maximum, page.limit + 1]
       )
-    ).rows
+    ).rows.map(({ parts, ...message }) => (parts === null ? message : { ...message, parts }))
   )
   const items = rows.slice(0, page.limit)
   const last = items.at(-1)

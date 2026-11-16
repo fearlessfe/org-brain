@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   ApiErrorSchema,
+  ResponsePartsSchema,
   ContextPatchSchema,
   SnapshotSchema,
   UsageSchema,
@@ -186,7 +187,12 @@ export async function commitGeneration(input: {
     const event = await appendTurnEvent({
       client,
       record,
-      event: { kind: 'checkpoint', text, state: record.turn.attempt.state }
+      event: {
+        kind: 'checkpoint',
+        text,
+        state: record.turn.attempt.state,
+        ...(change.event.parts ? { parts: ResponsePartsSchema.parse(change.event.parts) } : {})
+      }
     })
     const state = { ...record.turn.attempt.state, checkpoint: event.sequence }
     await client.query(

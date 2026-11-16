@@ -27,7 +27,7 @@ import {
   type AssistantState
 } from '@/store/project-assistant/assistant-state'
 import { AssistantSecretDialog } from './AssistantSecretDialog'
-import { AssistantSecretRequest } from './AssistantSecretRequest'
+import { AssistantUserRequest } from './AssistantUserRequest'
 
 const upload = CloudSecretRequestSchema.parse({
   id: '91000000-0000-4000-8000-000000000001',
@@ -243,10 +243,10 @@ it('clears the form when leaving the conversation without implicitly approving o
   vi.spyOn(store.secrets, 'pending').mockResolvedValue(ok({ request: upload }))
   const resolve = vi.spyOn(store.secrets, 'resolve')
   const state = cloudState()
-  const view = render(<AssistantSecretRequest store={store} state={state} />)
+  const view = render(<AssistantUserRequest store={store} state={state} />)
   const input = await screen.findByLabelText<HTMLInputElement>('Secret value')
   fireEvent.change(input, { target: { value: 'synthetic-navigation-value' } })
-  view.rerender(<AssistantSecretRequest store={store} state={{ ...state, conversationId: null }} />)
+  view.rerender(<AssistantUserRequest store={store} state={{ ...state, conversationId: null }} />)
   expect(input.value).toBe('')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(resolve).not.toHaveBeenCalled()
@@ -257,9 +257,9 @@ it('ignores a late pending request after the signed-in account changes', async (
   const pending = deferred<Result<OperationOutput<'getSecretRequest'>>>()
   vi.spyOn(store.secrets, 'pending').mockReturnValue(pending.promise)
   const state = cloudState()
-  const view = render(<AssistantSecretRequest store={store} state={state} />)
+  const view = render(<AssistantUserRequest store={store} state={state} />)
   view.rerender(
-    <AssistantSecretRequest
+    <AssistantUserRequest
       store={store}
       state={{ ...state, session: { kind: 'ready', value: { kind: 'signed-out' } } }}
     />

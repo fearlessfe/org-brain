@@ -58,19 +58,6 @@ async function commitVersion(
     'UPDATE project_assistant.projects SET context_version = $2, updated_at = clock_timestamp() WHERE id = $1',
     [input.projectId, next.version]
   )
-  const retained = new Set(next.entries.map((entry) => entry.id))
-  await input.client.query(
-    `INSERT INTO project_assistant.context_sync_outbox
-     (id, project_id, context_version, subject, invalidated_before_version, removed_entry_ids)
-     VALUES ($1, $2, $3, $4, $3, $5)`,
-    [
-      randomUUID(),
-      input.projectId,
-      next.version,
-      input.identity.subject,
-      input.previous.entries.filter((entry) => !retained.has(entry.id)).map((entry) => entry.id)
-    ]
-  )
   await input.recordChange?.({ client: input.client, projectId: input.projectId, kind: 'context' })
   return next
 }

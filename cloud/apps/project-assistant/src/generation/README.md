@@ -48,3 +48,11 @@ pnpm --filter @orca-cloud/project-assistant test src/generation
 ```
 
 正式 `test:postgres` 入口包括 generation 数据库测试。测试数据库和角色由既有 createTestDatabase 创建并清理，测试按需要选择正式迁移范围。独立 hook fixture 只证明事务边界；生产组合测试负责验证实际 P06/P07/P08/P09/P12 接线。
+
+## Final provider request audit
+
+Cloud answer generation now counts the complete SDK-transformed Anthropic request immediately before each transport attempt, including secret-tool continuations. Tools and provider extensions are retained in the count request; `max_tokens` is reserved separately. Count failure, overflow, cancellation, or audit failure prevents forwarding. The transport never truncates the request.
+
+Migration 017 adds `final_model_requests`. Apply migrations with the migration role and grant the runtime role SELECT/INSERT on this table before starting the new binary. Each attempt records the exact request body, input count, output reserve, Snapshot and claim generation. The audit transaction rechecks the active claim, current background version, persisted Snapshot, room access, withdrawn messages, checkpoint epoch and recalled source versions. Records are immutable and their visibility follows the referenced Snapshot. This adds one provider token-count request per generation attempt. These rows contain model input and need the same restricted database access as Snapshots; no public API exposes them.
+
+Answer generation and context extraction use the official TencentDB-Agent-Memory Proxy. Its synchronous final-egress gate approves the exact provider bytes after memory injection, recounts tokens and rechecks the current claim, scope, assets and sources. Direct answer transport and legacy recall are no longer runtime choices. Migration 017 retains the original final-request audit, while 018/019 provide official receipts and automatic workspace provisioning. See [official memory](../../../../infra/project-assistant/official-memory/README.md).

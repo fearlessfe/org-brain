@@ -1,3 +1,10 @@
+import type { UserRequests } from './user-requests/user-requests.js'
+import { ensureTencentBinding, type TencentBinding } from './official-memory/workspace-identity.js'
+import { createOfficialModelPort } from './official-memory/model-routing.js'
+import type { OfficialMemoryConfiguration } from './official-memory/configuration.js'
+import type { OfficialServiceClient } from './official-memory/service-client.js'
+import { persistFinalRequest } from './generation/final-request-store.js'
+import type { GenerationClaim } from './ports/generation.js'
 import { randomUUID } from 'node:crypto'
 import { assembleContinuationInput } from './conversation-history/continuation-input.js'
 import { ConversationSchema, type MemoryRecall } from '@orca-cloud/project-assistant-contract'
@@ -8,7 +15,6 @@ import type { GenerationDomain } from './generation/generation-domain.js'
 import { authorizeTurn } from './generation/generation-records.js'
 import { requireClaim } from './generation/generation-claims.js'
 import { readCompletedTurns } from './generation/turn-events.js'
-import { createMastraModelPort } from './conversation-agent/mastra-model.js'
 import { createContextSnapshotPort } from './project-context/context-snapshot.js'
 import { extractTurnContext } from './project-context/context-turn-pipeline.js'
 import { getContextVersion } from './project-context/context-versions.js'
@@ -20,11 +26,6 @@ import {
   longConversationEnabled,
   readConversationContinuation
 } from './conversation-history/conversation-history.js'
-import {
-  conversationRecallQuery,
-  excludeRecentMemory,
-  combineHistoryRecall
-} from './conversation-history/history-query.js'
 import { readPlanVersion } from './project-domain/plans.js'
 import {
   conversationColumns,
@@ -35,8 +36,6 @@ import {
 import { requireProject } from './project-domain/project-access.js'
 import { DomainError, domainResult, fail } from './project-domain/domain-error.js'
 import type { BackendConfig } from './config.js'
-import type { createMemoryRecall } from './project-memory/memory-recall.js'
-import { verifyMemoryRecords } from './project-memory/memory-recall.js'
 import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/credential-domain.js'
 
 type EnabledBackend = Extract<BackendConfig, { kind: 'enabled' }>
@@ -44,9 +43,12 @@ export function createBackendGeneration(options: {
   pool: Pool
   domain: GenerationDomain
   config: EnabledBackend
-  recall?: ReturnType<typeof createMemoryRecall>
-  historyRecall?: ReturnType<typeof createMemoryRecall>
   transport?: typeof fetch
+  official?: {
+    config: OfficialMemoryConfiguration
+    services: OfficialServiceClient
+  }
+  userRequests?: UserRequests
   secrets?: CloudSecrets
 }): ReturnType<typeof createGenerationRunner> {
   const workerId = `project-assistant:${randomUUID()}`
@@ -67,12 +69,17 @@ export function createBackendGeneration(options: {
           [record.turn.conversationId]
         )
         const { position: _, ...conversation } = PositionedConversationSchema.parse(rows.rows[0])
-        const enabled = await client.query<{ secret_interactions: boolean }>(
-          'SELECT secret_interactions FROM project_assistant.turns WHERE id=$1',
+        const enabled = await client.query<{
+          secret_interactions: boolean
+          user_interactions: boolean
+        }>(
+          'SELECT secret_interactions,user_interactions FROM project_assistant.turns WHERE id=$1',
           [input.turnId]
         )
         return {
           conversation: ConversationSchema.parse(conversation),
+          userInteractions:
+            enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
           secretInteractions:
             enabled.rows[0]?.secret_interactions === true &&
             record.turn.mode.kind === 'chat' &&
@@ -80,22 +87,46 @@ export function createBackendGeneration(options: {
         }
       })
       const conversation = binding.conversation
+      const official = options.official
+      if (!official) fail('unsupported-capability')
+      let activeClaim: GenerationClaim | undefined
       let secretSession: CloudSecretToolSession | undefined
-      const model = createMastraModelPort({
+      let askUserSession: ReturnType<UserRequests['forClaim']> | undefined
+      let memoryBinding: TencentBinding | undefined
+      const modelOptions = {
         conversation,
         configuration,
         transport: options.transport,
-        secretSession: () => secretSession
+        finalRequestGate: {
+          inputLimit: inputTokens,
+          windowLimit:
+            options.config.limits.modelWindowTokens ??
+            inputTokens + options.config.limits.outputTokens,
+          persist: async (
+            snapshot: Parameters<typeof persistFinalRequest>[0]['snapshot'],
+            receipt: Parameters<typeof persistFinalRequest>[0]['receipt']
+          ) => {
+            if (!activeClaim) throw new Error('Generation claim required')
+            return persistFinalRequest({
+              pool: options.pool,
+              claim: activeClaim,
+              snapshot,
+              receipt
+            })
+          }
+        },
+        secretSession: () => secretSession,
+        askUserSession: () => askUserSession
+      }
+      const model = createOfficialModelPort({
+        ...modelOptions,
+        officialConfig: official.config,
+        binding: () => memoryBinding
       })
       const assembler = createContextSnapshotPort({
         conversation,
         secretInteractions: binding.secretInteractions && Boolean(options.secrets),
         model,
-        verifyMemoryRecords: (input) =>
-          domainTransaction(options.pool, async (client) => {
-            await requireProject({ ...input, client })
-            return verifyMemoryRecords({ ...input, client })
-          }),
         readProject: (input) =>
           domainTransaction(options.pool, (client) => requireProject({ ...input, client })),
         readCompletedTurns: (input) =>
@@ -118,6 +149,18 @@ export function createBackendGeneration(options: {
         leaseMs: options.config.limits.leaseMs,
         prepare: ({ claim, signal }) =>
           domainResult(async () => {
+            activeClaim = claim
+            askUserSession = binding.userInteractions
+              ? options.userRequests?.forClaim(claim)
+              : undefined
+            memoryBinding = await ensureTencentBinding({
+              pool: options.pool,
+              config: official.config,
+              services: official.services,
+              claim,
+              conversationId: conversation.id,
+              signal
+            })
             secretSession = binding.secretInteractions
               ? options.secrets?.forClaim(claim)
               : undefined
@@ -202,40 +245,7 @@ export function createBackendGeneration(options: {
                 signal
               })
             let source = await readSource()
-            let memory: MemoryRecall = { kind: 'degraded', reason: 'unsupported', records: [] }
-            if (options.recall) {
-              const recalled = await options.recall.query({
-                identity: claim.identity,
-                projectId: claim.projectId,
-                text: conversationRecallQuery({
-                  question: source.currentMessage.text,
-                  checkpoint: source.continuation?.checkpoint,
-                  history: source.history
-                }),
-                limit: 20,
-                signal
-              })
-              if (recalled.kind === 'error') throw new DomainError(recalled.error)
-              memory = excludeRecentMemory(recalled.value, source.history)
-            }
-            if (source.continuation && options.historyRecall) {
-              const recalled = await options.historyRecall.query({
-                identity: claim.identity,
-                projectId: claim.projectId,
-                text: conversationRecallQuery({
-                  question: source.currentMessage.text,
-                  checkpoint: source.continuation.checkpoint,
-                  history: source.history
-                }),
-                limit: 20,
-                signal
-              })
-              if (recalled.kind === 'error') throw new DomainError(recalled.error)
-              memory = excludeRecentMemory(
-                combineHistoryRecall(memory, recalled.value),
-                source.history
-              )
-            }
+            const memory: MemoryRecall = { kind: 'degraded', reason: 'unverified', records: [] }
             const assemble = (current: typeof source, assemblySignal: AbortSignal) =>
               assembler.assemble({
                 ...current,

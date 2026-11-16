@@ -6,7 +6,13 @@ import {
 } from '../../test-support/project-context-database.js'
 import { createBackendGeneration } from '../backend-generation.js'
 import { loadConfig } from '../config.js'
-import { extractionResponse } from '../conversation-agent/model-fixture.test-support.js'
+import {
+  configuration,
+  extractionResponse
+} from '../conversation-agent/model-fixture.test-support.js'
+import { officialConfig } from '../official-memory/official-fixture.test-support.js'
+import { createOfficialMemoryHttpFixture } from '../../test-support/official-memory-http-fixture.js'
+import { createOfficialServiceClient } from '../official-memory/service-client.js'
 import { fixtureEnvironment } from '../../test-support/backend-http-fixture.js'
 
 const signal = new AbortController().signal
@@ -15,24 +21,33 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'bounded continuation wait and cancellation',
   () => {
     let db: Awaited<ReturnType<typeof checkpointDatabase>>
+    let memory: Awaited<ReturnType<typeof createOfficialMemoryHttpFixture>>
     beforeEach(async () => {
+      memory = await createOfficialMemoryHttpFixture()
       db = await checkpointDatabase()
       await db.finish(await db.send('Large old requirement '.repeat(300)))
     })
     afterEach(async () => {
       await db?.close()
+      await memory?.close()
     })
     function runner(onLarge: () => void) {
       const config = loadConfig({
-        ...fixtureEnvironment(db.runtimeUrl, 'proof-secret-proof-secret-proof-secret'),
-        PROJECT_ASSISTANT_MODEL: 'fixture',
-        PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture'
+        ...fixtureEnvironment(db.runtimeUrl, 'proof-secret-proof-secret-proof-secret')
       }).backend
       if (config.kind !== 'enabled') throw new Error('No config')
       return createBackendGeneration({
         pool: db.applicationPool,
         domain: db.generation,
-        config,
+        config: {
+          ...config,
+          officialMemory: officialConfig,
+          model: { kind: 'enabled', configuration }
+        },
+        official: {
+          config: officialConfig,
+          services: createOfficialServiceClient({ ...officialConfig, coreUrl: memory.url })
+        },
         transport: async (url, init) => {
           if (String(url).endsWith('/count_tokens')) {
             const text = String(init?.body)

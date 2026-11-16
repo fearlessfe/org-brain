@@ -97,7 +97,9 @@ export function modelEvents(text: string, reason = 'end_turn') {
     { type: 'message_stop' }
   ]
 }
-export function streamResponse(events = modelEvents('回答')) {
+export function streamResponse(
+  events: Array<{ type: string; [key: string]: unknown }> = modelEvents('回答')
+) {
   return new Response(
     events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
     {
@@ -130,4 +132,28 @@ export function extractionResponse(result: unknown, reason = 'end_turn') {
     stop_sequence: null,
     usage: { input_tokens: 12, output_tokens: 2 }
   })
+}
+
+export function modelToolEvents(name: string, input: unknown) {
+  const base = modelEvents('')
+  return [
+    ...base.slice(0, 1),
+    {
+      type: 'content_block_start',
+      index: 0,
+      content_block: { type: 'tool_use', id: 'call_user_1', name, input: {} }
+    },
+    {
+      type: 'content_block_delta',
+      index: 0,
+      delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) }
+    },
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use', stop_sequence: null },
+      usage: { output_tokens: 4 }
+    },
+    { type: 'message_stop' }
+  ]
 }

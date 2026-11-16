@@ -30,6 +30,16 @@ export function registerProjectAssistantIpc(input: {
     ? {
         getSession: (raw) =>
           client.bridge.getSession(parseInput(AuthOperationSchemas.getSession.input, raw)),
+        getUserRequestCapability: (raw) =>
+          client.bridge.getUserRequestCapability(
+            parseInput(OperationSchemas.getUserRequestCapability.input, raw)
+          ),
+        getUserRequest: (raw) =>
+          client.bridge.getUserRequest(parseInput(OperationSchemas.getUserRequest.input, raw)),
+        answerUserRequest: (raw) =>
+          client.bridge.answerUserRequest(
+            parseInput(OperationSchemas.answerUserRequest.input, raw)
+          ),
         getSecretCapability: (raw) =>
           client.bridge.getSecretCapability(
             parseInput(OperationSchemas.getSecretCapability.input, raw)

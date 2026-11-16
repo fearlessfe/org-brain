@@ -116,11 +116,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         'SELECT text FROM project_assistant.messages'
       )
       const requests = await fixture.database.pool.query(
-        'SELECT request,receipt FROM project_assistant.cloud_secret_requests'
+        'SELECT request,receipt FROM project_assistant.user_requests'
       )
       expect(JSON.stringify([stored.rows, messages.rows, requests.rows])).not.toContain(body.value)
       await fixture.database.pool.query(
-        "UPDATE project_assistant.cloud_secret_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        "UPDATE project_assistant.user_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
         [request.id]
       )
       expect(ok(await domain.submitSecret({ identity, input: body }))).toEqual({
@@ -228,7 +228,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(await use).toEqual({ status: 'succeeded', credentialName: 'mail' })
       expect(execute).toHaveBeenCalledTimes(1)
       await fixture.database.pool.query(
-        "UPDATE project_assistant.cloud_secret_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        "UPDATE project_assistant.user_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
         [request.id]
       )
       expect(ok(await domain.resolveSecretRequest({ identity, input }))).toEqual({
@@ -247,7 +247,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         JSON.stringify(
           (
             await fixture.database.pool.query(
-              'SELECT request,receipt FROM project_assistant.cloud_secret_requests'
+              'SELECT request,receipt FROM project_assistant.user_requests'
             )
           ).rows
         )
@@ -310,7 +310,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         .request({ credentialName: 'expired', reason: 'Expire test' }, first.controller.signal)
       const stale = await pending(domain, first.address)
       await fixture.database.pool.query(
-        "UPDATE project_assistant.cloud_secret_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        "UPDATE project_assistant.user_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
         [stale.id]
       )
       expect(

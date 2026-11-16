@@ -4,14 +4,12 @@ import { createApp } from './app.js'
 import { loadConfig } from './config.js'
 import { openRuntimeDatabase } from './postgres/runtime-database.js'
 import { createProjectAssistantBackend } from './backend.js'
-import type { MemoryBackend } from './ports/memory.js'
 
 export async function startServer(
   config: ReturnType<typeof loadConfig>,
   dependencies: {
     modelTransport?: typeof fetch
     publisherRequest?: typeof fetch
-    memoryBackend?: MemoryBackend
     onWorkerFailure?: () => void
   } = {}
 ) {

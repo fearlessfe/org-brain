@@ -1,5 +1,9 @@
 # Cloud Agent credentials
 
+Credentials use the shared [user-request lifecycle](../user-requests/README.md) as its secure
+upload/use variants. Ordinary questions and credentials share request ownership and waiting;
+credential values retain their separate encrypted delivery path.
+
 Cloud Agent automatically opens an independent secure form when a user offers login details or
 other secrets. Users provide a service and account, never an internal credential name. The server
 generates an internal reference and records non-secret service/account/type metadata.

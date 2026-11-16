@@ -24,7 +24,17 @@ const required = [
   'PROJECT_ASSISTANT_AUTH_ISSUER',
   'PROJECT_ASSISTANT_AUTH_MAILPIT_URL',
   'PROJECT_ASSISTANT_ANTHROPIC_API_KEY',
-  'PROJECT_ASSISTANT_MODEL'
+  'PROJECT_ASSISTANT_MODEL',
+  'PROJECT_ASSISTANT_PORT',
+  'PROJECT_ASSISTANT_TENCENT_CORE_URL',
+  'PROJECT_ASSISTANT_TENCENT_PROXY_URL',
+  'PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_URL',
+  'PROJECT_ASSISTANT_TENCENT_CORE_KEY',
+  'PROJECT_ASSISTANT_TENCENT_ADMIN_USER_KEY',
+  'PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_KEY',
+  'PROJECT_ASSISTANT_TENCENT_AUDIT_KEY',
+  'PROJECT_ASSISTANT_TENCENT_IDENTITY_SEED',
+  'PROJECT_ASSISTANT_TENCENT_SERVICE_ID'
 ]
 const missing = required.filter((key) => !process.env[key])
 if (missing.length || process.env.ORCA_BACKGROUND_LAUNCH !== '1') {
@@ -80,43 +90,32 @@ try {
   runtimeUrl.password = runtimePassword
   const env = { ...process.env, PROJECT_ASSISTANT_DATABASE_URL: runtimeUrl.toString() }
   for (const key of Object.keys(env))
-    if (
-      key.startsWith('PROJECT_ASSISTANT_MEMORY_') ||
-      key.startsWith('PROJECT_ASSISTANT_REALTIME_')
-    )
-      delete env[key]
+    if (key.startsWith('PROJECT_ASSISTANT_REALTIME_')) delete env[key]
   async function boot() {
-    service = await startServer(
-      { ...loadConfig(env), host: '127.0.0.1', port: 0 },
-      {
-        modelTransport: diagnosticModelTransport({
-          record: (event) => console.log(JSON.stringify(event)),
-          transport: async (url, init) => {
-            if (typeof init?.body === 'string') requests.push(JSON.parse(init.body))
-            const requestNumber = requests.length
-            const response = await fetch(url, init)
-            if (
-              scenario.artifacts &&
-              response.ok &&
-              requests[requestNumber - 1]?.stream !== true &&
-              !new URL(String(url)).pathname.endsWith('/count_tokens')
-            ) {
-              const payload = await response.clone().json()
-              await saveBusinessArtifact(
-                scenario,
-                `extraction-${requestNumber}.json`,
-                JSON.stringify(
-                  { content: payload.content, stopReason: payload.stop_reason },
-                  null,
-                  2
-                )
-              )
-            }
-            return response
+    service = await startServer(loadConfig(env), {
+      modelTransport: diagnosticModelTransport({
+        record: (event) => console.log(JSON.stringify(event)),
+        transport: async (url, init) => {
+          if (typeof init?.body === 'string') requests.push(JSON.parse(init.body))
+          const requestNumber = requests.length
+          const response = await fetch(url, init)
+          if (
+            scenario.artifacts &&
+            response.ok &&
+            requests[requestNumber - 1]?.stream !== true &&
+            !new URL(String(url)).pathname.endsWith('/count_tokens')
+          ) {
+            const payload = await response.clone().json()
+            await saveBusinessArtifact(
+              scenario,
+              `extraction-${requestNumber}.json`,
+              JSON.stringify({ content: payload.content, stopReason: payload.stop_reason }, null, 2)
+            )
           }
-        })
-      }
-    )
+          return response
+        }
+      })
+    })
     const address = service.server.address()
     assert(address && typeof address !== 'string')
     return `http://127.0.0.1:${address.port}`

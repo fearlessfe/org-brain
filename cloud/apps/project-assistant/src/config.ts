@@ -52,9 +52,8 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
   if (!fields.some((field) => env[field] !== undefined)) {
     if (
       secrets ||
-      [components.model, components.memory, components.realtime].some(
-        (part) => part.kind === 'enabled'
-      )
+      components.officialMemory ||
+      [components.model, components.realtime].some((part) => part.kind === 'enabled')
     )
       throw new Error(
         'Project assistant components require business database and identity configuration'

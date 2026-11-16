@@ -251,11 +251,11 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(
         (
           await db.pool.query(
-            'SELECT id FROM project_assistant.context_sync_outbox WHERE project_id=$1',
+            'SELECT project_id FROM project_assistant.tencent_proxy_workspaces WHERE project_id=$1',
             [projectId]
           )
         ).rows
-      ).toHaveLength(1)
+      ).toHaveLength(0)
       expect(
         ok(
           await createPlanDomain({ pool: db.applicationPool }).getPlanVersion({

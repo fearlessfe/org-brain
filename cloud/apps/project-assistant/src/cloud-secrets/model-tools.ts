@@ -1,5 +1,5 @@
 import { createTool } from '@mastra/core/tools'
-import { AnthropicSchemaCompatLayer, applyCompatLayer } from '@mastra/schema-compat'
+import { providerToolSchema } from '../conversation-agent/provider-tool-schema.js'
 import { z } from 'zod'
 import {
   CloudSecretReceiptSchema,
@@ -37,18 +37,11 @@ export function cloudSecretToolCatalog(model: string): Array<{
   input_schema: Record<string, unknown>
   eager_input_streaming: true
 }> {
-  const layer = new AnthropicSchemaCompatLayer({
-    modelId: model,
-    provider: 'anthropic.messages',
-    supportsStructuredOutputs: false
-  })
   return catalog.map((tool) => ({
     name: tool.name,
     description: tool.description,
     eager_input_streaming: true,
-    input_schema: z
-      .record(z.unknown())
-      .parse(applyCompatLayer({ schema: tool.schema, compatLayers: [layer], mode: 'jsonSchema' }))
+    input_schema: providerToolSchema(tool.schema, model)
   }))
 }
 

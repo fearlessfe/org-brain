@@ -116,6 +116,32 @@ it.each([false, true])(
     }))
       events.push(event)
     expect(events.at(-1)).toMatchObject({ kind: 'finished', reason: 'complete' })
+    if (thinking)
+      expect(events).toContainEqual({
+        kind: 'activity',
+        activity: { kind: 'reasoning', id: expect.any(String), text: '需要通过独立表单请求凭据。' }
+      })
+    expect(events).toContainEqual({
+      kind: 'activity',
+      activity: {
+        kind: 'tool',
+        id: 'call_secret_1',
+        name: 'orca_request_secret',
+        category: 'tool',
+        state: 'running'
+      }
+    })
+    expect(events).toContainEqual({
+      kind: 'activity',
+      activity: {
+        kind: 'tool',
+        id: 'call_secret_1',
+        name: 'orca_request_secret',
+        category: 'tool',
+        state: 'completed'
+      }
+    })
+    expect(JSON.stringify(events)).not.toContain(credentialName)
     expect(requested).toEqual([details])
     expect(capture.requests).toHaveLength(2)
     expect(JSON.stringify(capture.requests[1]?.body)).toContain('submitted')
@@ -279,4 +305,54 @@ it('authenticates ciphertext against issuer, owner and credential name', () => {
   ] as const) {
     expect(() => cipher.open(issuer, subject, name, envelope)).toThrow()
   }
+})
+
+it.each([false, true])('gates the actual SDK tool continuation (reject=%s)', async (reject) => {
+  let providerCalls = 0
+  const bodies: string[] = []
+  const counts: unknown[] = []
+  const forwarded: string[] = []
+  const capture = captureTransport(() =>
+    ++providerCalls === 1 ? toolResponse() : streamResponse(modelEvents('Saved.'))
+  )
+  const port = createMastraModelPort({
+    conversation,
+    configuration,
+    transport: async (url, init) => {
+      if (String(url).endsWith('/count_tokens')) {
+        counts.push(JSON.parse(String(init?.body)))
+        return Response.json({ input_tokens: 20 })
+      }
+      forwarded.push(String(init?.body))
+      return capture.transport(url, init)
+    },
+    finalRequestGate: {
+      inputLimit: 1000,
+      windowLimit: 10000,
+      persist: async (_, receipt) => {
+        bodies.push(receipt.body)
+        if (reject && bodies.length === 2) throw new Error('Claim revoked during tool call')
+      }
+    },
+    secretSession: () => ({
+      find: async () => ({ credentials: [], more: false }),
+      request: async () => ({ status: 'submitted', credentialName }),
+      use: async () => ({ status: 'unavailable', credentialName })
+    })
+  })
+  const events = []
+  for await (const event of port.stream({
+    snapshot: snapshot(),
+    signal: new AbortController().signal
+  }))
+    events.push(event)
+  expect(counts).toHaveLength(2)
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toContain('tool_result')
+  expect(bodies[1]).toContain('submitted')
+  expect(forwarded).toEqual(reject ? bodies.slice(0, 1) : bodies)
+  expect(events.at(-1)).toMatchObject(
+    reject ? { kind: 'error' } : { kind: 'finished', reason: 'complete' }
+  )
+  expect(providerCalls).toBe(reject ? 1 : 2)
 })

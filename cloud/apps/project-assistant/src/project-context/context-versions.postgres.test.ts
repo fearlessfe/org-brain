@@ -96,16 +96,22 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       })
       expect(ok(await get(project.id, 1))).toEqual(first)
       expect(ok(await get(project.id, 2))).toEqual(second)
-      const jobs = await database.pool.query(
-        'SELECT context_version::int, invalidated_before_version::int,removed_entry_ids FROM project_assistant.context_sync_outbox WHERE project_id=$1 ORDER BY context_version',
-        [project.id]
-      )
-      expect(jobs.rows).toHaveLength(4)
-      expect(jobs.rows[2]).toEqual({
-        context_version: 3,
-        invalidated_before_version: 3,
-        removed_entry_ids: [entry.id]
-      })
+      expect(
+        (
+          await database.pool.query(
+            'SELECT mode,generation FROM project_assistant.official_memory_workspaces WHERE project_id=$1',
+            [project.id]
+          )
+        ).rows
+      ).toEqual([])
+      expect(
+        (
+          await database.pool.query(
+            'SELECT id FROM project_assistant.context_sync_outbox WHERE project_id=$1',
+            [project.id]
+          )
+        ).rows
+      ).toEqual([])
     })
 
     it('deduplicates concurrent requests and rejects reused keys with changed input', async () => {
@@ -132,7 +138,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         'SELECT id FROM project_assistant.context_sync_outbox WHERE project_id=$1',
         [project.id]
       )
-      expect(outbox.rows).toHaveLength(1)
+      expect(outbox.rows).toHaveLength(0)
     })
 
     it('returns 409 and the winning version for concurrent editors', async () => {
@@ -165,7 +171,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       })
     })
 
-    it('rolls back context, pointer, outbox and receipt when notification recording fails', async () => {
+    it('rolls back context, pointer, memory generation and receipt when notification recording fails', async () => {
       const project = await database.project()
       const requestId = randomUUID()
       const domain = createContextDomain({

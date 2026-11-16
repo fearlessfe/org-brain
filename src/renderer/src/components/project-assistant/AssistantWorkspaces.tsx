@@ -37,19 +37,20 @@ export function AssistantWorkspaces({
     }
   }
   const [name, setName] = useState('')
-  const picker = useRef<HTMLButtonElement>(null)
+  const newWorkspace = useRef<HTMLButtonElement>(null)
   const newRoom = useRef<HTMLButtonElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const busy = state.pending !== null
   const selected = state.selectedProject
   const newRoomLabel = translate('projectAssistant.newRoom', 'New room')
+  const newWorkspaceLabel = translate('projectAssistant.newWorkspace', 'New workspace')
   const beginCreating = (kind: 'workspace' | 'room') => {
     setName('')
     setCreating(kind)
   }
   const closeForm = () => {
     setCreating(null)
-    const trigger = creating === 'room' ? newRoom : picker
+    const trigger = creating === 'room' ? newRoom : newWorkspace
     trigger.current?.focus()
   }
   return (
@@ -61,8 +62,7 @@ export function AssistantWorkspaces({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              ref={picker}
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="min-w-0 flex-1 justify-between"
               aria-label={translate('projectAssistant.switchWorkspace', 'Switch workspace')}
@@ -87,7 +87,7 @@ export function AssistantWorkspaces({
           >
             <DropdownMenuItem disabled={busy} onSelect={() => beginCreating('workspace')}>
               <Plus />
-              {translate('projectAssistant.newWorkspace', 'New workspace')}
+              {newWorkspaceLabel}
             </DropdownMenuItem>
             {state.projects.kind === 'ready' && state.projects.value.items.length > 0 && (
               <>
@@ -132,19 +132,19 @@ export function AssistantWorkspaces({
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              ref={newRoom}
+              ref={newWorkspace}
               variant="ghost"
               size="icon-sm"
-              disabled={busy || !selected || selected.status === 'archived'}
-              aria-label={newRoomLabel}
-              aria-expanded={creating === 'room'}
-              onClick={() => (creating === 'room' ? closeForm() : beginCreating('room'))}
+              disabled={busy}
+              aria-label={newWorkspaceLabel}
+              aria-expanded={creating === 'workspace'}
+              onClick={() => (creating === 'workspace' ? closeForm() : beginCreating('workspace'))}
             >
               <Plus />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={4}>
-            {newRoomLabel}
+            {newWorkspaceLabel}
           </TooltipContent>
         </Tooltip>
       </div>
@@ -212,7 +212,34 @@ export function AssistantWorkspaces({
           )
         }
       </AssistantResource>
-      {selected && <AssistantRooms store={store} state={state} />}
+      {selected && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {translate('projectAssistant.conversations', 'Conversations')}
+            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  ref={newRoom}
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={busy || selected.status === 'archived'}
+                  aria-label={newRoomLabel}
+                  aria-expanded={creating === 'room'}
+                  onClick={() => (creating === 'room' ? closeForm() : beginCreating('room'))}
+                >
+                  <Plus />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={4}>
+                {newRoomLabel}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+          <AssistantRooms store={store} state={state} />
+        </div>
+      )}
     </aside>
   )
 }

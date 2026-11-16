@@ -40,16 +40,17 @@ const definitions = {
     scope:
       'Real adapter extraction, counting, and streaming with synthetic data; no business persistence'
   },
-  'memory-transport': {
+  'official-memory': {
     required: [
-      'PROJECT_ASSISTANT_MEMORY_URL',
-      'PROJECT_ASSISTANT_MEMORY_API_KEY',
-      'PROJECT_ASSISTANT_MEMORY_SERVICE_ID'
+      'PROJECT_ASSISTANT_TENCENT_CORE_URL',
+      'PROJECT_ASSISTANT_TENCENT_PROXY_URL',
+      'PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_URL'
     ],
-    files: ['cloud/node_modules', 'cloud/apps/project-assistant/scripts/real-memory.mjs'],
-    cwd: 'cloud',
-    command: 'pnpm --filter @orca-cloud/project-assistant test:real-memory --transport-only',
-    scope: 'L0 keyword transport and cleanup in a random test scope; no semantic acceptance'
+    files: ['cloud/node_modules', 'cloud/infra/project-assistant/official-memory/README.md'],
+    blockers: [
+      'Run the isolated official Core/Hub/Proxy business acceptance described in official-memory/README.md; source checks and HTTP fixtures do not prove real L0–L3, Skill, Wiki, CodeGraph or deletion'
+    ],
+    scope: 'TencentDB-Agent-Memory with the actual official stack and canonical PostgreSQL sources'
   },
   'desktop-auth': {
     required: [...auth, 'PROJECT_ASSISTANT_AUTH_SERVICE_ROLE_KEY'],
@@ -64,7 +65,7 @@ const definitions = {
     required: [],
     files: [],
     blockers: [
-      'Confirmed-context and unconfirmed-discussion L0 semantic retrieval are verified in the isolated client instance; derived deletion/rebuild and the complete failure matrix remain unverified'
+      'Official-stack semantic retrieval, derived deletion/rebuild and the complete failure matrix require fresh acceptance after replacing the legacy backend'
     ],
     scope: 'A18/A19 semantic recall and derived memory deletion'
   },

@@ -41,13 +41,7 @@ VALUES ('762062b0-441e-4e1e-a4cf-27c05c6a8f28', true)
 ON CONFLICT (project_id) DO UPDATE SET enabled = EXCLUDED.enabled;
 ```
 
-For history, build the MemoryCore Dockerfile in `cloud/infra/project-assistant/memory-core` and configure `PROJECT_ASSISTANT_MEMORY_HISTORY_PROTOCOL=orca-history-v1` alongside the existing verified semantic protocol. The client first requires the internal history capability advertising `separate-l0-store`. An old peer or unsupported store receives no history write, query or search through the legacy paths. The new L0 file, `orca-history-v1.sqlite`, lives under the existing MemoryCore data directory; retain it and its WAL in backups. It is not registered as a legacy metadata asset or fed to the extraction pipeline.
-
-For feature rollback, set `long_conversation_workspaces.enabled=false`. Generation returns to the existing context/history path, compaction and new history writes pause, and checkpoint/history data remain. Keep the history backend configured so withdrawal cleanup can continue. Source withdrawal policies and read-side checks remain active. Unsetting the history protocol also stops that worker, including remote cleanup, while PostgreSQL continues to deny withdrawn history.
-
-A running old API can continue using its original wire shapes. Older binaries with the previous exact migration-count startup guard cannot be restarted against an extended registry. Deploy a compatible startup-guard build before extending the registry when such a binary must remain restartable; otherwise roll back the feature switch in the new build. This build validates the complete known migration prefix and tolerates later additive registry entries. Migration execution itself still refuses a mismatched or unknown registry.
-
-No rollout to the existing cowith deployment is performed by these changes. Do not restore or depend on the retired 18807 system.
+Completed conversation history is written through the sole TencentDB-Agent-Memory synchronization worker, from canonical PostgreSQL raw events across all context versions. No separate history database, keyword recall, or `orca-history-v1` overlay is used. Checkpoint compaction remains a PostgreSQL conversation feature; disabling it does not disable official memory writeback or source withdrawal checks.
 
 ## Verification
 
@@ -62,6 +56,6 @@ pnpm run check:code-quality:changed
 
 The PostgreSQL tests cover 113 turns with repeated compaction, late retries, worker exclusion, restart, source invalidation, stream fencing, forged snapshots, context-version changes, overflow/cancellation, 1,002 bindings, partial indexing, checkpoint backfill and mixed-version degradation. `test:real-continuity` uses the configured real model to summarize three synthetic phases and then answer “continue,” including a budget/framework change and recall timeout. It requires model credentials only in the environment.
 
-In the MemoryCore candidate image, run `node --import tsx /app/orca-patch/verify-vector-store.mjs` and `verify-history-store.mjs`. These exercise the real SQLite/vector implementation, including a 1,002-record scope, legacy/history isolation, reopening, source-only embeddings and deletion. Electron evidence uses hidden Playwright CDP, isolated profiles, the actual renderer, light/dark screenshots, and source navigation; no test window may be revealed.
+Run the official stack lifecycle and raw-history replay checks described in [the official memory guide](../../../../infra/project-assistant/official-memory/README.md). Historical SQLite overlay evidence does not validate the current backend. Electron evidence uses hidden Playwright CDP, isolated profiles, the actual renderer, light/dark screenshots, and source navigation; no test window may be revealed.
 
 Automatic neighbor expansion, cross-room summary derivation, periodic full semantic re-summarization, L1–L3 and Wiki are not part of this implementation. A withdrawal resets the epoch and rebuilds from accessible originals in bounded batches. Provenance checks cannot establish that every model paraphrase is accurate; the formal context and original quotations remain available for verification.

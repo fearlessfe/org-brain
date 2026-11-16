@@ -6,3 +6,6 @@ __pycache__/
 README.md
 DEPLOYMENT.md
 UPSTREAM.md
+
+!official-memory/README.md
+official-memory/upstream.tar.gz

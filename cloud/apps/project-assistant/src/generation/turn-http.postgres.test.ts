@@ -12,6 +12,8 @@ import {
 import { createAuthBoundary } from '../http/auth-boundary.js'
 import { createTurnRoutes } from '../http/turn-routes.js'
 import { createSupabaseIdentityVerifier } from '../identity/supabase-identity.js'
+import { createGenerationRunner } from './generation-runner.js'
+import { createProjectDomainRoutes } from '../http/project-domain-routes.js'
 
 const secret = 'P05-integration-secret-at-least-thirty-two-bytes'
 const verifier = createSupabaseIdentityVerifier({
@@ -46,6 +48,86 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         verifier,
         pollMs: 10
       })
+    it('persists thought and tool activity and serves it only to capable clients', async () => {
+      const { turn } = await fixture.queued()
+      const run = createGenerationRunner({
+        domain: fixture.domain,
+        workerId: 'response-parts',
+        leaseMs: 30000,
+        prepare: async () => ({ kind: 'ok', value: await fixture.snapshot(turn) }),
+        model: {
+          async *stream() {
+            yield {
+              kind: 'activity',
+              activity: { kind: 'reasoning', id: 'reason', text: 'Consider ' }
+            }
+            yield {
+              kind: 'activity',
+              activity: { kind: 'reasoning', id: 'reason', text: 'the context.' }
+            }
+            yield {
+              kind: 'activity',
+              activity: {
+                kind: 'tool',
+                id: 'lookup',
+                name: 'memory_search',
+                category: 'tool',
+                state: 'running'
+              }
+            }
+            yield {
+              kind: 'activity',
+              activity: {
+                kind: 'tool',
+                id: 'lookup',
+                name: 'memory_search',
+                category: 'tool',
+                state: 'completed'
+              }
+            }
+            yield { kind: 'delta', text: 'The answer.' }
+            yield {
+              kind: 'finished',
+              reason: 'complete',
+              usage: { inputTokens: 12, outputTokens: 3 }
+            }
+          }
+        }
+      })
+      ok(await run({ identity, turnId: turn.id, signal: new AbortController().signal }))
+      const application = app().route(
+        '/',
+        createProjectDomainRoutes({
+          domain: fixture.projects,
+          authBoundary: createAuthBoundary({ verifier })
+        })
+      )
+      const authorization = { Authorization: `Bearer ${await token()}` }
+      const expected = [
+        { kind: 'reasoning', id: 'reason', text: 'Consider the context.' },
+        { kind: 'tool', id: 'lookup', name: 'memory_search', category: 'tool', state: 'completed' },
+        { kind: 'text', id: 'text-2', text: 'The answer.' }
+      ]
+      for (const capable of [false, true]) {
+        const headers = { ...authorization, ...(capable ? { 'X-Orca-Response-Parts': '1' } : {}) }
+        const stream = await application.request(`${API_PREFIX}/turns/${turn.id}/events`, {
+          headers
+        })
+        const wire = await stream.text()
+        expect(wire.includes('"parts"')).toBe(capable)
+        expect(wire).toContain('The answer.')
+        const history = await application.request(`${API_PREFIX}/operations/listMessages`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ conversationId: turn.conversationId })
+        })
+        expect(history.status).toBe(200)
+        const page = await history.json()
+        expect(page.items.at(-1).text).toBe('The answer.')
+        if (capable) expect(page.items.at(-1).parts).toEqual(expected)
+        else expect(page.items.at(-1)).not.toHaveProperty('parts')
+      }
+    })
     it('requires auth and rejects forged body identity before creating a turn', async () => {
       const { conversation } = await fixture.conversation()
       const endpoint = `${API_PREFIX}/operations/submitTurn`

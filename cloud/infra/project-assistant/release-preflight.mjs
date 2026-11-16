@@ -121,7 +121,7 @@ export async function prepareRelease(options, now = Date.now()) {
   if (!['127.0.0.1', '::1'].includes(config.host)) reject('development-listener-not-loopback')
   if (config.backend.kind !== 'enabled') reject('business-backend-disabled')
   if (config.backend.model.kind !== 'enabled') reject('model-disabled')
-  if (config.backend.memory.kind !== 'enabled') reject('memory-disabled')
+  if (!config.backend.officialMemory) reject('memory-disabled')
   if (config.backend.realtime.kind !== 'enabled') reject('realtime-disabled')
   checkDatabaseRoles(config.backend.databaseUrl, migration.databaseUrl)
   const backupSha256 = await verifyBackup(

@@ -1,7 +1,10 @@
+import { clientResponseParts } from './client-response-parts.js'
 import {
   API_PREFIX,
   ERROR_HTTP_STATUS,
   OperationSchemas,
+  RESPONSE_PARTS_HEADER,
+  USER_REQUESTS_HEADER,
   type Identity,
   type Result
 } from '@orca-cloud/project-assistant-contract'
@@ -31,6 +34,18 @@ export function createProjectDomainRoutes(options: {
           400
         )
       const result = await run({ identity: c.get('identity'), input: parsed.data })
+      if (result.kind === 'ok' && operation === 'listMessages') {
+        const page = OperationSchemas.listMessages.output.parse(result.value)
+        return c.json({
+          ...page,
+          items: page.items.map(({ parts, ...message }) => ({
+            ...message,
+            ...(c.req.header(RESPONSE_PARTS_HEADER) === '1' && parts
+              ? { parts: clientResponseParts(parts, c.req.header(USER_REQUESTS_HEADER)) }
+              : {})
+          }))
+        })
+      }
       return result.kind === 'ok'
         ? c.json(result.value)
         : c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])

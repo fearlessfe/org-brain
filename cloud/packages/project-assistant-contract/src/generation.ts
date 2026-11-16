@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ResponsePartsSchema } from './response-parts.js'
 import {
   AttemptIdSchema,
   AuthorSchema,
@@ -79,6 +80,7 @@ export const MessageSchema = z
     turnId: TurnIdSchema,
     author: AuthorSchema,
     text: z.string().max(128_000),
+    parts: ResponsePartsSchema.optional(),
     sequence: SequenceSchema.min(1),
     createdAt: TimestampSchema
   })
@@ -110,6 +112,7 @@ export const TurnEventSchema = z
         .object({
           kind: z.literal('checkpoint'),
           text: z.string().max(128_000),
+          parts: ResponsePartsSchema.optional(),
           state: GenerationStateSchema
         })
         .strict(),

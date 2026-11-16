@@ -1,5 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import {
+  appendResponseText,
+  applyResponseActivity,
+  ResponsePartsSchema,
+  type ResponsePart,
   type Identity,
   type Result,
   type Snapshot,
@@ -89,6 +93,7 @@ export function createGenerationRunner(options: {
       let text = '',
         checkpoint = saved.value.sequence,
         lastCheckpoint = 0
+      const parts: ResponsePart[] = []
       const flush = async () => {
         const committed = await options.domain.commit({
           claim,
@@ -97,6 +102,7 @@ export function createGenerationRunner(options: {
             event: {
               kind: 'checkpoint',
               text,
+              parts,
               state: { kind: 'streaming', snapshotId: snapshot.id, checkpoint }
             }
           }
@@ -109,9 +115,16 @@ export function createGenerationRunner(options: {
       }
       for await (const event of options.model.stream({ snapshot, signal })) {
         if (signal.aborted) break
-        if (event.kind === 'delta') {
-          text += event.text
-          if (text.length > 128_000)
+        if (event.kind === 'delta' || event.kind === 'activity') {
+          if (event.kind === 'delta') {
+            text += event.text
+            appendResponseText(parts, event.text)
+          } else applyResponseActivity(parts, event.activity)
+          if (
+            text.length > 128_000 ||
+            !ResponsePartsSchema.safeParse(parts).success ||
+            JSON.stringify(parts).length > 128_000
+          )
             return failure({
               code: 'input-too-large',
               message: 'Response exceeds storage limit',
@@ -121,16 +134,18 @@ export function createGenerationRunner(options: {
             const saved = await flush()
             if (saved.kind === 'error') return failure(saved.error)
           }
-        } else if (event.kind === 'error') return failure(event.error)
-        else {
+        } else if (event.kind === 'error') {
+          const saved = await flush()
+          return failure(saved.kind === 'error' ? saved.error : event.error)
+        } else {
+          const saved = await flush()
+          if (saved.kind === 'error') return failure(saved.error)
           if (event.reason !== 'complete' || !text.length)
             return failure({
               code: 'model-failed',
               message: 'Model response incomplete',
               retryable: true
             })
-          const saved = await flush()
-          if (saved.kind === 'error') return failure(saved.error)
           const completed = await options.domain.commit({
             claim,
             change: { kind: 'complete', text, usage: event.usage, plan: null }
@@ -140,7 +155,10 @@ export function createGenerationRunner(options: {
             : { kind: 'ok', value: { turnId: input.turnId } }
         }
       }
-      if (!signal.aborted) await options.domain.interrupt({ claim })
+      if (!signal.aborted) {
+        await flush()
+        await options.domain.interrupt({ claim })
+      }
       return {
         kind: 'error',
         error: {

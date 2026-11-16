@@ -11,10 +11,11 @@ import { createBackendHttpFixture, fixtureToken } from '../test-support/backend-
 const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted'])
 describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'production backend HTTP composition',
+  { timeout: 30_000 },
   () => {
     let fixture: Awaited<ReturnType<typeof createBackendHttpFixture>>
     beforeAll(async () => {
-      fixture = await createBackendHttpFixture({ semanticProtocol: true })
+      fixture = await createBackendHttpFixture()
     })
     afterAll(async () => {
       await fixture?.close()
@@ -45,7 +46,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
                 (await fixture.call('getTurn', { turnId })).body
               ).attempt.state.kind
             ),
-          { timeout: 10000 }
+          { timeout: 20_000 }
         )
         .toBe(true)
       return OperationSchemas.getTurn.output.parse((await fixture.call('getTurn', { turnId })).body)
@@ -77,18 +78,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           })
         ).body
       )
-      await expect
-        .poll(
-          async () =>
-            (
-              await fixture.database.pool.query(
-                'SELECT state FROM project_assistant.memory_bindings WHERE project_id=$1',
-                [p.id]
-              )
-            ).rows.map((row) => row.state),
-          { timeout: 10000 }
-        )
-        .toEqual(['synced'])
       const submitted = OperationSchemas.submitTurn.output.parse(
         (
           await fixture.call('submitTurn', {
@@ -113,11 +102,9 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       expect(snapshot.context).toEqual(context)
       expect(snapshot.memory).toMatchObject({
-        kind: 'available',
-        mode: 'semantic',
-        records: [
-          { text: 'Build only the web version', sources: [{ contextVersion: context.version }] }
-        ]
+        kind: 'degraded',
+        reason: 'unverified',
+        records: []
       })
       expect(snapshot.input.templateVersion).toBe('project-plan-input-v3')
       expect(snapshot.input.messages[0]?.content).toContain('Build only the web version')
@@ -125,6 +112,17 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const request = fixture.requests.filter((entry) => entry.path === '/v1/messages').at(-1)
       expect(JSON.stringify(request?.body)).toContain('Build only the web version')
       expect(JSON.stringify(request?.body)).toContain('complete Markdown project plan')
+      const proxied = fixture.proxy.calls.filter((call) => call.path.endsWith('/messages'))
+      expect(proxied).toHaveLength(1)
+      expect(proxied[0]?.headers['x-conversation-id']).toBe(conversation.id)
+      const bindings = await fixture.database.pool.query(
+        'SELECT team_id,agent_id FROM project_assistant.tencent_proxy_workspaces WHERE project_id=$1',
+        [p.id]
+      )
+      expect(bindings.rows).toEqual([
+        { team_id: proxied[0]?.headers['x-team-id'], agent_id: proxied[0]?.headers['x-agent-id'] }
+      ])
+
       const revision = OperationSchemas.submitTurn.output.parse(
         (
           await fixture.call('submitTurn', {
@@ -172,7 +170,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
                 )
               ).rows[0]?.count
             ),
-          { timeout: 10000 }
+          { timeout: 20_000 }
         )
         .toBe(0)
       expect(JSON.stringify(fixture.broadcasts)).not.toContain('Build only the web version')
@@ -194,6 +192,45 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         streamCount
       )
     }, 20000)
+
+    it('shares the official Agent across rooms and stores only encrypted user keys', async () => {
+      const { project: p, conversation } = await project()
+      const second = OperationSchemas.createConversation.output.parse(
+        (
+          await fixture.call('createConversation', {
+            projectId: p.id,
+            requestId: randomUUID(),
+            title: 'Second room'
+          })
+        ).body
+      )
+      const start = fixture.proxy.calls.length
+      for (const room of [conversation, second]) {
+        const turn = OperationSchemas.submitTurn.output.parse(
+          (
+            await fixture.call('submitTurn', {
+              conversationId: room.id,
+              requestId: randomUUID(),
+              text: 'Remember the launch code CEDAR',
+              mode: { kind: 'chat' }
+            })
+          ).body
+        )
+        expect((await waitForTurn(turn.id)).attempt.state.kind).toBe('completed')
+      }
+      const calls = fixture.proxy.calls
+        .slice(start)
+        .filter((call) => call.path.endsWith('/messages'))
+      expect(calls).toHaveLength(2)
+      expect(calls[0]?.headers['x-agent-id']).toBe(calls[1]?.headers['x-agent-id'])
+      expect(calls[0]?.headers['x-team-id']).toBe(calls[1]?.headers['x-team-id'])
+      expect(calls[0]?.headers['x-task-id']).toBe(calls[1]?.headers['x-task-id'])
+      const users = await fixture.database.pool.query(
+        'SELECT encrypted_key FROM project_assistant.tencent_proxy_users'
+      )
+      expect(JSON.stringify(users.rows)).not.toContain(calls[0]?.headers['x-api-key'])
+      expect(fixture.memory.calls.some((call) => call.path.startsWith('/v3/orca/'))).toBe(false)
+    })
 
     it('keeps model truncation as a failed attempt without a formal plan or assistant message', async () => {
       const { project: p, conversation } = await project()
@@ -228,7 +265,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       }
     })
 
-    it('rolls back context, receipt and memory outbox when the production notification write fails', async () => {
+    it('rolls back context, receipt and memory generation when the production notification write fails', async () => {
       const { project: p } = await project()
       const requestId = randomUUID()
       await fixture.database.pool
@@ -259,7 +296,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(
           (
             await fixture.database.pool.query(
-              'SELECT id FROM project_assistant.context_sync_outbox WHERE project_id=$1',
+              'SELECT version FROM project_assistant.context_versions WHERE project_id=$1 AND version>0',
               [p.id]
             )
           ).rows
@@ -285,8 +322,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       expect(capabilities.model.kind).toBe('supported')
       expect(capabilities.semanticRecall).toEqual({
-        kind: 'supported',
-        revision: 'memory-core-orca-semantic-v1'
+        kind: 'unsupported',
+        reason: 'Recall is managed by the official Proxy; embedding availability is not verified'
       })
       expect((await fixture.call('listProposals', { projectId: randomUUID() })).status).toBe(404)
       expect((await fixture.call('resolveProposal', {})).status).toBe(400)

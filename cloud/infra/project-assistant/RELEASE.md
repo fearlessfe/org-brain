@@ -1,6 +1,6 @@
 # 准备项目助手业务服务发布
 
-本文件面向开发服务器的发布负责人。复用现有 Auth、PostgreSQL、Realtime、Mailpit 和 MemoryCore，不重建基础设施。本轮只交付离线预检与操作步骤，没有发布或执行共享数据库迁移。正式发布仍等待 P08、真实业务链、配额和 CI 验收。
+本文件面向开发服务器的发布负责人。复用现有 Auth、PostgreSQL、Realtime 和 Mailpit，记忆统一使用独立的 TencentDB-Agent-Memory Core/Hub/Proxy。本轮只交付离线预检与操作步骤，没有发布或执行共享数据库迁移。正式发布仍等待 P08、真实业务链、配额和 CI 验收。
 
 ## 准备可回退版本
 
@@ -58,7 +58,7 @@ ORCA_BACKGROUND_LAUNCH=1 node cloud/infra/project-assistant/release-preflight.mj
 2. 停止接收业务写入，等待当前 turn 停止并释放领取。若无法确认 worker 已停止，保持不可写并排查，不以 SSH 断连判定退出。停止服务通过其现有 SIGTERM 生命周期，不停止共享数据库或容器。
 3. 在候选的 `cloud/` 使用只包含 migration URL 的受控进程环境执行现有显式迁移命令。不要在运行服务环境中放 migration/admin 凭据。
 4. 核验迁移版本、名称、checksum 及 runtime 最小权限。按服务 README 授予业务 schema 使用和业务表读写权限，迁移台账只授予 SELECT。不得授予 owner、BYPASSRLS、superuser 或管理角色。
-5. 使用候选目录和 runtime 配置启动业务服务，监听 `127.0.0.1:4319`。先配置 SSH 隧道，保持现有基础设施 loopback 端口；不更改公开入口、共享基础服务或 MemoryCore 配置。
+5. 使用候选目录和 runtime 配置启动业务服务，监听 `127.0.0.1:4319`。先配置 SSH 隧道，保持现有基础设施 loopback 端口；按官方链路说明连接私有 Core/Hub/Proxy，并保留基础设施访问边界。
 6. 检查真实受保护业务动作、跨账号拒绝、背景保存、生成与停止、方案版本和通知补读。`/healthz` 仅证明进程存活。单独部署并验证 Realtime 私有频道授权，业务 SQL 不包含这项策略。
 7. 完成单人主流程和隔离故障验证后开放写入。记录确切提交、配置摘要、迁移记录、恢复与业务结果。未验证项目明确记录未执行。
 
@@ -89,3 +89,9 @@ ORCA_BACKGROUND_LAUNCH=1 node --test cloud/infra/project-assistant/release-prefl
 集成负责人应把该命令及 contract/service build、typecheck、普通测试、隔离 PostgreSQL 测试接入现有 PR workflow。路径至少覆盖服务、contract、此基础设施目录、cloud lockfile 和相关测试脚本。保留完整 `pr.yml` 的 aggregate gate 失败传播，并避免与其他 workflow 使用相同 required check 名称。此分支没有改 `.github/workflows/`，也没有 CI 运行结果。
 
 发布还需要 P08 同轮提取与方案联调、真实 Auth/GLM/MemoryCore/Realtime 主流程、语义召回及派生删除、账号用量与请求速率限额、错误监控、业务恢复演练、三平台检查及隐藏 Electron 验收。当前预检不宣称具备上述能力。真实邮件、公开 HTTPS 和异机备份仍按既有开发范围另列。
+
+## 官方记忆链路的候选发布检查
+
+候选包含 migration 017–020；020 停止自定义记忆生产者并创建标准身份映射。先停止旧版业务和记忆 worker，再应用迁移，避免旧写入者同时运行。历史迁移校验和保持不变。
+
+默认 `compose.yaml` 包含官方 Core/Hub/Proxy。三个服务直接使用发布镜像和原有入口，不构建、不打补丁。配置、私有网络、卷权限和验收步骤见 [官方记忆部署](official-memory/README.md)。运行服务/contract 类型检查、服务测试和隔离 PostgreSQL 测试，再以真实模型完成回答、读取 Core 采集记录、跨房间验证召回。HTTP 健康和协议替身不代替真实记忆验收。

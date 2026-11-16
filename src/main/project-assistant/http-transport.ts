@@ -3,6 +3,8 @@ import { AssistantClientError, clientError, parseApiError } from './client-proto
 import type { ClientConfig } from './client-config'
 import {
   DISCUSSION_MEMORY_CAPABILITY,
+  RESPONSE_PARTS_HEADER,
+  USER_REQUESTS_HEADER,
   MEMORY_SOURCES_HEADER
 } from '@orca-cloud/project-assistant-contract'
 
@@ -28,7 +30,11 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
         signal: AbortSignal.any([input.signal, deadline.signal]),
         headers: {
           ...(input.kind === 'api'
-            ? { [MEMORY_SOURCES_HEADER]: DISCUSSION_MEMORY_CAPABILITY }
+            ? {
+                [MEMORY_SOURCES_HEADER]: DISCUSSION_MEMORY_CAPABILITY,
+                [RESPONSE_PARTS_HEADER]: '1',
+                [USER_REQUESTS_HEADER]: '1'
+              }
             : {}),
           ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),
           ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),

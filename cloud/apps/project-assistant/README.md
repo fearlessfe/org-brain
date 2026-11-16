@@ -1,6 +1,6 @@
 # 项目助手业务服务
 
-本包将 P01/P02 自有身份与项目、P03 模型、P05 持久化生成、P06 上下文/快照、P07 记忆同步、P08 聊天提取与候选、P09 方案版本和 P12 通知接入同一生产服务。启动配置控制模型、记忆和发布器；缺失能力明确不可用。完整 MVP 仍待验收，实际结果见 P14 证据。没有部署或迁移现有共享服务器。
+本包提供身份、项目、持久化生成、正式背景、方案版本和通知。cloud agent 的记忆通过原版 TencentDB-Agent-Memory Proxy 接入；应用仅保存官方身份映射，不运行自定义记忆引擎。
 
 ## 安装、构建与测试
 
@@ -39,7 +39,7 @@ contract 固定 Zod 3.25.76，仅依赖 Zod，不导入 Hono、Electron、pg 或
 ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:postgres
 ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:real-auth
 ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:real-model
-ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:real-memory
+ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant check:memory-backend
 ```
 
 PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `project_assistant_p02_*` 的隔离控制库；测试账号需要创建和删除临时数据库/角色的权限。每个套件再建立随机数据库及独立 migration/runtime 角色，结束后清理，不能用共享业务库运行此测试。Auth 配置见 [身份说明](src/identity/README.md)，模型验证见 [模型适配说明](src/conversation-agent/README.md)。MemoryCore 真实入口仍由 P04/P07 接管。
@@ -56,12 +56,12 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 | `PROJECT_ASSISTANT_AUTH_JWT_SECRET`        | 无          | 仅服务端使用的 HS256 密钥，至少 32 字符                    |
 | `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` | 无          | 仅显式迁移命令读取的独立 migration 角色 URL                |
 
-业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–011 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
+业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–021 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
 
 | 路由                                                                                                   | 含义                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /healthz`                                                                                         | 进程存活，固定服务名与契约版本；不代表依赖就绪                                                                                           |
-| `GET /v1/project-assistant/capabilities`                                                               | 协议 v1、能力说明 v1；health-only 为 `unverified`；enabled 模式按配置报告 adapter 支持；语义召回须显式启用验证协议，多人仍 `unsupported` |
+| `GET /v1/project-assistant/capabilities`                                                               | 协议 v1、能力说明 v1；health-only 为 `unverified`；enabled 模式按配置报告 adapter 支持；记忆由官方链路提供，多人仍 `unsupported` |
 | `POST /v1/project-assistant/operations/listProjects`                                                   | 已认证账号的项目分页                                                                                                                     |
 | `POST /v1/project-assistant/operations/createProject`                                                  | 创建项目、唯一 owner、幂等回执                                                                                                           |
 | `POST /v1/project-assistant/operations/updateProject`                                                  | 改名/恢复/归档；存在活动 turn 时归档返回 409 `active-turn`                                                                               |
@@ -80,7 +80,7 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 
 ## 显式迁移与最小运行权限
 
-正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–011 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
+正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–021 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
 
 先由部署负责人在独立数据库中准备 migration 角色和 runtime 角色。migration 角色拥有业务 schema/表；runtime 必须不是 superuser、BYPASSRLS、CREATEROLE、CREATEDB 角色，也不能直接或经成员关系拥有业务 schema/数据库。启动检查发现权限不符或 schema 尚未初始化时拒绝启动。业务授权由服务端事务实现，业务 schema 不直接暴露给客户端；此处不宣称实现 RLS。
 
@@ -96,7 +96,7 @@ ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant migrate
 
 ## 可选运行能力与配置样例
 
-下面是变量名和非秘密示例。数据库、Auth 签名、模型与 MemoryCore/publisher 密钥由部署环境注入，不把真实值写入仓库或命令历史。完整基础配置后，可独立选择模型、记忆与通知发布器；任何组件只配置一部分会拒绝启动。
+下面是变量名和非秘密示例。数据库、Auth 签名、模型与 MemoryCore/publisher 密钥由部署环境注入，不把真实值写入仓库或命令历史。完整基础配置后，可选择模型与通知发布器；启用模型时必须完整配置 TencentDB-Agent-Memory；任何组件只配置一部分会拒绝启动。
 
 ```dotenv
 PROJECT_ASSISTANT_HOST=127.0.0.1
@@ -114,13 +114,12 @@ PROJECT_ASSISTANT_INPUT_TOKENS=24000
 PROJECT_ASSISTANT_CONTEXT_TOKENS=12000
 PROJECT_ASSISTANT_OUTPUT_TOKENS=8000
 PROJECT_ASSISTANT_GENERATION_LEASE_MS=30000
-# 启用记忆还需注入 PROJECT_ASSISTANT_MEMORY_API_KEY
-PROJECT_ASSISTANT_MEMORY_URL=https://memory.example.invalid
-PROJECT_ASSISTANT_MEMORY_SERVICE_ID=project-assistant
-PROJECT_ASSISTANT_MEMORY_RECALL_MODE=semantic
-# 仅连接已验证扩展时启用；缺省保持 semantic unsupported
-# PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL=orca-semantic-v1
-PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS=10000
+# 官方记忆配置；密钥/identity seed 由受控环境注入，字段见官方链路说明
+PROJECT_ASSISTANT_TENCENT_CORE_URL=http://official-memory-core:8420
+PROJECT_ASSISTANT_TENCENT_PROXY_URL=http://official-memory-proxy:8096
+PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_URL=http://official-memory-hub:8424
+PROJECT_ASSISTANT_TENCENT_SERVICE_ID=default
+PROJECT_ASSISTANT_TENCENT_TIMEOUT_MS=15000
 # 启用发布器还需注入 PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY
 PROJECT_ASSISTANT_REALTIME_PUBLISH_URL=https://realtime.example.invalid/api/broadcast
 PROJECT_ASSISTANT_REALTIME_TENANT_HOST=realtime-dev
@@ -129,11 +128,11 @@ PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP=false
 
 以上只是配置示例，不会连接这些服务，也不是已部署/已验证的环境。模型复用现有 Anthropic 协议 adapter 和 token counter；每个实际对话使用数据库的 thread/resource，完整背景、受控历史、指定旧方案和核验记忆经 P06 组装，再由 P05 领取检查后持久化。P08 对本轮新消息提取背景：明确且有原文依据的决定可以保存，试探性内容保留为候选。用户也可通过 patchContext 手动修改背景。
 
-模型未配置时不启动生成 worker，submit/retry 明确 501，既有 turn 仍可读取或取消。记忆未配置时不启动同步 worker，快照记录 `degraded/unsupported`；配置后同步处理正式上下文和当前背景版本中已完成的讨论，使用不同的来源类型；讨论不会因此成为正式背景。semantic 还须显式设置 `PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL=orca-semantic-v1` 并连接[验证扩展](../../infra/project-assistant/memory-core/README.md)，否则保持 unsupported。每次写入、对账和检索仍须返回实际向量证明；旧服务没有该证明时不会被当成语义成功。显式 keyword 仅证明 L0 关键词能力。capabilities 的 supported 指当前配置的 adapter 操作，不是远端健康探针或完整 A18/A19 验收。
+模型未配置时不启动生成 worker，submit/retry 明确 501。启用模型必须提供官方 Core/Proxy 连接；旧 `PROJECT_ASSISTANT_MEMORY_*` 配置被拒绝。migration 020 停止自定义记忆同步触发器，并保存标准 Team/Agent/Task 身份映射。原版 Proxy 自动采集回答链路、提取并召回记忆；结构化背景提取和历史检查点模型直接访问模型上游。部署及能力边界见 [TencentDB-Agent-Memory](../../infra/project-assistant/official-memory/README.md)。
 
 通知日志始终与项目/对话/背景/生成/方案同事务提交；发布器可缺省，此时保留日志等待后续发布，HTTP 补读仍可用。Realtime 的服务端 publish URL 与桌面订阅 URL 分开；当前自部署内网 HTTP 必须明确设 `PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP=true`，仍需单独部署私有频道策略，不由业务迁移自动修改 Supabase。各 worker 只在 server 成功监听后启动；任何异常退出由统一生命周期监督。
 
-`test:postgres` 现在运行全部 `.postgres.test.ts`，含正式生产 config/server/HTTP 组合。测试使用独立数据库和 loopback HTTP 模型/MemoryCore/发布 fixture；真实模型 SDK 和传输边界可执行，但不冒充真实外部模型、Auth 服务、Realtime 或 MemoryCore 语义验收。
+`test:postgres` 运行全部 `.postgres.test.ts`。HTTP 组合测试使用标准协议替身，验证官方身份映射、请求路由与业务持久化；真实镜像的采集、提取和召回需要独立在线验收。测试替身不实现或证明官方记忆算法。
 
 ## 契约约定
 
@@ -147,11 +146,11 @@ PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP=false
 - SSE `id` 为 `<turn UUID>:<sequence>`，通过 `SseEventIdSchema` 解析。sequence 从 1 开始，在同一 turn 的所有 attempts 中单调递增；0 表示从头补读。客户端携带 `Last-Event-ID`，只读取严格大于该序号的已提交事件。游标不能用于另一个 turn。序号是安全整数，不接受指数、小数或前导零。
 - `checkpoint.text` 为该 attempt 已提交的完整累计文本，不是需要拼接的 delta。客户端按 turn/sequence 去重，attempt 变化时替换显示。断线只补读，不重新调用模型；过期游标返回 `cursor-expired`，再鉴权读取 turn 和历史。持久化与重连行为由 P05 实现。
 - 快照包含正式背景、可验证记忆及来源版本、历史原文、当前消息、指定方案、最终模型输入、模型和模板标识、输入哈希、预算与计数器版本。实际用量记录在 attempt 和方案版本；P03/P06 核验最终 provider 输入，不允许框架额外补旧历史。
-- 记忆查询区分语义与关键词；降级结果携带原因且没有有效记录。写入超时返回 `unverifiable`，不宣告未写入；P07 对账、来源过滤和删除标记负责阻止旧内容恢复。
+- 原版 Proxy 自动采集、提取并注入画像；L1 和原文通过注册给 cloud agent 的官方只读 API 工具按需读取。业务快照保存进入 Proxy 前的请求，不代表注入后的最终上游请求。应用不维护自定义 memory 工具、审计回调或同步 worker。
 - `ProjectAssistantBridge` 是 main/preload 给 renderer 的类型接口，领域方法来自 `OperationSchemas`；身份方法来自 `AuthOperationSchemas`。方法返回 `Result<T>`，订阅返回本地取消函数。桌面由 P10 main/preload 接线，在 main 校验输入、响应与会话代次，并在退出/切换账号时终止旧订阅。
 - HTTP 错误使用 `ApiErrorSchema` 和 `ERROR_HTTP_STATUS`；bridge 将错误包装为 `{ kind: 'error', error }`。未知能力/协议不能静默成功；破坏性变更升级 contractVersion。P12 通知只发项目 ID、序号和变更种类，正文必须通过业务 API 重新鉴权补读。
 
-内部四个端口分别定义结构化提取/计数/流式输出/AbortSignal、记忆写查删及降级、受领取权限约束的提交、快照组装。P03 对接后，结构化提取成功结果同时返回 `extraction` 与 `usage`，调用方可以将本次提取及实际用量一同持久化；它不通过额外回调传播用量，也不改变远程 wire 契约。`GenerationCommitPort.commit` 必须在同一事务中检查成员资格、当前 attempt、代次、取消和租约，然后写入；不能先检查再另开事务写。检查点序号由提交方分配。
+内部端口定义结构化提取/计数/流式输出/AbortSignal、受领取权限约束的提交和快照组装。官方记忆操作由 `official-memory/` 接入。P03 对接后，结构化提取成功结果同时返回 `extraction` 与 `usage`，调用方可以将本次提取及实际用量一同持久化；它不通过额外回调传播用量，也不改变远程 wire 契约。`GenerationCommitPort.commit` 必须在同一事务中检查成员资格、当前 attempt、代次、取消和租约，然后写入；不能先检查再另开事务写。检查点序号由提交方分配。
 
 ## 调用样例
 
@@ -181,7 +180,7 @@ async function submit(assistant: ProjectAssistantBridge) {
 `ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant test:real-business`
 在独立本机 PostgreSQL 中启动正式 HTTP 服务，使用真实 Auth 和模型重复三轮：聊天保存背景、重启读回、新对话生成方案、修订及旧版本不变。检查实际 provider 输入与方案正文格式；缺配置退出 1，不视为通过。
 
-所需变量、清理边界、A01–A20 判定及剩余门槛见 [P14 总验收](../../docs/project-assistant-evidence/P14.md)。该入口不包含 Electron、真实语义记忆、Realtime 或 A16 用户审阅。
+真实业务验收需要独立官方 Core/Hub/Proxy 和完整 Tencent 配置。测试栈使用独立卷，不复用生产记忆实例；业务成功不代替各记忆层的专项验收。
 
 指定真实项目时，另设 `PROJECT_ASSISTANT_REAL_BUSINESS_CASE_FILE` 和 `PROJECT_ASSISTANT_REAL_BUSINESS_ARTIFACT_DIR`。案例 JSON 包含 `id`、`projectName`、`initialMessage`、`contextTerms`、`planRequest`、`planTerms`、`revisionRequest`，可选 `tentativeMessage`、`revisionContextTerm` 和 `acceptanceBaseline`（经手动背景 API 保存）。`repetitions` 默认 3，允许 1–3，结果明确记录执行次数。入口创建私有结果子目录，保存生成正文、快照与实际模型输入；默认终端日志不打印真实项目正文。将案例及结果目录排除于 Git，使用外部环境注入凭据。
 
@@ -195,6 +194,6 @@ async function submit(assistant: ProjectAssistantBridge) {
 
 迁移 011 为每个新建及已有 workspace 建立一个独立的上下文管理 agent 对话，保留 General 和已有消息。客户端把它显示在 Rooms 上方，默认打开并直接对话。它复用服务端生成 worker，按同一 workspace 的正式背景和带来源的讨论记忆回答，没有新增本地进程、定时任务或外部工具。
 
-agent 和各 room 的原始聊天都保存在 PostgreSQL。已完成的用户消息和 agent 回复通过现有同步 worker 写入配置的 TencentDB MemoryCore，再经原消息、作者和当前背景版本核验后用于召回。讨论进入记忆不等于成为正式背景，后者仍使用明确决定提取、手动保存或接受候选的流程。详见[记忆说明](src/project-memory/README.md)。
+agent 和各 room 的业务聊天保存在 PostgreSQL。经官方 Proxy 发送的 cloud agent 对话由 Proxy 自动采集到 TencentDB-Agent-Memory。同一工作空间的房间共享 Team/Agent/Task，分别使用独立会话。普通房间内未经 agent 处理的消息不会由应用另行回填。正式背景继续使用明确决定提取、手动保存或接受候选的流程。
 
 更新现有服务前，用专用 migration 角色运行上文的 migrate 命令，再启动包含迁移 011 的新服务。不要只更新迁移注册表或 SQL 文件，服务与 contract 包也需要一起构建。未配置模型或记忆的环境仍会明确报告对应能力不可用。

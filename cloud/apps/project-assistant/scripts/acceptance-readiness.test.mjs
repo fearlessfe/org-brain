@@ -63,11 +63,13 @@ test('rejects business databases and credential-bearing malformed URLs without l
   )
 })
 
-test('does not equate keyword transport with semantic readiness', (t) => {
+test('requires real official-stack acceptance rather than the retired keyword probe', (t) => {
   const report = inspectAcceptanceReadiness({ ...fixture(t), target: 'all' })
-  const transport = report.checks.find((check) => check.target === 'memory-transport')
+  const transport = report.checks.find((check) => check.target === 'official-memory')
   const semantic = report.checks.find((check) => check.target === 'semantic')
-  assert.match(transport.next.command, /--transport-only$/)
+  assert.equal(transport.status, 'blocked')
+  assert.equal(transport.next, undefined)
+  assert.match(transport.blockers[0], /official Core\/Hub\/Proxy/)
   assert.equal(semantic.status, 'blocked')
   assert.match(semantic.blockers[0], /derived deletion\/rebuild and the complete failure matrix/)
 })

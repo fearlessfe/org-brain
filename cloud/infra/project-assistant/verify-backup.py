@@ -4,7 +4,7 @@ import secrets
 import subprocess
 
 root = Path(__file__).resolve().parent
-prefix = ['docker', 'compose', 'exec', '-T', 'db']
+prefix = ['docker', 'compose', '-f', 'compose.infrastructure.yaml', 'exec', '-T', 'db']
 def run(args, **kw):
     return subprocess.run(prefix + args, cwd=root, check=True, **kw)
 query = 'SELECT value FROM infrastructure.deployment_probe WHERE id = 1'

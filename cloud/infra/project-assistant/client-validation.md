@@ -1,3 +1,5 @@
+> 以下为旧版客户端与定制 MemoryCore 的历史验证记录。当前记忆后端已改为 TencentDB-Agent-Memory；这些结果不代表新官方栈已通过真实客户端验收。当前步骤见 [官方链路说明](official-memory/README.md)。
+
 # 在客户端体验工作空间 MVP
 
 工作空间入口在 Orca 左侧导航，创建时只填写名称。上下文、对话和方案保存在服务端；每个工作空间通过稳定 ID 对应独立的 TencentDB MemoryCore 范围。它使用独立账号，和 Orca Cloud 登录分开。
@@ -76,13 +78,7 @@ ORCA_BACKGROUND_LAUNCH=1 python3 .audit/project-assistant-client-private/verify.
 
 所有自动化窗口保持隐藏。重启测试复用同一隔离 profile；仓库的 macOS 测试启动器使用 mock keychain，因此这项测试证明应用会话持久化，不证明真实系统钥匙串授权。启用记忆后的五项基础流程复验全部通过；语义记忆专项也通过正式背景召回、删除、恢复验证，合计六项真实客户端检查。当前结果见[语义记忆客户端记录](../../docs/project-assistant-evidence/P14-client-memory.md)，原实时通知部署细节见[实时通知记录](../../docs/project-assistant-evidence/P14-client-realtime.md)。本轮另有四项网络专项通过，覆盖背景草稿/同步及回答流在直接断开与静默丢包后的恢复；见下文网络记录。Windows/Linux、OS 邮件回调、派生记忆和完整故障矩阵仍待独立验收。撤权后的项目清除及恢复权限后的重新读取已完成真实客户端验证。
 
-语义记忆专项验证（会调用真实模型并保留三个方案）：
-
-```sh
-ORCA_BACKGROUND_LAUNCH=1 PROJECT_ASSISTANT_E2E_SEMANTIC_MEMORY=1 \
-  python3 .audit/project-assistant-client-private/verify.py \
-  tests/e2e/project-assistant-real-memory.spec.ts
-```
+旧版语义记忆专项已移除；当前官方栈的验收使用 [官方链路说明](official-memory/README.md)。
 
 网络恢复专项使用独立 loopback TCP 代理模拟直接断开和静默丢包；不会停止现有开发服务或隧道。背景检查覆盖草稿、双客户端冲突和恢复同步，回答流检查核对重连前后的同一生成 ID 和次数，不通过“重新生成”掩盖断线。也会保留实际生成的回答：
 

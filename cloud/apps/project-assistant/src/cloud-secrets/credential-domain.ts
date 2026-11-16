@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
+import { createUserRequestStore, type UserRequestStore } from '../user-requests/request-store.js'
 import {
   CloudSecretReceiptSchema,
   CloudSecretRequestSchema,
@@ -9,6 +9,7 @@ import {
   CloudCredentialLookupSchema,
   CloudCredentialLookupResultSchema,
   SecretOperationSchemas,
+  type UserRequest,
   type Identity,
   type OperationInput
 } from '@orca-cloud/project-assistant-contract'
@@ -16,24 +17,12 @@ import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import type { GenerationClaim } from '../ports/generation.js'
 import { requireClaim } from '../generation/generation-claims.js'
-import { authorizeTurn, isActive } from '../generation/generation-records.js'
-import { domainTransaction } from '../postgres/domain-transaction.js'
 import { domainResult, fail, parseCommand } from '../project-domain/domain-error.js'
 import { createCredentialCipher } from './encrypted-credentials.js'
 import type { CloudSecretExecutor } from './secret-executor.js'
 import { credentialIdentity, credentialService } from './credential-identity.js'
 
 type Receipt = z.infer<typeof CloudSecretReceiptSchema>
-type Request = z.infer<typeof CloudSecretRequestSchema>
-const RowSchema = z.object({
-  id: z.string().uuid(),
-  generation: z.coerce.number().int(),
-  worker_id: z.string(),
-  request: CloudSecretRequestSchema,
-  state: z.enum(['pending', 'approved', 'executing', 'resolved']),
-  receipt: CloudSecretReceiptSchema.nullable(),
-  expired: z.boolean()
-})
 type Address = {
   turnId: GenerationClaim['turnId']
   expectedAttemptId: GenerationClaim['attemptId']
@@ -44,47 +33,26 @@ export function createCloudSecrets(options: {
   key: string
   serverName: string
   issuer: string
+  requests?: UserRequestStore
   executor?: CloudSecretExecutor
 }) {
   const cipher = createCredentialCipher(options.key)
   const serverName = z.string().trim().min(1).max(200).parse(options.serverName)
   const issuer = z.string().url().parse(options.issuer)
-  function transaction<T>(work: (client: PoolClient) => Promise<T>) {
-    return domainTransaction(options.pool, work)
-  }
-  async function authorize(client: PoolClient, identity: Identity, address: Address) {
-    if (identity.issuer !== issuer) fail('not-found')
-    const { record } = await authorizeTurn({
-      client,
-      identity,
-      turnId: address.turnId,
-      write: true
-    })
-    if (record.turn.requestedBy !== identity.subject) fail('not-found')
-    if (record.turn.attempt.id !== address.expectedAttemptId) fail('attempt-conflict')
-    if (!isActive(record.turn.attempt.state) || !record.leaseLive) fail('attempt-conflict')
-    return record
-  }
+  const requests =
+    options.requests ?? createUserRequestStore({ pool: options.pool, issuer, serverName })
+  const transaction = requests.transaction
   async function row(client: PoolClient, identity: Identity, address: Address, id?: string) {
-    const record = await authorize(client, identity, address)
-    const found = await client.query<Record<string, unknown>>(
-      `SELECT id,generation,worker_id,request,state,receipt,expires_at<=clock_timestamp() AS expired
-       FROM project_assistant.cloud_secret_requests WHERE issuer=$1 AND subject=$2 AND turn_id=$3
-       AND attempt_id=$4 ${id ? 'AND id=$5' : "AND state='pending'"} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-      [issuer, identity.subject, address.turnId, address.expectedAttemptId, ...(id ? [id] : [])]
-    )
-    if (!found.rows[0]) return null
-    const value = RowSchema.parse(found.rows[0])
-    if (record.generation !== value.generation || record.workerId !== value.worker_id)
-      fail('attempt-conflict')
-    return value
+    const value = await requests.row(client, identity, address, id)
+    if (!value || value.request.kind === 'question') return null
+    return {
+      ...value,
+      request: value.request,
+      receipt: value.receipt ? CloudSecretReceiptSchema.parse(value.receipt) : null
+    }
   }
   async function resolve(client: PoolClient, id: string, receipt: Receipt) {
-    await client.query(
-      "UPDATE project_assistant.cloud_secret_requests SET state='resolved',receipt=$2 WHERE id=$1",
-      [id, JSON.stringify(receipt)]
-    )
-    return receipt
+    return CloudSecretReceiptSchema.parse(await requests.resolve(client, id, receipt))
   }
   const receipt = (status: Receipt['status'], credentialName: string): Receipt => ({
     status,
@@ -97,28 +65,10 @@ export function createCloudSecrets(options: {
       | z.infer<typeof CloudSecretUseDetailsSchema>,
     kind: 'upload' | 'use'
   ) {
-    return transaction(async (client) => {
-      await requireClaim(client, claim)
-      if (claim.identity.issuer !== issuer) fail('not-found')
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        JSON.stringify([issuer, claim.identity.subject])
-      ])
-      await client.query(
-        `UPDATE project_assistant.cloud_secret_requests r SET state='resolved',receipt=jsonb_build_object('status','unavailable','credentialName',r.request->>'credentialName')
-         WHERE r.issuer=$1 AND r.subject=$2 AND r.state<>'resolved' AND
-         (r.expires_at<=clock_timestamp() OR NOT EXISTS(SELECT 1 FROM project_assistant.turns t JOIN project_assistant.generation_attempts a ON a.id=t.current_attempt_id
-         WHERE t.id=r.turn_id AND t.active AND a.id=r.attempt_id AND a.generation=r.generation AND a.worker_id=r.worker_id AND a.lease_expires_at>clock_timestamp()))`,
-        [issuer, claim.identity.subject]
-      )
-      const pending = await client.query(
-        "SELECT 1 FROM project_assistant.cloud_secret_requests WHERE issuer=$1 AND subject=$2 AND state<>'resolved'",
-        [issuer, claim.identity.subject]
-      )
-      if (pending.rows.length) return null
-      const common = {
-        id: randomUUID(),
-        turnId: claim.turnId,
-        attemptId: claim.attemptId,
+    const use = kind === 'use' ? CloudSecretUseDetailsSchema.parse(details) : null
+    return requests.create(claim, (fields) =>
+      CloudSecretRequestSchema.parse({
+        ...fields,
         credentialName: details.credentialName,
         ...(details.identity ? { identity: details.identity } : {}),
         reason: details.identity
@@ -127,14 +77,8 @@ export function createCloudSecrets(options: {
               500
             )
           : details.reason,
-        expiresAt: new Date(Date.now() + 300_000).toISOString(),
-        serverName
-      }
-      const use = kind === 'use' ? CloudSecretUseDetailsSchema.parse(details) : null
-      const request = CloudSecretRequestSchema.parse(
-        use
+        ...(use
           ? {
-              ...common,
               kind: 'use',
               command: {
                 program: use.program,
@@ -143,112 +87,50 @@ export function createCloudSecrets(options: {
                 cwd: '/work'
               }
             }
-          : { ...common, kind: 'upload' }
-      )
-      await client.query(
-        `INSERT INTO project_assistant.cloud_secret_requests(id,issuer,subject,turn_id,attempt_id,generation,worker_id,request,state,expires_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9)`,
-        [
-          request.id,
-          issuer,
-          claim.identity.subject,
-          claim.turnId,
-          claim.attemptId,
-          claim.generation,
-          claim.workerId,
-          JSON.stringify(request),
-          request.expiresAt
-        ]
-      )
-      return request
-    })
+          : { kind: 'upload' })
+      })
+    )
   }
   async function wait(
     claim: GenerationClaim,
-    request: Request,
+    request: UserRequest,
     signal: AbortSignal
   ): Promise<Receipt> {
-    try {
-      while (!signal.aborted) {
-        const next = await transaction(async (client) => {
+    return CloudSecretReceiptSchema.parse(
+      await requests.wait(claim, request, signal, async (request, signal) => {
+        const secret = await transaction(async (client) => {
           await requireClaim(client, claim)
-          const value = await row(
-            client,
-            claim.identity,
-            { turnId: claim.turnId, expectedAttemptId: claim.attemptId },
-            request.id
+          return client.query<{ envelope: unknown }>(
+            'SELECT envelope FROM project_assistant.cloud_credentials WHERE issuer=$1 AND subject=$2 AND name=$3',
+            [issuer, claim.identity.subject, request.credentialName]
           )
-          if (!value)
-            return {
-              kind: 'done',
-              receipt: receipt('unavailable', request.credentialName)
-            } as const
-          if (value.state === 'resolved')
-            return {
-              kind: 'done',
-              receipt: value.receipt ?? receipt('unavailable', request.credentialName)
-            } as const
-          if (value.expired)
-            return {
-              kind: 'done',
-              receipt: await resolve(client, request.id, receipt('expired', request.credentialName))
-            } as const
-          if (value.state === 'approved' && request.kind === 'use') {
-            await client.query(
-              "UPDATE project_assistant.cloud_secret_requests SET state='executing' WHERE id=$1",
-              [request.id]
-            )
-            const secret = await client.query<{ envelope: unknown }>(
-              'SELECT envelope FROM project_assistant.cloud_credentials WHERE issuer=$1 AND subject=$2 AND name=$3',
-              [issuer, claim.identity.subject, request.credentialName]
-            )
-            if (!secret.rows[0])
-              return {
-                kind: 'done',
-                receipt: await resolve(
-                  client,
-                  request.id,
-                  receipt('missing', request.credentialName)
-                )
-              } as const
-            return { kind: 'execute', envelope: secret.rows[0].envelope } as const
-          }
-          return { kind: 'waiting' } as const
         })
-        if (next.kind === 'done') return next.receipt
-        if (next.kind === 'execute' && request.kind === 'use') {
-          let status: Receipt['status'] = 'unavailable'
-          const bytes = cipher.open(
-            issuer,
-            claim.identity.subject,
-            request.credentialName,
-            next.envelope
-          )
-          try {
-            await transaction((client) => requireClaim(client, claim))
-            if (!signal.aborted && options.executor) {
-              const result = await options.executor.execute({
-                operationId: request.id,
-                subject: claim.identity.subject,
-                credentialName: request.credentialName,
-                command: request.command,
-                value: bytes,
-                signal
-              })
-              status = result === 'unverifiable' ? 'unavailable' : result
-            }
-          } finally {
-            bytes.fill(0)
+        if (!secret.rows[0]) return receipt('missing', request.credentialName)
+        const bytes = cipher.open(
+          issuer,
+          claim.identity.subject,
+          request.credentialName,
+          secret.rows[0].envelope
+        )
+        let status: Receipt['status'] = 'unavailable'
+        try {
+          if (!signal.aborted && options.executor) {
+            const result = await options.executor.execute({
+              operationId: request.id,
+              subject: claim.identity.subject,
+              credentialName: request.credentialName,
+              command: request.command,
+              value: bytes,
+              signal
+            })
+            status = result === 'unverifiable' ? 'unavailable' : result
           }
-          return await transaction(async (client) => {
-            await requireClaim(client, claim)
-            return resolve(client, request.id, receipt(status, request.credentialName))
-          })
+        } finally {
+          bytes.fill(0)
         }
-        await delay(100, undefined, { signal })
-      }
-    } catch {}
-    return receipt('unavailable', request.credentialName)
+        return receipt(status, request.credentialName)
+      })
+    )
   }
   return {
     getSecretCapability: ({
@@ -339,7 +221,7 @@ export function createCloudSecrets(options: {
             return resolve(client, value.id, receipt('cancelled', name))
           if (value.request.kind !== 'use' || !options.executor) fail('unsupported-capability')
           await client.query(
-            "UPDATE project_assistant.cloud_secret_requests SET state='approved' WHERE id=$1",
+            "UPDATE project_assistant.user_requests SET state='approved' WHERE id=$1",
             [value.id]
           )
           return receipt('approved', name)

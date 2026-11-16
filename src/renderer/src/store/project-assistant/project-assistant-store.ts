@@ -1,3 +1,4 @@
+import { createAssistantUserRequests } from './assistant-user-requests'
 import { createBrowserUuid } from '@/lib/browser-uuid'
 import type {
   ContextPatch,
@@ -18,7 +19,11 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   let onMessagesLoaded = () => {}
   const catalog = createAssistantCatalog(runtime, () => onMessagesLoaded())
   const secrets = createAssistantSecrets(runtime)
-  const turns = createAssistantTurns(runtime, catalog, secrets.probe)
+  const userRequests = createAssistantUserRequests(runtime)
+  const probeInteractions = async () => {
+    await Promise.all([secrets.probe(), userRequests.probe()])
+  }
+  const turns = createAssistantTurns(runtime, catalog, probeInteractions)
   onMessagesLoaded = () => {
     void turns.restoreLatestTurn()
   }
@@ -38,7 +43,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     runtime.reset(session)
     if (session.kind === 'signed-in') {
       void catalog.loadProjects()
-      void secrets.probe()
+      void probeInteractions()
     }
   }
   const start = async () => {
@@ -99,6 +104,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     dispose: runtime.dispose,
     auth,
     secrets,
+    userRequests,
     ...catalog,
     ...turns,
     clearError: () => set({ actionError: null }),

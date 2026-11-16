@@ -113,6 +113,69 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       })
     })
 
+    it('rejects old memory records in new snapshots while preserving authorized historical reads', async () => {
+      const fixture = await database.turn()
+      const snapshot = SnapshotSchema.parse({
+        ...(await database.snapshot(fixture)),
+        memory: {
+          kind: 'available',
+          mode: 'semantic',
+          records: [
+            {
+              recordId: 'historical-record',
+              text: fixture.message.text,
+              sources: [
+                {
+                  kind: 'discussion',
+                  subject: identity.subject,
+                  projectId: fixture.project.id,
+                  contextVersion: 0,
+                  conversationId: fixture.conversation.id,
+                  turnId: fixture.turnId,
+                  attemptId: fixture.attemptId,
+                  messageId: fixture.message.id,
+                  author: fixture.message.author,
+                  start: 0,
+                  end: fixture.message.text.length
+                }
+              ]
+            }
+          ]
+        }
+      })
+      await expect(save(snapshot)).rejects.toMatchObject({ detail: { code: 'invalid-input' } })
+      await database.pool.query(
+        `INSERT INTO project_assistant.context_snapshots(id,project_id,subject,attempt_id,context_version,payload)
+         VALUES($1,$2,$3,$4,$5,$6)`,
+        [
+          snapshot.id,
+          snapshot.projectId,
+          snapshot.subject,
+          snapshot.attemptId,
+          0,
+          JSON.stringify(snapshot)
+        ]
+      )
+      expect(
+        ok(
+          await database.contextDomain.getSnapshot({ identity, input: { snapshotId: snapshot.id } })
+        )
+      ).toEqual(snapshot)
+      expect(
+        await database.contextDomain.getSnapshot({
+          identity: other,
+          input: { snapshotId: snapshot.id }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      await database.pool.query(
+        'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES($1)',
+        [fixture.message.id]
+      )
+      expect(
+        await database.contextDomain.getSnapshot({ identity, input: { snapshotId: snapshot.id } })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+    })
+
     it('rejects attempts and current messages belonging to another project', async () => {
       const first = await database.turn()
       const second = await database.turn()

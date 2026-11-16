@@ -206,15 +206,6 @@ export function AssistantPlans({
                 )}
               </p>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                void store.showSnapshot(version.snapshotId)
-              }}
-            >
-              {translate('projectAssistant.viewInput', 'View generation input')}
-            </Button>
             <AssistantMarkdown text={version.markdown} />
             {adopting && contextVersion !== null && (
               <AdoptPlanContext

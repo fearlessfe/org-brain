@@ -8,7 +8,7 @@ import {
 import { createBackendHttpFixture, fixtureToken } from '../../test-support/backend-http-fixture.js'
 
 const enabled = Boolean(process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)
-describe.skipIf(!enabled)('P08 production extraction and confirmation transactions', () => {
+describe.skipIf(!enabled)('context extraction transactions', { timeout: 30_000 }, () => {
   let fixture: Awaited<ReturnType<typeof createBackendHttpFixture>>
   beforeAll(async () => {
     fixture = await createBackendHttpFixture()
@@ -69,7 +69,7 @@ describe.skipIf(!enabled)('P08 production extraction and confirmation transactio
           OperationSchemas.getTurn.output.parse(
             (await fixture.call('getTurn', { turnId: turn.id })).body
           ).attempt.state.kind,
-        { timeout: 10000 }
+        { timeout: 20_000 }
       )
       .toSatisfy((state: string) =>
         ['completed', 'failed', 'cancelled', 'interrupted'].includes(state)
@@ -160,7 +160,7 @@ describe.skipIf(!enabled)('P08 production extraction and confirmation transactio
     expect(
       (
         await fixture.database.pool.query(
-          'SELECT count(*)::int AS count FROM project_assistant.context_sync_outbox WHERE project_id=$1',
+          'SELECT count(*)::int AS count FROM project_assistant.context_versions WHERE project_id=$1 AND version>0',
           [project.id]
         )
       ).rows[0]?.count
@@ -343,8 +343,8 @@ describe.skipIf(!enabled)('P08 production extraction and confirmation transactio
     await fixture.database.pool
       .query(`CREATE FUNCTION project_assistant.p08_fail_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
       RAISE EXCEPTION 'P08 save rejected'; END; $$;
-      CREATE TRIGGER p08_save_rejected BEFORE INSERT ON project_assistant.context_sync_outbox
-      FOR EACH ROW EXECUTE FUNCTION project_assistant.p08_fail_save();`)
+      CREATE TRIGGER p08_save_rejected BEFORE INSERT ON project_assistant.context_versions
+      FOR EACH ROW WHEN (NEW.version > 0) EXECUTE FUNCTION project_assistant.p08_fail_save();`)
     try {
       const { project, turn } = await start('记住：只做桌面端')
       expect((await wait(turn)).attempt.state.kind).toBe('failed')
@@ -375,7 +375,7 @@ describe.skipIf(!enabled)('P08 production extraction and confirmation transactio
       ).toEqual([])
     } finally {
       await fixture.database.pool.query(
-        'DROP TRIGGER p08_save_rejected ON project_assistant.context_sync_outbox; DROP FUNCTION project_assistant.p08_fail_save()'
+        'DROP TRIGGER p08_save_rejected ON project_assistant.context_versions; DROP FUNCTION project_assistant.p08_fail_save()'
       )
     }
   })

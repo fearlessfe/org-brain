@@ -103,5 +103,35 @@ export const migrations: readonly Migration[] = [
     name: 'discussion-history',
     checksum: '6147aaa8eddd38f2253252c7e4a63ed3a9de830e490ec5c44a9d4803dad2d7ae',
     sql: readFileSync(new URL('./sql/016-discussion-history.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 17,
+    name: 'final-model-requests',
+    checksum: '0f47fae5908776a9c7bf2362b4b2d2147d0df833f5d672cea6dcf88276789b64',
+    sql: readFileSync(new URL('./sql/017-final-model-requests.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 18,
+    name: 'official-agent-memory',
+    checksum: '9c5b0596b1b8dd093fadb2a5963de4ad1a63824133456c64005994593d136cd6',
+    sql: readFileSync(new URL('./sql/018-official-agent-memory.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 19,
+    name: 'tencent-memory-only',
+    checksum: 'd2641c497f59cdaa184cad758fb74897959d8e9d8999ee13743f5069200fccb9',
+    sql: readFileSync(new URL('./sql/019-tencent-memory-only.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 20,
+    name: 'stock-tencent-proxy',
+    checksum: '55ac819534f8bb5a4e8b8ed0ae296925b85e25154392ed83af80bf4b86a9e7ac',
+    sql: readFileSync(new URL('./sql/020-stock-tencent-proxy.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 21,
+    name: 'user-requests',
+    checksum: '56e16aefcf7faaa0a7dcb9782060ef7f81427038d49e953d43495db13fd54f73',
+    sql: readFileSync(new URL('./sql/021-user-requests.sql', import.meta.url), 'utf8')
   }
 ]

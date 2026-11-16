@@ -9,6 +9,7 @@ import type {
   TurnMode,
   Usage
 } from '@orca-cloud/project-assistant-contract'
+import type { ResponseActivity } from '@orca-cloud/project-assistant-contract'
 
 export type Extraction =
   | {
@@ -24,6 +25,7 @@ export type Extraction =
     }
 export type ModelStreamEvent =
   | { kind: 'delta'; text: string }
+  | { kind: 'activity'; activity: ResponseActivity }
   | { kind: 'finished'; reason: 'complete' | 'length'; usage: Usage }
   | { kind: 'error'; error: ApiError }
 

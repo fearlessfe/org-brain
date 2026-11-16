@@ -1,3 +1,4 @@
+import { createOfficialMemoryControlRoutes } from './official-memory/control-routes.js'
 import {
   API_PREFIX,
   CapabilitiesSchema,
@@ -12,7 +13,7 @@ import { createContextRoutes } from './http/context-routes.js'
 import { createPlanRoutes } from './http/plan-routes.js'
 import { createTurnRoutes } from './http/turn-routes.js'
 import { createRealtimeNotificationRoutes } from './http/realtime-notifications.js'
-import { createSecretRoutes } from './http/secret-routes.js'
+import { createUserRequestRoutes } from './http/user-request-routes.js'
 
 export function createApp(backend?: ProjectAssistantBackend) {
   const app = new Hono<AuthEnvironment>()
@@ -33,9 +34,20 @@ export function createApp(backend?: ProjectAssistantBackend) {
     )
   )
   if (backend) {
-    if (backend.memoryPanel) app.route('/', backend.memoryPanel)
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
-    app.route('/', createSecretRoutes({ secrets: backend.secrets, authBoundary }))
+    if (backend.officialControl)
+      app.route(
+        '/',
+        createOfficialMemoryControlRoutes({ control: backend.officialControl, authBoundary })
+      )
+    app.route(
+      '/',
+      createUserRequestRoutes({
+        secrets: backend.secrets,
+        userRequests: backend.userRequests,
+        authBoundary
+      })
+    )
     app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
     app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))
     app.route('/', createPlanRoutes({ domain: backend.plans, authBoundary }))

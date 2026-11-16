@@ -160,6 +160,12 @@ export function createProjectAssistantBridge(
   }
   return {
     getSession: operation('getSession', AuthOperationSchemas.getSession),
+    getUserRequestCapability: operation(
+      'getUserRequestCapability',
+      OperationSchemas.getUserRequestCapability
+    ),
+    getUserRequest: operation('getUserRequest', OperationSchemas.getUserRequest),
+    answerUserRequest: operation('answerUserRequest', OperationSchemas.answerUserRequest),
     getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
     getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
     submitSecret: operation('submitSecret', OperationSchemas.submitSecret),

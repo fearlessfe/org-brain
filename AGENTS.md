@@ -4,10 +4,15 @@ All UI work — layout, color, typography, spacing, component selection, UX beha
 
 ## Electron UI Validation
 
-Always run tests and agent-launched apps in the background with `ORCA_BACKGROUND_LAUNCH=1`.
-Never steal monitor focus or reveal test windows: no `show()`, `showInactive()`, `bringToFront()`,
-`app.focus()`, or OS activation. Use CDP screenshots of hidden renderers. Keep native-focus and
-visible-window tests paused on the user's desktop; run them on an isolated display or CI.
+Run automated tests and agent-only UI verification in the background with `ORCA_BACKGROUND_LAUNCH=1`.
+During automation, never steal monitor focus or reveal test windows: no `show()`, `showInactive()`,
+`bringToFront()`, `app.focus()`, or OS activation. Use CDP screenshots of hidden renderers. Keep
+native-focus and visible-window tests on an isolated display or CI.
+
+When the user asks to launch or show the client for their own manual testing or acceptance,
+start a normal visible client with `ORCA_BACKGROUND_LAUNCH=0` and without E2E headless flags.
+That request authorizes the visible handoff; do not ask for confirmation again. Automated tests
+must still use a separate background instance.
 Rebuild modified launch-policy code before running an app; stale build wrappers are not safe.
 
 Use the `$electron` skill and Playwright CDP for rendered Orca UI checks. Do not use computer-use for Orca UI validation.

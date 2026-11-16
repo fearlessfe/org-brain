@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MemoryIndexStatusSchema } from './memory-status.js'
+import { UserRequestOperationSchemas } from './user-requests.js'
 import { SecretOperationSchemas } from './cloud-secrets.js'
 import { ContextPatchSchema, ContextProposalSchema, ContextVersionSchema } from './context.js'
 import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './generation.js'
@@ -41,7 +42,8 @@ export const SubmitTurnSchema = z
       .max(48_000)
       .refine((text) => text.trim().length > 0, 'Message is empty'),
     mode: TurnModeSchema,
-    secretInteractions: z.literal(1).optional()
+    secretInteractions: z.literal(1).optional(),
+    userInteractions: z.literal(1).optional()
   })
   .strict()
 export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSchema.optional() })
@@ -53,6 +55,7 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
 
 export const OperationSchemas = {
   ...SecretOperationSchemas,
+  ...UserRequestOperationSchemas,
   listProjects: {
     input: PageRequestSchema,
     output: z

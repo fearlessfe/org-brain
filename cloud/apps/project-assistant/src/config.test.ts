@@ -59,28 +59,67 @@ describe('explicit backend and migration configuration', () => {
 })
 
 describe('runtime component configuration', () => {
-  it('selects the memory backend explicitly and rejects unknown providers', () => {
-    const memory = {
-      ...runtime,
-      PROJECT_ASSISTANT_MEMORY_URL: 'http://127.0.0.1:18914',
-      PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
-      PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'fixture-service'
+  const tencent = {
+    PROJECT_ASSISTANT_TENCENT_CORE_URL: 'http://core:8420',
+    PROJECT_ASSISTANT_TENCENT_PROXY_URL: 'http://proxy:8096',
+    PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_URL: 'http://hub:8424',
+    PROJECT_ASSISTANT_TENCENT_CORE_KEY: 'c'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_ADMIN_USER_KEY: 'a'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_KEY: 'k'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_IDENTITY_SEED: 's'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_SERVICE_ID: 'default'
+  }
+  it('uses only TencentDB-Agent-Memory and rejects retired configuration', () => {
+    const config = loadConfig({ ...runtime, ...tencent }).backend
+    expect(config).toMatchObject({ officialMemory: { coreUrl: 'http://core:8420' } })
+    expect(config).not.toHaveProperty('memory')
+    for (const field of [
+      'URL',
+      'API_KEY',
+      'PROVIDER',
+      'SEMANTIC_PROTOCOL',
+      'HISTORY_PROTOCOL',
+      'ORGANIZATION_PROTOCOL',
+      'PANEL_GATEWAY_KEY'
+    ]) {
+      expect(() =>
+        loadConfig({
+          ...runtime,
+          ...tencent,
+          [`PROJECT_ASSISTANT_MEMORY_${field}`]: 'private-legacy-value'
+        })
+      ).toThrow('Legacy memory configuration')
+      expect(() =>
+        loadConfig({
+          ...runtime,
+          ...tencent,
+          [`PROJECT_ASSISTANT_MEMORY_${field}`]: 'private-legacy-value'
+        })
+      ).not.toThrow('private-legacy-value')
     }
-    expect(loadConfig(memory).backend).toMatchObject({ memory: { provider: 'memory-core' } })
-    expect(
-      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'memory-core' }).backend
-    ).toEqual(loadConfig(memory).backend)
-    expect(() =>
-      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'other-backend' })
-    ).toThrow('configuration')
-    expect(() =>
-      loadConfig({ ...runtime, PROJECT_ASSISTANT_MEMORY_PROVIDER: 'memory-core' })
-    ).toThrow('configuration')
   })
-  it('keeps model, memory and realtime explicitly disabled without component credentials', () => {
+  it.each(Object.keys(tencent).filter((key) => key !== 'PROJECT_ASSISTANT_TENCENT_CORE_KEY'))(
+    'rejects incomplete Tencent configuration missing %s',
+    (field) => {
+      const partial: NodeJS.ProcessEnv = { ...runtime, ...tencent }
+      delete partial[field]
+      expect(() => loadConfig(partial)).toThrow('configuration')
+    }
+  )
+  it('requires TencentDB-Agent-Memory before enabling model generation', () => {
+    const model = {
+      PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
+      PROJECT_ASSISTANT_MODEL: 'model'
+    }
+    expect(() => loadConfig({ ...runtime, ...model })).toThrow('configuration')
+    expect(loadConfig({ ...runtime, ...model, ...tencent }).backend).toMatchObject({
+      model: { kind: 'enabled' },
+      officialMemory: { serviceId: 'default' }
+    })
+  })
+  it('keeps generation and memory unavailable without component credentials', () => {
     expect(loadConfig(runtime).backend).toMatchObject({
       model: { kind: 'disabled' },
-      memory: { kind: 'disabled' },
       realtime: { kind: 'disabled' },
       limits: { inputTokens: 24000, contextTokens: 12000, outputTokens: 8000, leaseMs: 30000 }
     })
@@ -96,27 +135,10 @@ describe('runtime component configuration', () => {
   ])('rejects partial components and invalid limits', (component) => {
     expect(() => loadConfig({ ...runtime, ...component })).toThrow('configuration')
   })
-  it('requires an explicit supported semantic protocol while retaining the old configuration', () => {
-    const memory = {
-      ...runtime,
-      PROJECT_ASSISTANT_MEMORY_URL: 'http://127.0.0.1:18914',
-      PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
-      PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'fixture-service'
-    }
-    expect(loadConfig(memory).backend).toMatchObject({
-      memory: { configuration: { recallMode: 'semantic' } }
-    })
-    expect(
-      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' })
-        .backend
-    ).toMatchObject({ memory: { configuration: { semanticProtocol: 'orca-semantic-v1' } } })
-    expect(() =>
-      loadConfig({ ...memory, PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'unknown' })
-    ).toThrow('configuration')
-  })
   it('configures extraction output separately while preserving the existing default', () => {
     const model = {
       ...runtime,
+      ...tencent,
       PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
       PROJECT_ASSISTANT_MODEL: 'model'
     }
@@ -152,6 +174,7 @@ describe('runtime component configuration', () => {
     ).not.toThrow('private-value')
     expect(() =>
       loadConfig({
+        ...tencent,
         PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
         PROJECT_ASSISTANT_MODEL: 'model'
       })

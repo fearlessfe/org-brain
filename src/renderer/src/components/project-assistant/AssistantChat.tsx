@@ -7,9 +7,9 @@ import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
-import { AssistantMarkdown } from './AssistantMarkdown'
+import { AssistantResponse } from './AssistantResponse'
 import { AssistantTurn } from './AssistantTurn'
-import { AssistantSecretRequest } from './AssistantSecretRequest'
+import { AssistantUserRequest } from './AssistantUserRequest'
 
 export function AssistantChat({
   store,
@@ -113,7 +113,7 @@ export function AssistantChat({
                               </p>
                             ) : (
                               <div className="w-full min-w-0 break-words">
-                                <AssistantMarkdown text={message.text} />
+                                <AssistantResponse text={message.text} parts={message.parts} />
                               </div>
                             )}
                           </article>
@@ -142,6 +142,7 @@ export function AssistantChat({
               )}
             </div>
           </div>
+          <AssistantUserRequest store={store} state={state} />
           <AssistantComposer
             key={state.conversationId}
             store={store}
@@ -150,7 +151,6 @@ export function AssistantChat({
             mode={mode}
             setMode={setMode}
           />
-          <AssistantSecretRequest store={store} state={state} />
         </>
       )}
     </section>

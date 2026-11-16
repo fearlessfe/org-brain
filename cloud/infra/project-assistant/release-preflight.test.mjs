@@ -50,7 +50,7 @@ async function fixture(t, previousRegistry = migrations) {
       kind: 'enabled',
       databaseUrl: 'postgresql://runtime:PRIVATE_PASSWORD@127.0.0.1:5432/postgres',
       model: { kind: 'enabled' },
-      memory: { kind: 'enabled' },
+      officialMemory: { coreUrl: 'http://official-memory-core:8420' },
       realtime: { kind: 'enabled' },
       limits: { inputTokens: 24000, contextTokens: 12000, outputTokens: 8000, leaseMs: 30000 }
     }
@@ -112,12 +112,16 @@ test('rejects SQL with mismatched checksum and missing compiled entry', async (t
 })
 
 test('rejects disabled business components and a public development listener', async (t) => {
-  for (const field of ['model', 'memory', 'realtime']) {
+  for (const field of ['model', 'realtime']) {
     const { options, config, saveConfig } = await fixture(t)
     config.backend[field].kind = 'disabled'
     await saveConfig()
     await assert.rejects(prepareRelease(options, now), new RegExp(`${field}-disabled`))
   }
+  const disabledMemory = await fixture(t)
+  delete disabledMemory.config.backend.officialMemory
+  await disabledMemory.saveConfig()
+  await assert.rejects(prepareRelease(disabledMemory.options, now), /memory-disabled/)
   const { options, config, saveConfig } = await fixture(t)
   config.host = '0.0.0.0'
   await saveConfig()

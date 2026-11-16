@@ -74,6 +74,12 @@ export function createProjectAssistantClient(input: {
     signOut: auth.signOut,
     requestPasswordReset: auth.requestPasswordReset,
     updatePassword: auth.updatePassword,
+    getUserRequestCapability: operation(
+      'getUserRequestCapability',
+      OperationSchemas.getUserRequestCapability
+    ),
+    getUserRequest: operation('getUserRequest', OperationSchemas.getUserRequest),
+    answerUserRequest: operation('answerUserRequest', OperationSchemas.answerUserRequest),
     getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
     getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
     submitSecret: submitCredential,

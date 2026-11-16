@@ -33,12 +33,6 @@
 | `PROJECT_ASSISTANT_CONTEXT_TOKENS`               | 默认 12000，1–200000，且不超过 input                                                         |
 | `PROJECT_ASSISTANT_OUTPUT_TOKENS`                | 默认 8000，1–8000                                                                            |
 | `PROJECT_ASSISTANT_GENERATION_LEASE_MS`          | 默认 30000，100–300000                                                                       |
-| `PROJECT_ASSISTANT_MEMORY_URL`                   | HTTPS 根 URL，或 loopback HTTP 根 URL；无凭据、query、fragment                               |
-| `PROJECT_ASSISTANT_MEMORY_API_KEY`               | 机密；不含空白，1–4096 字符                                                                  |
-| `PROJECT_ASSISTANT_MEMORY_SERVICE_ID`            | 必填，1–200 字符，adapter 字符约束                                                           |
-| `PROJECT_ASSISTANT_MEMORY_RECALL_MODE`           | 默认 `semantic`；还须显式配置验证协议；`keyword` 只能证明关键词传输                           |
-| `PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL`     | 可选，仅接受 `orca-semantic-v1`；须连接对应的验证扩展，每次操作仍校验实际向量证明              |
-| `PROJECT_ASSISTANT_MEMORY_TIMEOUT_MS`            | 默认 10000，1–60000                                                                          |
 | `PROJECT_ASSISTANT_REALTIME_PUBLISH_URL`         | 必填发布 URL；HTTPS，或显式启用内网 HTTP；无凭据、query、fragment                            |
 | `PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY`    | 机密；仅服务端，1–8192 字符                                                                  |
 | `PROJECT_ASSISTANT_REALTIME_TENANT_HOST`         | 可选 tenant Host，最多 253 字符                                                              |
@@ -55,3 +49,9 @@ migration 文件只能包含 `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL`。服务
 ## 限额与监控缺口
 
 已有输入、背景、正文与提取输出 token 上限、模型超时和生成租约。最终生成 usage 尚不包含背景提取用量，提高提取上限会增加潜在费用。账号累计用量、请求速率、费用封顶及完整错误监控尚不由本轮实现。预算配置通过不等于账户配额验收。日志只记录固定事件和允许的元数据，不输出正文、密码、JWT、模型密钥或连接串。
+
+## 官方记忆链路配置
+
+生成服务仅使用 `PROJECT_ASSISTANT_TENCENT_*` 连接原版 TencentDB-Agent-Memory。默认 Compose 包含官方 Core/Hub/Proxy；镜像、私有配置和原版 Proxy 标准头见 [部署说明](official-memory/README.md)。旧 `PROJECT_ASSISTANT_MEMORY_*` 变量须移除。Core gateway key 留空且只监听私有容器网络；正常用户的官方 user key 在 PostgreSQL 加密保存。初始化管理员后将管理员 key 和稳定加密 seed 注入业务服务。
+
+migration 020 创建标准身份映射并停止旧同步触发器。仅维护 Auth/数据库时使用 `compose.infrastructure.yaml`。

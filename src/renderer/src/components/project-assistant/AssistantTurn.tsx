@@ -3,7 +3,7 @@ import { translate } from '@/i18n/i18n'
 import { isActiveTurn, type TurnView } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError } from './AssistantFeedback'
-import { AssistantMarkdown } from './AssistantMarkdown'
+import { AssistantResponse } from './AssistantResponse'
 export function AssistantTurn({
   store,
   view,
@@ -32,9 +32,9 @@ export function AssistantTurn({
           <p role="status" className="text-xs text-muted-foreground">
             {turnLabel(state.kind)}
           </p>
-          {view.text && (
+          {(view.text || view.parts?.length) && (
             <div className="min-w-0 break-words">
-              <AssistantMarkdown text={view.text} growing={active} />
+              <AssistantResponse text={view.text} parts={view.parts} growing={active} />
             </div>
           )}
         </>
@@ -57,21 +57,6 @@ export function AssistantTurn({
             )}
           </p>
         )}
-      {(state.kind === 'streaming' || completed) && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            if (state.kind === 'streaming') {
-              void store.showSnapshot(state.snapshotId)
-            } else {
-              void store.showTurnSnapshot(view.turn.id)
-            }
-          }}
-        >
-          {translate('projectAssistant.viewInput', 'View generation input')}
-        </Button>
-      )}
       <div className="flex gap-2">
         {!active && !completed && (
           <Button

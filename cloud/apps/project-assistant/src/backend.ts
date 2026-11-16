@@ -1,3 +1,7 @@
+import { createUserRequestStore } from './user-requests/request-store.js'
+import { createUserRequests } from './user-requests/user-requests.js'
+import { createOfficialServiceClient } from './official-memory/service-client.js'
+import { createOfficialMemoryControl } from './official-memory/control.js'
 import { CapabilitiesSchema, CONTRACT_VERSION } from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import type { BackendConfig } from './config.js'
@@ -19,35 +23,38 @@ import {
   recordProjectChange
 } from './project-notifications/project-changes.js'
 import { createRealtimePublisher } from './project-notifications/realtime-publisher.js'
-import { createMemoryBackend } from './project-memory/memory-backend.js'
-import type { MemoryBackend } from './ports/memory.js'
-import { createMemorySync } from './project-memory/memory-sync.js'
-import { createMemorySyncWorker } from './project-memory/memory-sync-worker.js'
-import { createMemoryRecall } from './project-memory/memory-recall.js'
 import { createBackendGeneration } from './backend-generation.js'
 import { domainResult, fail } from './project-domain/domain-error.js'
-import { createWorkspaceMemorySync } from './project-memory/workspace-memory-sync.js'
-import { createMemoryCoreWorkspaces } from './project-memory/memory-core-workspaces.js'
-import { createAccountDirectory } from './identity/account-directory.js'
-import { createMemoryPanelGateway } from './http/memory-panel-gateway.js'
 import { createCloudSecrets } from './cloud-secrets/credential-domain.js'
 import { createCloudSecretExecutor } from './cloud-secrets/secret-executor.js'
 import { createCheckpointWorker } from './conversation-history/checkpoint-worker.js'
 import { createCheckpointModel } from './conversation-history/checkpoint-model.js'
-import { createHistorySync } from './project-memory/history-sync.js'
 
 export function createProjectAssistantBackend(options: {
   pool: Pool
   config: Extract<BackendConfig, { kind: 'enabled' }>
   modelTransport?: typeof fetch
   publisherRequest?: typeof fetch
-  memoryBackend?: MemoryBackend
 }) {
   const { pool, config } = options
   const secretConfiguration = config.secrets
+  const requestServerName =
+    secretConfiguration?.serverName ?? new URL(config.identity.issuer).hostname
+  const requestStore = createUserRequestStore({
+    pool,
+    issuer: config.identity.issuer,
+    serverName: requestServerName
+  })
+  const userRequests = createUserRequests({
+    store: requestStore,
+    serverName: requestServerName,
+    credentials: Boolean(secretConfiguration),
+    credentialUse: Boolean(secretConfiguration?.executorUrl && secretConfiguration.executorKey)
+  })
   const secrets = secretConfiguration
     ? createCloudSecrets({
         pool,
+        requests: requestStore,
         key: secretConfiguration.key,
         serverName: secretConfiguration.serverName,
         issuer: config.identity.issuer,
@@ -60,41 +67,11 @@ export function createProjectAssistantBackend(options: {
             : undefined
       })
     : undefined
-  const memoryBackend =
-    options.memoryBackend ??
-    (config.memory.kind === 'enabled' ? createMemoryBackend(config.memory) : undefined)
-  const memory = memoryBackend?.port
-  const verifier = createSupabaseIdentityVerifier(config.identity)
-  const directory = config.identity.directory
-    ? createAccountDirectory(config.identity.directory)
+  const officialServices = config.officialMemory
+    ? createOfficialServiceClient(config.officialMemory)
     : undefined
-  if (memoryBackend?.workspaces && !directory)
-    throw new Error('Workspace memory synchronization requires a trusted account directory')
-  const workspaceMemory =
-    memoryBackend?.workspaces && directory
-      ? createWorkspaceMemorySync({
-          pool,
-          port: memoryBackend.workspaces,
-          lookupAccount: directory
-        })
-      : undefined
-  const panelCore =
-    !options.memoryBackend &&
-    config.memory.kind === 'enabled' &&
-    config.memory.configuration.organizationProtocol &&
-    config.memory.configuration.panelGatewayKey
-      ? createMemoryCoreWorkspaces(config.memory.configuration)
-      : undefined
-  const memoryPanel =
-    panelCore && directory
-      ? createMemoryPanelGateway({
-          pool,
-          core: panelCore,
-          directory,
-          verifier,
-          issuer: config.identity.issuer
-        })
-      : undefined
+  const officialControl = officialServices ? createOfficialMemoryControl({ pool }) : undefined
+  const verifier = createSupabaseIdentityVerifier(config.identity)
   const domain = createProjectDomain({
     pool,
     assertProjectCanArchive,
@@ -103,13 +80,14 @@ export function createProjectAssistantBackend(options: {
   const context = createContextDomain({
     pool,
     recordChange: recordProjectChange,
-    memoryIndexEnabled: memory !== undefined
+    memoryEnabled: officialServices !== undefined
   })
   const generation = createGenerationDomain({
     pool,
     hooks: {
-      assertSnapshotSources: ({ client, claim, snapshotId }) =>
-        assertSnapshotSources({ client, identity: claim.identity, snapshotId }),
+      assertSnapshotSources: async ({ client, claim, snapshotId }) => {
+        await assertSnapshotSources({ client, identity: claim.identity, snapshotId })
+      },
       ...createPlanGenerationHooks({ recordChange: recordProjectChange }),
       recordChange: recordProjectChange,
       patchContext: ({ client, claim, expectedVersion, patch }) =>
@@ -140,29 +118,23 @@ export function createProjectAssistantBackend(options: {
           retryTurn: () => domainResult(async () => fail('unsupported-capability'))
         }
   const workers: Array<{
-    name:
-      | 'generation'
-      | 'memory'
-      | 'publisher'
-      | 'memory-workspaces'
-      | 'conversation-checkpoints'
-      | 'discussion-history'
+    name: 'generation' | 'publisher' | 'conversation-checkpoints'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
-  if (workspaceMemory) workers.push({ name: 'memory-workspaces', run: workspaceMemory.run })
-  const sync = memoryBackend
-    ? createMemorySync({ pool, memory: memoryBackend.port, fitsWrite: memoryBackend.fitsWrite })
-    : undefined
-  const recall = memory ? createMemoryRecall({ pool, memory }) : undefined
   const runTurn = createBackendGeneration({
     pool,
     domain: generation,
     config,
-    recall,
-    historyRecall: memoryBackend?.history
-      ? createMemoryRecall({ pool, memory: memoryBackend.history, projection: 'history' })
-      : undefined,
     secrets,
+    userRequests,
+    ...(officialServices && config.officialMemory
+      ? {
+          official: {
+            services: officialServices,
+            config: config.officialMemory
+          }
+        }
+      : {}),
     transport: options.modelTransport
   })
   if (config.model.kind === 'enabled')
@@ -192,20 +164,6 @@ export function createProjectAssistantBackend(options: {
       }).run
     })
   }
-  if (sync)
-    workers.push({
-      name: 'memory',
-      run: createMemorySyncWorker({ pool, sync, issuer: config.identity.issuer }).run
-    })
-  if (memoryBackend?.history)
-    workers.push({
-      name: 'discussion-history',
-      run: createHistorySync({
-        pool,
-        memory: memoryBackend.history,
-        issuer: config.identity.issuer
-      }).run
-    })
   if (config.realtime.kind === 'enabled') {
     const publisher = createRealtimePublisher({
       pool,
@@ -221,12 +179,12 @@ export function createProjectAssistantBackend(options: {
       config.model.kind === 'enabled'
         ? { kind: 'supported', revision: `mastra:${config.model.configuration.model}` }
         : { kind: 'unsupported', reason: 'Model is not configured' },
-    memory: memoryBackend
-      ? memoryBackend.capabilities.memory
-      : { kind: 'unsupported', reason: 'Memory is not configured' },
-    semanticRecall: memoryBackend?.capabilities.semanticRecall ?? {
+    memory: officialServices
+      ? { kind: 'supported', revision: 'tencent-agent-memory-v1' }
+      : { kind: 'unsupported', reason: 'TencentDB-Agent-Memory is not configured' },
+    semanticRecall: {
       kind: 'unsupported',
-      reason: 'Verified semantic retrieval is not configured'
+      reason: 'Recall is managed by the official Proxy; embedding availability is not verified'
     },
     multiUser: { kind: 'unsupported', reason: 'MVP exposes one human participant' }
   })
@@ -240,9 +198,8 @@ export function createProjectAssistantBackend(options: {
     capabilities,
     workers,
     runTurn,
-    sync,
-    workspaceMemory,
-    memoryPanel,
+    officialControl,
+    userRequests,
     secrets
   }
 }

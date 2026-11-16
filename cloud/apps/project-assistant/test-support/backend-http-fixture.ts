@@ -14,8 +14,15 @@ import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { startServer } from '../src/server.js'
 import { loadConfig } from '../src/config.js'
 import { createTestDatabase } from './project-database.js'
-import { MODEL, modelEvents } from '../src/conversation-agent/model-fixture.test-support.js'
-import { startMemoryCoreTestServer } from '../src/project-memory/memory-core-test-server.js'
+import {
+  MODEL,
+  modelEvents,
+  modelToolEvents
+} from '../src/conversation-agent/model-fixture.test-support.js'
+import {
+  createOfficialMemoryHttpFixture,
+  createOfficialProxyHttpFixture
+} from './official-memory-http-fixture.js'
 
 export const fixtureIssuer = 'http://localhost/auth/v1'
 export function fixtureEnvironment(databaseUrl: string, secret: string) {
@@ -37,28 +44,30 @@ export async function fixtureToken(secret: string, subject: string) {
     .sign(new TextEncoder().encode(secret))
 }
 
-export async function createBackendHttpFixture(options: { semanticProtocol?: boolean } = {}) {
+export async function createBackendHttpFixture() {
   const database = await createTestDatabase()
-  const memory = await startMemoryCoreTestServer(options)
-  const requests: Array<{ path: string; body: unknown }> = []
+  const memory = await createOfficialMemoryHttpFixture()
+  const requests: Array<{ path: string; body: unknown; raw: string }> = []
   const broadcasts: unknown[] = []
   let extract: (input: {
     context: ContextVersion
     newMessage: Message
   }) => Extraction | Promise<Extraction> = () => ({ kind: 'none', mode: { kind: 'chat' } })
+  let modelTool: { name: string; input: unknown } | undefined
   let workerFailed = false
   let mode: 'complete' | 'length' | 'hang' = 'complete'
   const upstream = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request)
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-    const body: unknown = JSON.parse(Buffer.concat(chunks).toString())
+    const raw = Buffer.concat(chunks).toString()
+    const body: unknown = JSON.parse(raw)
     const path = request.url ?? ''
     if (path === '/api/broadcast') {
       broadcasts.push(body)
       response.end('{}')
     } else {
-      requests.push({ path, body })
+      requests.push({ path, body, raw })
       if (path.endsWith('/count_tokens')) response.end(JSON.stringify({ input_tokens: 40 }))
       else if (
         z
@@ -96,7 +105,10 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
       } else {
         const text =
           '# Project plan\n\nUse the confirmed web scope.\n\n## Steps\nBuild the web prototype.'
-        const events = modelEvents(text, mode === 'length' ? 'max_tokens' : 'end_turn')
+        const events = modelTool
+          ? modelToolEvents(modelTool.name, modelTool.input)
+          : modelEvents(text, mode === 'length' ? 'max_tokens' : 'end_turn')
+        modelTool = undefined
         response.writeHead(200, { 'Content-Type': 'text/event-stream' })
         response.end(
           events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
@@ -111,17 +123,31 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
   const upstreamUrl = `http://127.0.0.1:${address.port}`
   const secret = randomBytes(32).toString('hex'),
     subject = randomUUID()
+  let base = ''
+  const transport: typeof fetch = (input, init) => {
+    const url = new URL(String(input))
+    return fetch(
+      url.hostname === 'model.fixture.invalid' ? new URL(url.pathname, upstreamUrl) : input,
+      init
+    )
+  }
+  const proxy = await createOfficialProxyHttpFixture({
+    coreUrl: memory.url,
+    transport
+  })
   const environment = {
     ...fixtureEnvironment(database.runtimeUrl, secret),
     PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
     PROJECT_ASSISTANT_MODEL: MODEL,
     PROJECT_ASSISTANT_ANTHROPIC_BASE_URL: 'https://model.fixture.invalid/v1',
-    PROJECT_ASSISTANT_MEMORY_URL: memory.url,
-    PROJECT_ASSISTANT_MEMORY_API_KEY: 'fixture-key',
-    PROJECT_ASSISTANT_MEMORY_SERVICE_ID: 'composition-fixture',
-    ...(options.semanticProtocol
-      ? { PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' }
-      : {}),
+    PROJECT_ASSISTANT_TENCENT_CORE_URL: memory.url,
+    PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_URL: memory.url,
+    PROJECT_ASSISTANT_TENCENT_PROXY_URL: proxy.url,
+    PROJECT_ASSISTANT_TENCENT_CORE_KEY: 'c'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_ADMIN_USER_KEY: 'a'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_KNOWLEDGE_KEY: 'k'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_IDENTITY_SEED: 's'.repeat(32),
+    PROJECT_ASSISTANT_TENCENT_SERVICE_ID: 'default',
     PROJECT_ASSISTANT_REALTIME_PUBLISH_URL: `${upstreamUrl}/api/broadcast`,
     PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY: 'fixture-publisher-key',
     PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP: 'true'
@@ -135,20 +161,20 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
         onWorkerFailure: () => {
           workerFailed = true
         },
-        modelTransport: (url, init) =>
-          fetch(new URL(new URL(String(url)).pathname, upstreamUrl), init)
+        modelTransport: transport
       }
     )
     const serverAddress = service.server.address()
     if (!serverAddress || typeof serverAddress === 'string')
       throw new Error('Expected service listener')
-    const base = `http://127.0.0.1:${serverAddress.port}`
+    base = `http://127.0.0.1:${serverAddress.port}`
     const token = await fixtureToken(secret, subject)
     return {
       database,
       service,
       didWorkerFail: () => workerFailed,
       memory,
+      proxy,
       requests,
       broadcasts,
       base,
@@ -158,6 +184,9 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
       environment,
       setExtraction(value: typeof extract) {
         extract = value
+      },
+      setModelTool(name: string, input: unknown) {
+        modelTool = { name, input }
       },
       setModelMode(value: typeof mode) {
         mode = value
@@ -177,6 +206,7 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
         await new Promise<void>((resolve, reject) =>
           upstream.close((error) => (error ? reject(error) : resolve()))
         )
+        await proxy.close()
         await memory.close()
         await database.close()
       }
@@ -185,6 +215,7 @@ export async function createBackendHttpFixture(options: { semanticProtocol?: boo
     await service?.stop()
     upstream.closeAllConnections()
     await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    await proxy.close()
     await memory.close()
     await database.close()
     throw error
