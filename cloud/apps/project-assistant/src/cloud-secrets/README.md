@@ -20,7 +20,8 @@ The service stores AES-256-GCM ciphertext with the issuer, subject and name boun
 data. `PROJECT_ASSISTANT_SECRET_KEY` is a separate 64-character hexadecimal key in private operator
 configuration. Preserve this key across deployments and protect it separately from database
 backups; changing it prevents existing credentials from being decrypted. There is no plaintext
-credential read operation and an upload never overwrites an existing name.
+credential read operation and a legacy unnamed upload never overwrites an existing name. Submitting
+an existing service/account/type identity replaces that credential and its internal reference.
 
 Configure `PROJECT_ASSISTANT_SECRET_SERVER_NAME` to identify the execution host in the form. Using
 a credential additionally requires the isolated executor described in

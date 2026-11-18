@@ -184,7 +184,11 @@ export function createCloudSecrets(options: {
           if (value.state !== 'pending' || value.request.kind !== 'upload') fail('attempt-conflict')
           const name = value.request.credentialName
           const stored = await client.query(
-            'INSERT INTO project_assistant.cloud_credentials(issuer,subject,name,envelope,identity) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING name',
+            value.request.identity
+              ? `INSERT INTO project_assistant.cloud_credentials(issuer,subject,name,envelope,identity) VALUES($1,$2,$3,$4,$5)
+                 ON CONFLICT (issuer,subject,(identity->>'service'),(coalesce(identity->>'account','')),(identity->>'kind')) WHERE identity IS NOT NULL
+                 DO UPDATE SET name=EXCLUDED.name,envelope=EXCLUDED.envelope,created_at=clock_timestamp() RETURNING name`
+              : 'INSERT INTO project_assistant.cloud_credentials(issuer,subject,name,envelope,identity) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING name',
             [
               issuer,
               identity.subject,

@@ -278,6 +278,91 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(await later).toEqual({ status: 'unavailable', credentialName: 'mail' })
       expect(execute).toHaveBeenCalledTimes(1)
     })
+    it('replaces the saved value when the same credential identity is submitted again', async () => {
+      const executed: string[] = []
+      const domain = secrets({
+        execute: async (input) => {
+          executed.push(Buffer.from(input.value).toString())
+          return 'succeeded'
+        }
+      })
+      const turn = await active()
+      async function upload(value: string) {
+        const waiting = domain.forClaim(turn.claim).request(
+          {
+            service: 'https://git.cowithai.com/',
+            account: 'root',
+            kind: 'password',
+            reason: 'Replace expired GitLab login'
+          },
+          turn.controller.signal
+        )
+        const request = await pending(domain, turn.address)
+        ok(
+          await domain.submitSecret({
+            identity,
+            input: { ...turn.address, id: request.id, value }
+          })
+        )
+        const receipt = await waiting
+        expect(receipt.status).toBe('submitted')
+        return receipt.credentialName
+      }
+      const original = await upload('original-private-canary')
+      const replacement = await upload('replacement-private-canary')
+      expect(replacement).not.toBe(original)
+      expect(
+        await domain.forClaim(turn.claim).find({ service: 'git.cowithai.com', account: 'root' })
+      ).toEqual({
+        credentials: [
+          {
+            service: 'git.cowithai.com',
+            account: 'root',
+            kind: 'password',
+            credentialName: replacement
+          }
+        ],
+        more: false
+      })
+      expect(
+        (
+          await fixture.database.pool.query(
+            'SELECT name FROM project_assistant.cloud_credentials'
+          )
+        ).rows
+      ).toEqual([{ name: replacement }])
+      const using = domain.forClaim(turn.claim).use(
+        {
+          credentialName: replacement,
+          reason: 'Verify replacement',
+          program: '/usr/bin/example',
+          argv: [],
+          delivery: { kind: 'stdin' }
+        },
+        turn.controller.signal
+      )
+      const request = await pending(domain, turn.address)
+      ok(
+        await domain.resolveSecretRequest({
+          identity,
+          input: { ...turn.address, id: request.id, decision: 'approve' }
+        })
+      )
+      expect(await using).toEqual({ status: 'succeeded', credentialName: replacement })
+      expect(executed).toEqual(['replacement-private-canary'])
+      expect(
+        await domain.forClaim(turn.claim).use(
+          {
+            credentialName: original,
+            reason: 'Old reference must not survive replacement',
+            program: '/usr/bin/example',
+            argv: [],
+            delivery: { kind: 'stdin' }
+          },
+          turn.controller.signal
+        )
+      ).toEqual({ status: 'missing', credentialName: original })
+    })
     it('rejects expired leases and cancelled attempts before a form can store a credential', async () => {
       const domain = secrets(),
         turn = await active()
