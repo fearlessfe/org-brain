@@ -48,7 +48,14 @@ export const CloudSecretUploadDetailsSchema = z
   })
   .strict()
 export const CloudSecretUseDetailsSchema = CloudSecretUploadDetailsSchema.extend({
-  program: CommandText.min(1).refine((value) => value.startsWith('/')),
+  program: z
+    .string()
+    .min(1)
+    .max(4096)
+    .regex(/^\/[^\p{Cc}\p{Cf}\u2028\u2029]*$/u)
+    .describe(
+      'Absolute executable path in the cloud sandbox, such as /bin/sh. Bare names such as sh are invalid.'
+    ),
   argv: z.array(CommandText).max(64),
   delivery: CloudSecretDeliverySchema
 }).strict()

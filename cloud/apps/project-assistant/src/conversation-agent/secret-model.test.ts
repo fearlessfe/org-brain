@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { z } from 'zod'
 import { createMastraModelPort } from './mastra-model.js'
 import {
   configuration,
@@ -269,6 +270,17 @@ it('keeps full command validation while adapting only BigModel Unicode schema pa
   expect(sent).toContain('eager_input_streaming')
   expect(sent).toContain('^[a-z0-9][a-z0-9._-]*$')
   expect(sent).not.toContain('"pattern":"^[^')
+  expect(sent).not.toContain('"pattern":"^\\\\/[^')
+  const sentRequest = z
+    .object({
+      tools: z.array(z.object({ name: z.string(), input_schema: z.unknown() }))
+    })
+    .parse(capture.requests[0]?.body)
+  expect(
+    sentRequest.tools.find((tool) => tool.name === 'orca_use_secret')?.input_schema
+  ).toMatchObject({
+    properties: { program: { type: 'string', pattern: '^\\/' } }
+  })
   expect(
     CloudSecretUseDetailsSchema.safeParse({
       credentialName: 'mail',

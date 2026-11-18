@@ -77,8 +77,11 @@ function bigModelSchema(value: unknown): unknown {
   const result = Object.fromEntries(
     Object.entries(fields).map(([key, child]) => [key, bigModelSchema(child)])
   )
-  if (fields.pattern === '^[^\\p{Cc}\\p{Cf}\\u2028\\u2029]*$') {
-    delete result.pattern
+  const commandPattern = '^[^\\p{Cc}\\p{Cf}\\u2028\\u2029]*$'
+  const executablePattern = '^\\/[^\\p{Cc}\\p{Cf}\\u2028\\u2029]*$'
+  if (fields.pattern === commandPattern || fields.pattern === executablePattern) {
+    if (fields.pattern === executablePattern) result.pattern = '^\\/'
+    else delete result.pattern
     const description = typeof fields.description === 'string' ? `${fields.description}. ` : ''
     result.description = `${description}Server validates pattern: ${fields.pattern}`
   }
