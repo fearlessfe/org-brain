@@ -17,3 +17,23 @@ The deployed default uses official BM25 retrieval with `embedding.provider: none
 The previous custom wiki/repository synchronization and memory panel gateway are retired. Manage optional assets in the official Hub. Business message withdrawal, room deletion and context changes do not themselves erase memory captured by the official service; use the official memory lifecycle operations when memory deletion is needed.
 
 For acceptance, complete a cloud answer, read the resulting conversation from Core, then ask a new room in the same workspace about the prior fact. Inspect the official service state as well as the answer. Do not infer successful capture or recall from `/health` or an identity mapping alone.
+
+## Connecting a repository from the workspace agent
+
+Apply migration 022 and grant the runtime role SELECT, INSERT and UPDATE on
+`project_assistant.code_graph_bindings`. The official Hub image serves the panel on
+port 8125 alongside Knowledge on port 8424. The cloud service derives that internal
+panel address for the standard deployment. Set `PROJECT_ASSISTANT_TENCENT_PANEL_URL`
+to the panel origin if the deployment uses a different address or port.
+
+In the workspace agent chat, the workspace owner can ask “Connect
+https://git.example.com/team/project.git on branch main”. The agent queues the
+request. The cloud worker resumes queued work after restart, registers the
+repository in Hub, waits for indexing, then allocates the graph and verifies that
+the workspace agent can see it. Ask the agent to list repositories for the current
+status. A failed index can be retried by requesting the same repository and branch
+after correcting repository access. Code questions use Hub's explore API with the
+current user's key and the workspace agent's current assignments, including graphs
+assigned through Hub. A private repository can use an SSH deploy key: ask the agent
+for the Hub public key, grant that key read access in the Git host, then connect
+the repository's SSH URL and branch.

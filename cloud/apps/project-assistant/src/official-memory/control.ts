@@ -10,7 +10,7 @@ import { requireProject } from '../project-domain/project-access.js'
 import { domainResult, fail } from '../project-domain/domain-error.js'
 import { officialMemoryStatus } from './workspace-status.js'
 
-export function createOfficialMemoryControl(options: { pool: Pool }) {
+export function createOfficialMemoryControl(options: { pool: Pool; codeGraph?: boolean }) {
   return {
     status(input: { identity: Identity; projectId: string }) {
       return domainResult(() =>
@@ -20,7 +20,7 @@ export function createOfficialMemoryControl(options: { pool: Pool }) {
             identity: input.identity,
             projectId: ProjectIdSchema.parse(input.projectId)
           })
-          return officialMemoryStatus(client, input.projectId)
+          return officialMemoryStatus(client, input.projectId, options.codeGraph)
         })
       )
     },

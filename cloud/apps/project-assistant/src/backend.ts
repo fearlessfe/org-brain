@@ -1,3 +1,5 @@
+import { createCodeGraphWorker } from './official-memory/code-graph-bindings.js'
+import { memoryPanelUrl } from './official-memory/code-graph-panel.js'
 import { createUserRequestStore } from './user-requests/request-store.js'
 import { createUserRequests } from './user-requests/user-requests.js'
 import { createOfficialServiceClient } from './official-memory/service-client.js'
@@ -70,7 +72,13 @@ export function createProjectAssistantBackend(options: {
   const officialServices = config.officialMemory
     ? createOfficialServiceClient(config.officialMemory)
     : undefined
-  const officialControl = officialServices ? createOfficialMemoryControl({ pool }) : undefined
+  const panelUrl = config.officialMemory && memoryPanelUrl(config.officialMemory)
+  const officialControl = officialServices
+    ? createOfficialMemoryControl({
+        pool,
+        codeGraph: Boolean(panelUrl && config.model.kind === 'enabled')
+      })
+    : undefined
   const verifier = createSupabaseIdentityVerifier(config.identity)
   const domain = createProjectDomain({
     pool,
@@ -118,7 +126,7 @@ export function createProjectAssistantBackend(options: {
           retryTurn: () => domainResult(async () => fail('unsupported-capability'))
         }
   const workers: Array<{
-    name: 'generation' | 'publisher' | 'conversation-checkpoints'
+    name: 'generation' | 'publisher' | 'conversation-checkpoints' | 'code-graph-bindings'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
   const runTurn = createBackendGeneration({
@@ -148,6 +156,16 @@ export function createProjectAssistantBackend(options: {
       })
     })
   if (config.model.kind === 'enabled') {
+    if (panelUrl && officialServices && config.officialMemory)
+      workers.push({
+        name: 'code-graph-bindings',
+        run: createCodeGraphWorker({
+          pool,
+          url: panelUrl,
+          config: config.officialMemory,
+          services: officialServices
+        })
+      })
     const configuration = config.model.configuration
     workers.push({
       name: 'conversation-checkpoints',

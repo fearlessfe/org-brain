@@ -133,5 +133,11 @@ export const migrations: readonly Migration[] = [
     name: 'user-requests',
     checksum: '56e16aefcf7faaa0a7dcb9782060ef7f81427038d49e953d43495db13fd54f73',
     sql: readFileSync(new URL('./sql/021-user-requests.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 22,
+    name: 'code-graph-bindings',
+    checksum: 'b526913ad3d068a8297a0dc66a3e14acd7da7f9d75c06a0aa691d658324198a0',
+    sql: readFileSync(new URL('./sql/022-code-graph-bindings.sql', import.meta.url), 'utf8')
   }
 ]

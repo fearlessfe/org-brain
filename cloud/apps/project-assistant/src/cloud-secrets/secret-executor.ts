@@ -1,3 +1,4 @@
+import { readBoundedJsonResponse } from '../http/bounded-json-response.js'
 import { GitLabProjectPageSchema } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 
@@ -31,26 +32,6 @@ const ConfigurationSchema = z.object({
   key: z.string().min(32).max(1024),
   timeoutMs: z.number().int().min(1000).max(60_000).default(45_000)
 })
-
-async function readReceipt(response: Response, limit: number): Promise<unknown> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('Missing executor receipt')
-  const chunks: Uint8Array[] = []
-  let bytes = 0
-  try {
-    for (;;) {
-      const result = await reader.read()
-      if (result.done) break
-      bytes += result.value.byteLength
-      if (bytes > limit) throw new Error('Invalid executor receipt')
-      chunks.push(result.value)
-    }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } finally {
-    await reader.cancel().catch(() => undefined)
-    reader.releaseLock()
-  }
-}
 
 export function createCloudSecretExecutor(options: {
   url: string
@@ -104,7 +85,7 @@ export function createCloudSecretExecutor(options: {
             : 'unverifiable'
         }
       }
-      return await readReceipt(response, limit)
+      return await readBoundedJsonResponse(response, limit)
     } finally {
       bytes.fill(0)
     }

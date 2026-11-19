@@ -4,9 +4,14 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 
-export async function officialMemoryStatus(client: PoolClient, projectId: string) {
+export async function officialMemoryStatus(
+  client: PoolClient,
+  projectId: string,
+  codeGraph = false
+) {
   const rows = await client.query(
-    `SELECT c.id AS "conversationId",t.task_id FROM project_assistant.conversations c
+    `SELECT c.id AS "conversationId",t.task_id,
+      c.resource_id = 'project-assistant:workspace-agent:' || c.project_id::text AS workspace_agent FROM project_assistant.conversations c
     LEFT JOIN project_assistant.tencent_proxy_tasks t ON t.conversation_id=c.id
     WHERE c.project_id=$1 ORDER BY c.id`,
     [projectId]
@@ -25,7 +30,7 @@ export async function officialMemoryStatus(client: PoolClient, projectId: string
         chatMemory: Boolean(row.task_id),
         skill: false,
         wiki: false,
-        codeGraph: false
+        codeGraph: Boolean(codeGraph && row.task_id && row.workspace_agent)
       }
     }))
   })

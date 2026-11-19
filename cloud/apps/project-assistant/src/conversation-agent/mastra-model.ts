@@ -1,3 +1,7 @@
+import {
+  codeGraphToolCatalog,
+  type createCodeGraphTools
+} from '../official-memory/code-graph-tools.js'
 import { askUserToolCatalog, createAskUserTool } from '../user-requests/model-tool.js'
 import type { UserRequests } from '../user-requests/user-requests.js'
 import { z } from 'zod'
@@ -51,15 +55,19 @@ export function modelAgent(options: {
   format: 'text' | 'structured'
   askUserTools?: ReturnType<typeof createAskUserTool>
   secretTools?: ReturnType<typeof createCloudSecretModelTools>
+  repositoryTools?: ReturnType<typeof createCodeGraphTools>
   readTools?: ReturnType<typeof createTencentReadTools>
 }) {
   const { input, configuration, transport, controller, format } = options
   const executed = () => [
     ...(options.askUserTools?.executed ?? []),
     ...(options.secretTools?.executed ?? []),
-    ...(options.readTools?.executed ?? [])
+    ...(options.readTools?.executed ?? []),
+    ...(options.repositoryTools?.executed ?? [])
   ]
-  const withTools = Boolean(options.askUserTools || options.secretTools || options.readTools)
+  const withTools = Boolean(
+    options.askUserTools || options.secretTools || options.readTools || options.repositoryTools
+  )
   const provider = createAnthropic({
     apiKey: configuration.apiKey,
     baseURL: configuration.baseUrl,
@@ -72,7 +80,8 @@ export function modelAgent(options: {
           catalog: [
             ...(options.askUserTools ? askUserToolCatalog(input.model) : []),
             ...(options.secretTools ? cloudSecretToolCatalog(input.model) : []),
-            ...(options.readTools ? tencentReadToolCatalog(input.model) : [])
+            ...(options.readTools ? tencentReadToolCatalog(input.model) : []),
+            ...(options.repositoryTools ? codeGraphToolCatalog(input.model) : [])
           ],
           receiptSchema: z.union([
             AskUserResultSchema,
@@ -101,7 +110,8 @@ export function modelAgent(options: {
           tools: {
             ...options.askUserTools?.tools,
             ...options.secretTools?.tools,
-            ...options.readTools?.tools
+            ...options.readTools?.tools,
+            ...options.repositoryTools?.tools
           }
         }
       : {})
@@ -151,6 +161,7 @@ export function createMastraModelPort(options: {
   }
   askUserSession?: () => ReturnType<UserRequests['forClaim']> | undefined
   secretSession?: () => CloudSecretToolSession | undefined
+  repositoryTools?: (signal: AbortSignal) => ReturnType<typeof createCodeGraphTools>
   readTools?: (signal: AbortSignal) => ReturnType<typeof createTencentReadTools>
 }): ModelPort {
   const conversation = ConversationSchema.parse(options.conversation)
@@ -215,12 +226,16 @@ export function createMastraModelPort(options: {
         ...request,
         configuration,
         transport,
-        ...(options.askUserSession?.() || options.secretSession?.() || options.readTools
+        ...(options.askUserSession?.() ||
+        options.secretSession?.() ||
+        options.readTools ||
+        options.repositoryTools
           ? {
               tools: [
                 ...(options.askUserSession?.() ? askUserToolCatalog(configuration.model) : []),
                 ...(options.secretSession?.() ? cloudSecretToolCatalog(configuration.model) : []),
-                ...(options.readTools ? tencentReadToolCatalog(configuration.model) : [])
+                ...(options.readTools ? tencentReadToolCatalog(configuration.model) : []),
+                ...(options.repositoryTools ? codeGraphToolCatalog(configuration.model) : [])
               ]
             }
           : {})
@@ -269,13 +284,16 @@ export function createMastraModelPort(options: {
           controller,
           format: 'text',
           ...(askUserSession ? { askUserTools: createAskUserTool(askUserSession, signal) } : {}),
+          ...(options.repositoryTools ? { repositoryTools: options.repositoryTools(signal) } : {}),
           ...(options.readTools ? { readTools: options.readTools(signal) } : {}),
           ...(secretSession
             ? { secretTools: createCloudSecretModelTools(secretSession, signal) }
             : {})
         }).stream(agentMessages(input), {
           ...executionOptions(conversation, signal, input),
-          ...(askUserSession || secretSession || options.readTools ? { maxSteps: 8 } : {})
+          ...(askUserSession || secretSession || options.readTools || options.repositoryTools
+            ? { maxSteps: 8 }
+            : {})
         })
         let finished = false
         let step = 0

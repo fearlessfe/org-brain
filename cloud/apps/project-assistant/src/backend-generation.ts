@@ -1,3 +1,6 @@
+import { codeGraphSession } from './official-memory/code-graph-bindings.js'
+import { createCodeGraphPanel, memoryPanelUrl } from './official-memory/code-graph-panel.js'
+import { createCodeGraphTools } from './official-memory/code-graph-tools.js'
 import type { UserRequests } from './user-requests/user-requests.js'
 import { ensureTencentBinding, type TencentBinding } from './official-memory/workspace-identity.js'
 import { createOfficialModelPort } from './official-memory/model-routing.js'
@@ -80,6 +83,9 @@ export function createBackendGeneration(options: {
           conversation: ConversationSchema.parse(conversation),
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
+          workspaceAgentChat:
+            record.turn.mode.kind === 'chat' &&
+            conversation.resourceId === `project-assistant:workspace-agent:${record.projectId}`,
           secretInteractions:
             enabled.rows[0]?.secret_interactions === true &&
             record.turn.mode.kind === 'chat' &&
@@ -118,9 +124,28 @@ export function createBackendGeneration(options: {
         secretSession: () => secretSession,
         askUserSession: () => askUserSession
       }
+      const panelUrl = memoryPanelUrl(official.config)
       const model = createOfficialModelPort({
         ...modelOptions,
         officialConfig: official.config,
+        ...(panelUrl && binding.workspaceAgentChat
+          ? {
+              repositoryTools: (signal: AbortSignal) => {
+                if (!memoryBinding || !activeClaim)
+                  throw new Error('Repository session unavailable')
+                const panel = createCodeGraphPanel({
+                  url: panelUrl,
+                  config: official.config,
+                  ...memoryBinding,
+                  signal
+                })
+                return createCodeGraphTools(
+                  codeGraphSession(options.pool, activeClaim, panel),
+                  signal
+                )
+              }
+            }
+          : {}),
         binding: () => memoryBinding
       })
       const assembler = createContextSnapshotPort({
