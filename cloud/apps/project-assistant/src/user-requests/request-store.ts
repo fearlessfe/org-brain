@@ -57,12 +57,10 @@ export function createUserRequestStore(options: {
       write: true
     })
     if (record.turn.requestedBy !== identity.subject) fail('not-found')
-    if (
-      record.turn.attempt.id !== address.expectedAttemptId ||
-      !isActive(record.turn.attempt.state) ||
-      !record.leaseLive
-    )
-      fail('attempt-conflict')
+    if (record.turn.attempt.id !== address.expectedAttemptId) fail('attempt-conflict')
+    // A queued attempt has no worker lease and cannot have a pending form yet.
+    if (!id && record.turn.attempt.state.kind === 'queued') return null
+    if (!isActive(record.turn.attempt.state) || !record.leaseLive) fail('attempt-conflict')
     const found = await client.query<Record<string, unknown>>(
       `SELECT id,generation,worker_id,request,state,receipt,expires_at<=clock_timestamp() AS expired
        FROM project_assistant.user_requests WHERE issuer=$1 AND subject=$2 AND turn_id=$3 AND attempt_id=$4

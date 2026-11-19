@@ -4,7 +4,6 @@ import {
   type UserRequest
 } from '@orca-cloud/project-assistant-contract'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
-import { isActiveTurn } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantSecretDialog } from './AssistantSecretDialog'
 import { AssistantQuestion } from './AssistantQuestion'
@@ -27,7 +26,7 @@ export function AssistantUserRequest({
     state.userRequestCapability?.kind === 'ready' && state.userRequestCapability.value.questions
   if (
     !turn ||
-    !isActiveTurn(turn) ||
+    (turn.attempt.state.kind !== 'extracting' && turn.attempt.state.kind !== 'streaming') ||
     (!generic &&
       (state.secretCapability?.kind !== 'ready' ||
         !state.secretCapability.value.input ||

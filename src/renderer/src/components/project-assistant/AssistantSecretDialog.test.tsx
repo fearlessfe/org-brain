@@ -234,7 +234,13 @@ function cloudState(): AssistantState {
         nextCursor: null
       }
     },
-    turn: { turn, text: '', sequence: 0, savedContextVersion: null, streamError: null }
+    turn: {
+      turn: { ...turn, attempt: { ...turn.attempt, state: { kind: 'extracting' } } },
+      text: '',
+      sequence: 0,
+      savedContextVersion: null,
+      streamError: null
+    }
   }
 }
 

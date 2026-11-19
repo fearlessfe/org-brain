@@ -40,14 +40,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
     })
     async function active() {
       const { turn } = await fixture.queued()
-      const claim = ok(
-        await fixture.domain.claim({
-          identity,
-          turnId: turn.id,
-          workerId: 'questions',
-          leaseMs: 300_000
-        })
-      )
       const store = createUserRequestStore({
         pool: fixture.database.applicationPool,
         issuer: identity.issuer,
@@ -60,6 +52,17 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         credentialUse: false
       })
       const address = { turnId: turn.id, expectedAttemptId: turn.attempt.id }
+      expect(ok(await domain.getUserRequest({ identity, input: address }))).toEqual({
+        request: null
+      })
+      const claim = ok(
+        await fixture.domain.claim({
+          identity,
+          turnId: turn.id,
+          workerId: 'questions',
+          leaseMs: 300_000
+        })
+      )
       const waiting = domain.forClaim(claim)(details, controller.signal)
       const request = await vi.waitFor(async () => {
         const request = ok(await domain.getUserRequest({ identity, input: address })).request

@@ -63,8 +63,21 @@ it.each(['attempt-conflict', 'not-found', 'cancelled'] as const)(
       .mockResolvedValue({ kind: 'error', error: { code, message: code, retryable: false } })
     const reconnect = vi.spyOn(currentStore, 'reconnect').mockResolvedValue()
     vi.useFakeTimers()
+    const view = render(
+      <AssistantUserRequest store={currentStore} state={currentStore.getState()} />
+    )
+    expect(pending).not.toHaveBeenCalled()
     await act(async () => {
-      render(<AssistantUserRequest store={currentStore} state={currentStore.getState()} />)
+      fixture.emitTurn(
+        ok({
+          contractVersion: 1,
+          turnId: turn.id,
+          attemptId: turn.attempt.id,
+          sequence: 1,
+          event: { kind: 'state', state: { kind: 'extracting' } }
+        })
+      )
+      view.rerender(<AssistantUserRequest store={currentStore} state={currentStore.getState()} />)
     })
     expect(screen.getByRole('radio', { name: 'Web' })).toBeEnabled()
     await act(async () => {
