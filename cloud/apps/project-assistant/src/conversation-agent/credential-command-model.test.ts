@@ -72,6 +72,9 @@ it.each([
       configuration,
       transport: capture.transport,
       secretSession: () => ({
+        projects: async () => {
+          throw new Error('Unexpected GitLab search')
+        },
         find: async () => ({ credentials: [], more: false }),
         request: async () => {
           throw new Error('Unexpected credential collection')

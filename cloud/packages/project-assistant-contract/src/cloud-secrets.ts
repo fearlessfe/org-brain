@@ -104,9 +104,56 @@ export const CloudSecretReceiptSchema = z
     ])
   })
   .strict()
+export const GitLabProjectSearchSchema = z
+  .object({
+    credentialName: CloudCredentialNameSchema,
+    search: CommandText.max(160).describe(
+      'Project name or namespace, empty to list visible projects.'
+    ),
+    page: z.number().int().min(1).max(999999)
+  })
+  .strict()
+
+export const GitLabProjectPageSchema = z.discriminatedUnion('status', [
+  z
+    .object({
+      status: z.literal('listed'),
+      projects: z
+        .array(
+          z
+            .object({
+              name: CommandText.min(1).max(255),
+              path: CommandText.min(1).max(512),
+              url: z.string().url().max(550)
+            })
+            .strict()
+            .refine((project) => project.url === 'https://git.cowithai.com/' + project.path)
+        )
+        .max(20),
+      more: z.boolean()
+    })
+    .strict(),
+  z
+    .object({
+      status: z.enum([
+        'unauthorized',
+        'forbidden',
+        'rate_limited',
+        'service_error',
+        'connection_failed',
+        'token_required'
+      ])
+    })
+    .strict()
+])
+export const GitLabProjectSearchResultSchema = z.union([
+  GitLabProjectPageSchema,
+  CloudSecretReceiptSchema
+])
 export const CloudSecretToolResultSchema = z.union([
   CloudSecretReceiptSchema,
-  CloudCredentialLookupResultSchema
+  CloudCredentialLookupResultSchema,
+  GitLabProjectPageSchema
 ])
 export const SecretOperationSchemas = {
   getSecretCapability: {

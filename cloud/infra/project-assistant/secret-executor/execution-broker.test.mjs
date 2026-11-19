@@ -146,3 +146,26 @@ test('client disconnection aborts the execution without returning process output
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('only the fixed project reader can return a project page', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'orca-project-reader-'))
+  const result = { status: 'listed', projects: [], more: false }
+  let calls = 0
+  const instance = await broker(directory, async (_execution, _config, _signal, projectSearch) => {
+    assert.equal(projectSearch, true)
+    calls++
+    return { status: 'succeeded', result }
+  })
+  try {
+    const url = new URL('/gitlab-projects', instance.url)
+    assert.equal((await request(url)).status, 400)
+    const payload = body()
+    payload.command.argv = ['/opt/orca/gitlab-projects.mjs', 'git.cowithai.com', 'orca', '1']
+    assert.deepEqual((await (await request(url, payload)).json()).result, result)
+    assert.equal((await (await request(url, payload)).json()).result, undefined)
+    assert.equal(calls, 1)
+  } finally {
+    await instance.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

@@ -25,7 +25,14 @@ describe('provider token counter', () => {
       conversation,
       configuration,
       transport: capture.transport,
-      secretSession: () => ({ request: unused, use: unused, find: unused })
+      secretSession: () => ({
+        projects: async () => {
+          throw new Error('Unexpected GitLab search')
+        },
+        request: unused,
+        use: unused,
+        find: unused
+      })
     })
     expect(await port.countTokens({ input: snapshot().input, signal: signal() })).toMatchObject({
       kind: 'ok',

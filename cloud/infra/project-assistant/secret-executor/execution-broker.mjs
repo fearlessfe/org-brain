@@ -7,6 +7,7 @@ import {
   MAX_EXECUTION_BODY_BYTES,
   parseExecution
 } from './execution-protocol.mjs'
+import { isProjectSearch } from './gitlab-projects.mjs'
 import { executeSandbox } from './docker-sandbox.mjs'
 
 const statuses = new Set(['succeeded', 'failed', 'unavailable', 'unverifiable'])
@@ -27,10 +28,10 @@ export async function createExecutionBroker(configuration, { execute = executeSa
     const expected = Buffer.from('Bearer ' + configuration.key)
     return supplied.length === expected.length && timingSafeEqual(supplied, expected)
   }
-  function receipt(response, status, code = 200) {
+  function receipt(response, status, code = 200, result) {
     if (response.destroyed || response.writableEnded) return
     response.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-    response.end(JSON.stringify({ protocol: EXECUTOR_PROTOCOL, status }))
+    response.end(JSON.stringify({ protocol: EXECUTOR_PROTOCOL, status, result }))
   }
   async function executionBody(request) {
     let bytes = 0
@@ -113,7 +114,7 @@ export async function createExecutionBroker(configuration, { execute = executeSa
     }
     if (
       request.method !== 'POST' ||
-      request.url !== '/execute' ||
+      (request.url !== '/execute' && request.url !== '/gitlab-projects') ||
       request.headers['content-type']?.split(';')[0] !== 'application/json'
     ) {
       receipt(response, 'unavailable', 400)
@@ -133,13 +134,27 @@ export async function createExecutionBroker(configuration, { execute = executeSa
     let execution
     try {
       execution = await executionBody(request)
+      const projectSearch = request.url === '/gitlab-projects'
+      if (projectSearch && !isProjectSearch(execution.command)) {
+        receipt(response, 'unavailable', 400)
+        return
+      }
       const operation = await reserveOperation(execution.operationId)
       if (operation.status !== 'reserved') {
         receipt(response, operation.status)
         return
       }
-      const result = await execute(execution, configuration, controller.signal)
-      receipt(response, await writeOperationReceipt(operation.path, result))
+      const result = await execute(execution, configuration, controller.signal, projectSearch)
+      const status = await writeOperationReceipt(
+        operation.path,
+        typeof result === 'string' ? result : result.status
+      )
+      receipt(
+        response,
+        status,
+        200,
+        projectSearch && status === 'succeeded' ? result.result : undefined
+      )
     } catch {
       receipt(response, 'unavailable', 400)
     } finally {

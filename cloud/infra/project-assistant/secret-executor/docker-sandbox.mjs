@@ -1,13 +1,21 @@
 import { spawn } from 'node:child_process'
 
-function command(args, input, signal, timeoutMs) {
+function command(args, input, signal, timeoutMs, capture = false) {
   return new Promise((resolve) => {
-    const child = spawn('docker', args, { shell: false, stdio: ['pipe', 'ignore', 'ignore'] })
+    const child = spawn('docker', args, {
+      shell: false,
+      stdio: ['pipe', capture ? 'pipe' : 'ignore', 'ignore']
+    })
     let stopped = false
     const stop = () => {
       stopped = true
       child.kill('SIGKILL')
     }
+    let output = ''
+    child.stdout?.setEncoding('utf8').on('data', (chunk) => {
+      if (output.length + chunk.length > 65536) stop()
+      else output += chunk
+    })
     const timer = setTimeout(stop, timeoutMs)
     signal?.addEventListener('abort', stop, { once: true })
     if (signal?.aborted) stop()
@@ -21,12 +29,12 @@ function command(args, input, signal, timeoutMs) {
       finished = true
       clearTimeout(timer)
       signal?.removeEventListener('abort', stop)
-      resolve({ code, stopped })
+      resolve({ code, stopped, output })
     }
   })
 }
 
-export function sandboxCreateArguments({ name, image, network }) {
+export function sandboxCreateArguments({ name, image, network, projectSearch = false }) {
   return [
     'create',
     '--interactive',
@@ -59,17 +67,20 @@ export function sandboxCreateArguments({ name, image, network }) {
     '/work',
     '--log-driver',
     'none',
-    image
+    ...(projectSearch
+      ? ['--entrypoint', '/usr/local/bin/node', image, '/opt/orca/gitlab-projects.mjs']
+      : [image])
   ]
 }
 
-export async function executeSandbox(execution, config, signal) {
+export async function executeSandbox(execution, config, signal, projectSearch = false) {
   const name = 'orca-secret-' + execution.operationId.toLowerCase()
   if (signal.aborted) return 'unavailable'
   let status = 'unverifiable'
+  let result
   try {
     const created = await command(
-      sandboxCreateArguments({ name, image: config.image, network: config.network }),
+      sandboxCreateArguments({ name, image: config.image, network: config.network, projectSearch }),
       undefined,
       signal,
       10_000
@@ -87,15 +98,17 @@ export async function executeSandbox(execution, config, signal) {
       ['start', '--attach', '--interactive', name],
       payload,
       signal,
-      config.timeoutMs
+      config.timeoutMs,
+      projectSearch
     )
     status =
       ran.stopped || signal.aborted ? 'unverifiable' : ran.code === 0 ? 'succeeded' : 'failed'
+    if (projectSearch && status === 'succeeded') result = JSON.parse(ran.output)
   } catch {
     status = 'unverifiable'
   } finally {
     const removed = await command(['rm', '--force', name], undefined, undefined, 5000)
     if (removed.code !== 0) status = 'unverifiable'
   }
-  return status
+  return result && status === 'succeeded' ? { status, result } : status
 }

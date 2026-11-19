@@ -184,6 +184,70 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         domain.forClaim(later.claim).find({ service: 'git.cowithai.com' })
       ).rejects.toThrow()
     })
+    it('shares only the approved GitLab page for the current owner and service', async () => {
+      const page = {
+        status: 'listed' as const,
+        projects: [
+          { name: 'Orca', path: 'group/orca', url: 'https://git.cowithai.com/group/orca' }
+        ],
+        more: false
+      }
+      const projects = vi.fn<NonNullable<CloudSecretExecutor['projects']>>(async (input) => {
+        expect(input.command.argv).toEqual([
+          '/opt/orca/gitlab-projects.mjs',
+          'git.cowithai.com',
+          'orca',
+          '1'
+        ])
+        expect(Buffer.from(input.value).toString()).toBe('synthetic-read-token')
+        return page
+      })
+      const domain = secrets({
+        projects,
+        execute: async () => {
+          throw new Error('Unexpected arbitrary command')
+        }
+      })
+      const turn = await active()
+      const session = domain.forClaim(turn.claim)
+      for (const service of ['other.test', 'git.cowithai.com']) {
+        const upload = session.request(
+          { service, kind: 'token', reason: 'Find repositories' },
+          turn.controller.signal
+        )
+        const form = await pending(domain, turn.address)
+        ok(
+          await domain.submitSecret({
+            identity,
+            input: { ...turn.address, id: form.id, value: 'synthetic-read-token' }
+          })
+        )
+        const { credentialName } = await upload
+        const input = { credentialName, search: 'orca', page: 1 }
+        if (service === 'other.test') {
+          expect(await session.projects(input, turn.controller.signal)).toEqual({
+            status: 'token_required'
+          })
+          continue
+        }
+        for (const decision of ['cancel', 'approve'] as const) {
+          const read = session.projects(input, turn.controller.signal)
+          const confirm = await pending(domain, turn.address)
+          expect(confirm.reason).toContain('share')
+          expect(projects).not.toHaveBeenCalled()
+          ok(
+            await domain.resolveSecretRequest({
+              identity,
+              input: { ...turn.address, id: confirm.id, decision }
+            })
+          )
+          expect(await read).toEqual(
+            decision === 'cancel' ? { status: 'cancelled', credentialName } : page
+          )
+        }
+      }
+      expect(projects).toHaveBeenCalledTimes(1)
+    })
     it('requires a single owner approval and gives the executor bytes without returning them', async () => {
       const executed: unknown[] = []
       const execute = vi.fn<CloudSecretExecutor['execute']>(async (input) => {
@@ -325,11 +389,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         more: false
       })
       expect(
-        (
-          await fixture.database.pool.query(
-            'SELECT name FROM project_assistant.cloud_credentials'
-          )
-        ).rows
+        (await fixture.database.pool.query('SELECT name FROM project_assistant.cloud_credentials'))
+          .rows
       ).toEqual([{ name: replacement }])
       const using = domain.forClaim(turn.claim).use(
         {

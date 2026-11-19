@@ -134,3 +134,24 @@ it('does not return oversized responses, unexpected fields or broker error detai
     expect(await executor.execute(execution())).toBe('unverifiable')
   }
 })
+
+it('reads project data only from the dedicated endpoint and rejects old status-only replies', async () => {
+  const result = { status: 'listed', projects: [], more: false }
+  const protocol = 'orca-cloud-secret-executor-v1'
+  const inputs = [
+    { protocol, status: 'succeeded', result },
+    { protocol, status: 'succeeded' },
+    { protocol, status: 'succeeded', result: { ...result, stdout: canary } }
+  ]
+  const executor = createCloudSecretExecutor({
+    url: 'http://127.0.0.1:4325',
+    key,
+    transport: async (url) => {
+      expect(String(url)).toBe('http://127.0.0.1:4325/gitlab-projects')
+      return Response.json(inputs.shift())
+    }
+  })
+  expect(await executor.projects?.(execution())).toEqual(result)
+  expect(await executor.projects?.(execution())).toBeUndefined()
+  expect(await executor.projects?.(execution())).toBeUndefined()
+})

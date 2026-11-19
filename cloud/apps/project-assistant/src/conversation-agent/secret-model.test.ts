@@ -102,6 +102,9 @@ it.each([false, true])(
       configuration,
       transport: capture.transport,
       secretSession: () => ({
+        projects: async () => {
+          throw new Error('Unexpected GitLab search')
+        },
         find: async () => ({ credentials: [], more: false }),
         request: async (input) => {
           requested.push(input)
@@ -164,6 +167,9 @@ it('continues from a real metadata lookup with internal references and no secret
     configuration,
     transport: capture.transport,
     secretSession: () => ({
+      projects: async () => {
+        throw new Error('Unexpected GitLab search')
+      },
       find: async (input) => {
         found.push(input)
         return { credentials: [{ ...query, kind: 'password', credentialName }], more: false }
@@ -186,6 +192,46 @@ it('continues from a real metadata lookup with internal references and no secret
   expect(found).toEqual([query])
   expect(capture.requests).toHaveLength(2)
   expect(JSON.stringify(capture.requests[1]?.body)).toContain(credentialName)
+})
+
+it('returns GitLab search results to the next model step', async () => {
+  const query = { credentialName, search: 'orca', page: 1 }
+  const page = {
+    status: 'listed' as const,
+    projects: [{ name: 'Orca', path: 'team/orca', url: 'https://git.cowithai.com/team/orca' }],
+    more: false
+  }
+  let calls = 0
+  const capture = captureTransport(() =>
+    ++calls === 1
+      ? toolResponse(false, 'orca_find_gitlab_projects', query)
+      : streamResponse(modelEvents('Found team/orca.'))
+  )
+  const unused = async () => {
+    throw new Error('Unexpected credential operation')
+  }
+  const port = createMastraModelPort({
+    conversation,
+    configuration,
+    transport: capture.transport,
+    secretSession: () => ({
+      find: unused,
+      use: unused,
+      request: unused,
+      projects: async (input) => {
+        expect(input).toEqual(query)
+        return page
+      }
+    })
+  })
+  const events = []
+  for await (const event of port.stream({
+    snapshot: snapshot(),
+    signal: new AbortController().signal
+  }))
+    events.push(event)
+  expect(events.at(-1)).toMatchObject({ kind: 'finished' })
+  expect(JSON.stringify(capture.requests[1]?.body)).toContain(page.projects[0]?.url)
 })
 
 it('rejects a forged continuation receipt not produced by an executed tool', async () => {
@@ -347,6 +393,9 @@ it.each([false, true])('gates the actual SDK tool continuation (reject=%s)', asy
       }
     },
     secretSession: () => ({
+      projects: async () => {
+        throw new Error('Unexpected GitLab search')
+      },
       find: async () => ({ credentials: [], more: false }),
       request: async () => ({ status: 'submitted', credentialName }),
       use: async () => ({ status: 'unavailable', credentialName })

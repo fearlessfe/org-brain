@@ -1,19 +1,22 @@
+import { GitLabProjectPageSchema } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 
+type ExecutionInput = {
+  operationId: string
+  subject: string
+  credentialName: string
+  command: {
+    program: string
+    argv: string[]
+    cwd: string
+    delivery: { kind: 'stdin' } | { kind: 'env'; name: string }
+  }
+  value: Uint8Array
+  signal: AbortSignal
+}
 export type CloudSecretExecutor = {
-  execute(input: {
-    operationId: string
-    subject: string
-    credentialName: string
-    command: {
-      program: string
-      argv: string[]
-      cwd: string
-      delivery: { kind: 'stdin' } | { kind: 'env'; name: string }
-    }
-    value: Uint8Array
-    signal: AbortSignal
-  }): Promise<'succeeded' | 'failed' | 'unavailable' | 'unverifiable'>
+  projects?(input: ExecutionInput): Promise<z.infer<typeof GitLabProjectPageSchema> | undefined>
+  execute(input: ExecutionInput): Promise<'succeeded' | 'failed' | 'unavailable' | 'unverifiable'>
 }
 
 const PROTOCOL = 'orca-cloud-secret-executor-v1'
@@ -29,7 +32,7 @@ const ConfigurationSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(60_000).default(45_000)
 })
 
-async function readReceipt(response: Response): Promise<unknown> {
+async function readReceipt(response: Response, limit: number): Promise<unknown> {
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Missing executor receipt')
   const chunks: Uint8Array[] = []
@@ -39,7 +42,7 @@ async function readReceipt(response: Response): Promise<unknown> {
       const result = await reader.read()
       if (result.done) break
       bytes += result.value.byteLength
-      if (bytes > 1024) throw new Error('Invalid executor receipt')
+      if (bytes > limit) throw new Error('Invalid executor receipt')
       chunks.push(result.value)
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -71,43 +74,66 @@ export function createCloudSecretExecutor(options: {
     throw new Error('Secret executor requires a private loopback endpoint')
   }
   const transport = options.transport ?? fetch
-  const endpoint = new URL('/execute', url).href
-  return {
-    async execute(input) {
-      if (input.signal.aborted) return 'unavailable'
-      if (input.value.byteLength < 1 || input.value.byteLength > 64 * 1024) return 'unavailable'
-      const bytes = Buffer.from(input.value)
-      try {
-        const response = await transport(endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.key}`,
-            'Content-Type': 'application/json'
-          },
-          redirect: 'error',
-          signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)]),
-          body: JSON.stringify({
-            protocol: PROTOCOL,
-            operationId: input.operationId,
-            subject: input.subject,
-            credentialName: input.credentialName,
-            command: input.command,
-            valueBase64: bytes.toString('base64')
-          })
+  async function send(path: string, input: ExecutionInput, limit: number): Promise<unknown> {
+    const endpoint = new URL(path, url)
+    const bytes = Buffer.from(input.value)
+    try {
+      const response = await transport(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.key}`,
+          'Content-Type': 'application/json'
+        },
+        redirect: 'error',
+        signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)]),
+        body: JSON.stringify({
+          protocol: PROTOCOL,
+          operationId: input.operationId,
+          subject: input.subject,
+          credentialName: input.credentialName,
+          command: input.command,
+          valueBase64: bytes.toString('base64')
         })
-        if (!response.ok) {
-          await response.body?.cancel()
-          return [400, 401, 403, 413, 429].includes(response.status)
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        return {
+          protocol: PROTOCOL,
+          status: [400, 401, 403, 413, 429].includes(response.status)
             ? 'unavailable'
             : 'unverifiable'
         }
-        const receipt = ReceiptSchema.safeParse(await readReceipt(response))
-        return receipt.success ? receipt.data.status : 'unverifiable'
+      }
+      return await readReceipt(response, limit)
+    } finally {
+      bytes.fill(0)
+    }
+  }
+  function ready(input: ExecutionInput) {
+    return (
+      !input.signal.aborted && input.value.byteLength >= 1 && input.value.byteLength <= 64 * 1024
+    )
+  }
+  return {
+    async execute(input) {
+      if (!ready(input)) return 'unavailable'
+      try {
+        return ReceiptSchema.parse(await send('/execute', input, 1024)).status
       } catch {
-        // A lost response cannot prove whether the isolated command already ran.
         return 'unverifiable'
-      } finally {
-        bytes.fill(0)
+      }
+    },
+    async projects(input) {
+      if (!ready(input)) return undefined
+      try {
+        return ReceiptSchema.extend({
+          status: z.literal('succeeded'),
+          result: GitLabProjectPageSchema
+        })
+          .strict()
+          .parse(await send('/gitlab-projects', input, 65536)).result
+      } catch {
+        return undefined
       }
     }
   }

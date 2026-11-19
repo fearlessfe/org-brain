@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { createUserRequestStore, type UserRequestStore } from '../user-requests/request-store.js'
 import {
   CloudSecretReceiptSchema,
+  GitLabProjectSearchSchema,
+  GitLabProjectPageSchema,
   CloudSecretRequestSchema,
   CloudSecretUploadDetailsSchema,
   CloudSecretUseDetailsSchema,
@@ -94,7 +96,8 @@ export function createCloudSecrets(options: {
   async function wait(
     claim: GenerationClaim,
     request: UserRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    execute = options.executor?.execute
   ): Promise<Receipt> {
     return CloudSecretReceiptSchema.parse(
       await requests.wait(claim, request, signal, async (request, signal) => {
@@ -114,8 +117,8 @@ export function createCloudSecrets(options: {
         )
         let status: Receipt['status'] = 'unavailable'
         try {
-          if (!signal.aborted && options.executor) {
-            const result = await options.executor.execute({
+          if (!signal.aborted && execute) {
+            const result = await execute({
               operationId: request.id,
               subject: claim.identity.subject,
               credentialName: request.credentialName,
@@ -232,6 +235,45 @@ export function createCloudSecrets(options: {
         })
       ),
     forClaim(claim: GenerationClaim) {
+      async function use(
+        input: unknown,
+        signal: AbortSignal,
+        search?: CloudSecretExecutor['execute']
+      ) {
+        const details = CloudSecretUseDetailsSchema.parse(input)
+        if (!options.executor) return receipt('unavailable', details.credentialName)
+        const storedIdentity = await transaction(async (client) => {
+          await requireClaim(client, claim)
+          if (claim.identity.issuer !== issuer) fail('not-found')
+          const stored = await client.query<{ identity: unknown }>(
+            'SELECT identity FROM project_assistant.cloud_credentials WHERE issuer=$1 AND subject=$2 AND name=$3',
+            [issuer, claim.identity.subject, details.credentialName]
+          )
+          return stored.rows[0]
+        })
+        if (!storedIdentity) return receipt('missing', details.credentialName)
+        if (search) {
+          const identity = storedIdentity.identity
+            ? credentialIdentity(storedIdentity.identity)
+            : undefined
+          if (identity?.service !== 'git.cowithai.com' || identity.kind !== 'token')
+            return receipt('missing', details.credentialName)
+        }
+        const { identity: _identity, ...command } = details
+        const request = await create(
+          claim,
+          {
+            ...command,
+            ...(storedIdentity.identity
+              ? { identity: credentialIdentity(storedIdentity.identity) }
+              : {})
+          },
+          'use'
+        )
+        return request
+          ? wait(claim, request, signal, search)
+          : receipt('busy', details.credentialName)
+      }
       return {
         find: async (input: unknown) => {
           const query = CloudCredentialLookupSchema.parse(input)
@@ -274,31 +316,37 @@ export function createCloudSecrets(options: {
           const request = await create(claim, details, 'upload')
           return request ? wait(claim, request, signal) : receipt('busy', details.credentialName)
         },
-        use: async (input: unknown, signal: AbortSignal) => {
-          const details = CloudSecretUseDetailsSchema.parse(input)
-          if (!options.executor) return receipt('unavailable', details.credentialName)
-          const storedIdentity = await transaction(async (client) => {
-            await requireClaim(client, claim)
-            if (claim.identity.issuer !== issuer) fail('not-found')
-            const stored = await client.query<{ identity: unknown }>(
-              'SELECT identity FROM project_assistant.cloud_credentials WHERE issuer=$1 AND subject=$2 AND name=$3',
-              [issuer, claim.identity.subject, details.credentialName]
-            )
-            return stored.rows[0]
-          })
-          if (!storedIdentity) return receipt('missing', details.credentialName)
-          const { identity: _identity, ...command } = details
-          const request = await create(
-            claim,
+        use: (input: unknown, signal: AbortSignal) => use(input, signal),
+        projects: async (input: unknown, signal: AbortSignal) => {
+          const query = GitLabProjectSearchSchema.parse(input)
+          const search = options.executor?.projects
+          if (!search) return receipt('unavailable', query.credentialName)
+          let page: z.infer<typeof GitLabProjectPageSchema> | undefined
+          const status = await use(
             {
-              ...command,
-              ...(storedIdentity.identity
-                ? { identity: credentialIdentity(storedIdentity.identity) }
-                : {})
+              credentialName: query.credentialName,
+              reason:
+                'Search GitLab and share the matching project paths and links in this conversation.',
+              program: '/usr/local/bin/node',
+              argv: [
+                '/opt/orca/gitlab-projects.mjs',
+                'git.cowithai.com',
+                query.search,
+                String(query.page)
+              ],
+              delivery: { kind: 'stdin' }
             },
-            'use'
+            signal,
+            async (input) => {
+              page = await search(input)
+              if (!page) return 'unavailable'
+              return page.status === 'listed' ? 'succeeded' : 'failed'
+            }
           )
-          return request ? wait(claim, request, signal) : receipt('busy', details.credentialName)
+          if (status.status === 'missing') return { status: 'token_required' } as const
+          return page && (status.status === 'succeeded' || status.status === 'failed')
+            ? page
+            : status
         }
       }
     }

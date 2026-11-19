@@ -15,6 +15,12 @@ sandbox command. The form displays the service/account in its purpose, not the i
 memory record, model tool argument or model tool result. The model receipt contains only the
 credential name and status. Program output is discarded.
 
+To find repositories on `git.cowithai.com`, the model uses `orca_find_gitlab_projects` with a
+token for that host. A personal access token with `read_api` scope can be supplied in the secure
+form. Each approved query returns one page of visible project names, namespace paths and links.
+An empty page is a successful query. Authentication, permission, rate limit and connection errors
+have distinct results.
+
 Credentials are personal to the authenticated issuer and subject, even inside a shared workspace.
 The service stores AES-256-GCM ciphertext with the issuer, subject and name bound as authenticated
 data. `PROJECT_ASSISTANT_SECRET_KEY` is a separate 64-character hexadecimal key in private operator

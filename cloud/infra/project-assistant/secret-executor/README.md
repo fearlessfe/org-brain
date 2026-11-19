@@ -19,6 +19,14 @@ Generate a separate random key of at least 32 characters and put it in `ORCA_SEC
 
 The sandbox runs as UID/GID 65532 with a read-only root, a private 16 MiB `/work` tmpfs, no host mounts, no capabilities, no-new-privileges, 32 PIDs, 128 MiB memory and one CPU. Commands must use an absolute Linux executable path inside the image and `cwd: /work`. The pinned Node image provides `/usr/local/bin/node`; it does not inherit executables or files from the API server. The broker kills/removes the container on timeout or client cancellation. A lost execution response is `unverifiable`, never proof that an external side effect did not happen, and never grounds for automatic replay.
 
+## GitLab project search
+
+The approved project search uses a fixed sandbox entrypoint and sends the saved access token to
+`https://git.cowithai.com/api/v4/projects` over HTTPS. It supports a search term and page number.
+The broker returns up to 20 project names, namespace paths and links to the requesting conversation.
+The ledger retains only the execution status. The ordinary command endpoint still discards output.
+Build and deploy both images and the Cloud Agent API to enable project search.
+
 ## Network policy and restart ordering
 
 The default sandbox network is `none`. For public network operations, run this on the Linux Docker host as root before starting the broker:

@@ -3,6 +3,8 @@ import { providerToolSchema } from '../conversation-agent/provider-tool-schema.j
 import { z } from 'zod'
 import {
   CloudSecretReceiptSchema,
+  GitLabProjectSearchSchema,
+  GitLabProjectSearchResultSchema,
   CloudSecretRegistrationSchema,
   CloudSecretUseDetailsSchema,
   CloudCredentialLookupSchema,
@@ -17,6 +19,8 @@ const findDescription =
   'Find this user’s saved credentials by service URL/hostname or integration identifier and optionally account. Always call this before requesting a credential and before an authenticated task such as cloning a private repository, even in a new conversation. Returns only service, account, kind and an internal credentialName reference, never secret values. Use the matching reference automatically; if several accounts fit, ask which account to use, never ask for a credential name. Never claim a login password supports Git clone unless verified; GitLab may require a token or SSH key. A lookup does not authorize execution.'
 const useDescription =
   'Use the internal credentialName obtained from orca_find_credentials or orca_request_secret. Select the credential automatically from the task’s service and account; users never manage internal names. Set program to an absolute executable path in the cloud sandbox, for example /bin/sh instead of sh. The user approves the exact executable, arguments and secret delivery once. Secret values enter only stdin or an environment variable inside an isolated server sandbox. Never put them in arguments. Output is discarded and files are temporary: this tool does not clone into the user’s local workspace or provide persistent files. Report only verified results, and explain when the requested execution host or artifact is unavailable.'
+const projectsDescription =
+  'Find or list repositories on git.cowithai.com with the GitLab Projects API. First find a token saved for this service, or open the secure form for a personal access token with read_api scope. Use page 1 to start, increment if more is true. Each page requires approval to share project paths and links in this chat. Report empty results, permission errors and network failures accurately.'
 const catalog = [
   {
     name: 'orca_request_secret',
@@ -27,6 +31,11 @@ const catalog = [
     name: 'orca_find_credentials',
     description: findDescription,
     schema: CloudCredentialLookupSchema
+  },
+  {
+    name: 'orca_find_gitlab_projects',
+    description: projectsDescription,
+    schema: GitLabProjectSearchSchema
   },
   { name: 'orca_use_secret', description: useDescription, schema: CloudSecretUseDetailsSchema }
 ] as const
@@ -88,6 +97,16 @@ export function createCloudSecretModelTools(session: CloudSecretToolSession, sig
         execute: (input, context) =>
           record('orca_find_credentials', input, context.agent?.toolCallId, () =>
             session.find(input)
+          )
+      }),
+      orca_find_gitlab_projects: createTool({
+        id: 'orca_find_gitlab_projects',
+        description: projectsDescription,
+        inputSchema: GitLabProjectSearchSchema,
+        outputSchema: GitLabProjectSearchResultSchema,
+        execute: (input, context) =>
+          record('orca_find_gitlab_projects', input, context.agent?.toolCallId, () =>
+            session.projects(input, signal)
           )
       }),
       orca_use_secret: createTool({
