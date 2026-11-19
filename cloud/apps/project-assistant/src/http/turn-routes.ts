@@ -20,10 +20,11 @@ import type { GenerationDomain } from '../generation/generation-domain.js'
 
 type Environment = { Variables: { identity: Identity } }
 export function createTurnRoutes(options: {
-  domain: GenerationDomain
+  domain: Pick<GenerationDomain, 'submitTurn' | 'getTurn' | 'cancelTurn' | 'retryTurn' | 'readEvents'>
   authBoundary: MiddlewareHandler<Environment>
   verifier: IdentityVerifier
   pollMs?: number
+  heartbeatMs?: number
 }) {
   const app = new Hono<Environment>()
   app.use(`${API_PREFIX}/operations/*`, options.authBoundary)
@@ -81,6 +82,7 @@ export function createTurnRoutes(options: {
     return streamSSE(c, async (stream) => {
       const stop = new AbortController()
       stream.onAbort(() => stop.abort())
+      let lastWrite = 0
       try {
         while (!stop.signal.aborted) {
           if (batch.kind === 'error') break
@@ -116,9 +118,14 @@ export function createTurnRoutes(options: {
               id: formatSseEventId({ turnId: event.turnId, sequence: event.sequence }),
               data: JSON.stringify(published)
             })
+            lastWrite = Date.now()
             sequence = event.sequence
           }
           if (batch.value.terminal && !batch.value.hasMore) break
+          if (Date.now() - lastWrite >= (options.heartbeatMs ?? 10_000)) {
+            await stream.write(': keep-alive\n\n')
+            lastWrite = Date.now()
+          }
           if (!batch.value.hasMore)
             await delay(options.pollMs ?? 250, undefined, { signal: stop.signal })
           batch = await options.domain.readEvents({

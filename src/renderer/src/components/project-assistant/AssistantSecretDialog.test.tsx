@@ -238,6 +238,72 @@ function cloudState(): AssistantState {
   }
 }
 
+it.each(['submitted', 'approved', 'succeeded'] as const)(
+  'closes a completed credential request without a Done click when the server returns %s',
+  async (status) => {
+    const request =
+      status === 'submitted'
+        ? upload
+        : CloudSecretRequestSchema.parse({
+            ...upload,
+            kind: 'use',
+            command: {
+              program: '/usr/bin/integration',
+              argv: [],
+              cwd: '/workspace',
+              delivery: { kind: 'stdin' }
+            }
+          })
+    store = createProjectAssistantStore(createAssistantFixture().bridge)
+    vi.spyOn(store.secrets, 'pending').mockResolvedValue(ok({ request }))
+    const pending = deferred<Result<CloudSecretReceipt>>()
+    const resolve = vi.spyOn(store.secrets, 'resolve').mockReturnValue(pending.promise)
+    const submit = vi.spyOn(store.secrets, 'submit').mockReturnValue(pending.promise)
+    render(<AssistantUserRequest store={store} state={cloudState()} />)
+    if (status === 'submitted') {
+      fireEvent.change(await screen.findByLabelText('Secret value'), {
+        target: { value: 'synthetic-credential' }
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Upload secret' }))
+    } else {
+      fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+    }
+    expect(screen.getByRole('dialog')).toBeDefined()
+    await act(async () => pending.resolve(ok({ status, credentialName: request.credentialName })))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    if (status === 'submitted') {
+      expect(submit).toHaveBeenCalledExactlyOnceWith(request, 'synthetic-credential')
+      expect(resolve).not.toHaveBeenCalled()
+    } else {
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(request, 'approve')
+    }
+  }
+)
+
+it.each(['failed', 'missing', 'unavailable', 'busy'] as const)(
+  'keeps the dialog open when the server returns %s',
+  async (status) => {
+    const methods = actions()
+    methods.submit.mockResolvedValue(ok({ status, credentialName: upload.credentialName }))
+    const close = vi.fn()
+    render(
+      <AssistantSecretDialog
+        request={upload}
+        availability="ready"
+        actions={methods}
+        onClose={close}
+      />
+    )
+    fireEvent.change(screen.getByLabelText('Secret value'), {
+      target: { value: 'synthetic-credential' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Upload secret' }))
+    await screen.findByRole('alert')
+    expect(screen.getByRole('dialog')).toBeDefined()
+    expect(close).not.toHaveBeenCalled()
+  }
+)
+
 it('clears the form when leaving the conversation without implicitly approving or declining it', async () => {
   store = createProjectAssistantStore(createAssistantFixture().bridge)
   vi.spyOn(store.secrets, 'pending').mockResolvedValue(ok({ request: upload }))

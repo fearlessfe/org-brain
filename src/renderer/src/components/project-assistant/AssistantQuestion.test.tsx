@@ -104,3 +104,37 @@ it('disables expired questions and keeps the draft on lost contact', () => {
   expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: 'Send answer' })).not.toBeInTheDocument()
 })
+
+it('allows drafting an answer while contact is lost and submits it after recovery', async () => {
+  const api = actions()
+  const answer = vi
+    .spyOn(api, 'answer')
+    .mockResolvedValue(ok({ kind: 'answer', status: 'answered', answers: [] }))
+  const question = { ...request, questions: [request.questions[0]] }
+  const { rerender } = render(
+    <AssistantQuestion
+      request={question}
+      availability="unavailable"
+      actions={api}
+      onClose={() => {}}
+    />
+  )
+  expect(screen.getByRole('radio', { name: 'Web' })).toBeEnabled()
+  expect(screen.getByLabelText('Your answer')).toBeEnabled()
+  fireEvent.click(screen.getByRole('radio', { name: 'Web' }))
+  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Keep my draft.' } })
+  expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+  expect(answer).not.toHaveBeenCalled()
+  rerender(
+    <AssistantQuestion request={question} availability="ready" actions={api} onClose={() => {}} />
+  )
+  expect(screen.getByRole('radio', { name: 'Web' })).toBeChecked()
+  expect(screen.getByLabelText('Your answer')).toHaveValue('Keep my draft.')
+  fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
+  await waitFor(() =>
+    expect(answer).toHaveBeenCalledWith(question, {
+      kind: 'answer',
+      answers: [{ questionId: 'scope', selectedOptions: ['Web'], text: 'Keep my draft.' }]
+    })
+  )
+})

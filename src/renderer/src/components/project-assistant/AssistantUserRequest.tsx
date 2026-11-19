@@ -79,6 +79,11 @@ function RequestPoller({
       if (!active) {
         return
       }
+      const ended =
+        result.kind === 'error' &&
+        (result.error.code === 'attempt-conflict' ||
+          result.error.code === 'not-found' ||
+          result.error.code === 'cancelled')
       const request = result.kind === 'ok' ? result.value.request : null
       if (request && request.turnId === turnId && request.attemptId === attemptId) {
         setShown({ request, availability: 'ready' })
@@ -87,10 +92,14 @@ function RequestPoller({
           previous
             ? {
                 ...previous,
-                availability: result.kind === 'ok' ? 'ended' : 'unavailable'
+                availability: result.kind === 'ok' || ended ? 'ended' : 'unavailable'
               }
             : null
         )
+      }
+      if (ended) {
+        void store.reconnect()
+        return
       }
       timer = setTimeout(() => void refresh(), 1500)
     }

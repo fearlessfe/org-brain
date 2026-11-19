@@ -29,7 +29,8 @@ export function AssistantQuestion({
   const working = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [ended, setEnded] = useState(false)
-  const disabled = pending || availability !== 'ready' || ended
+  const disabled = pending || availability === 'ended' || ended
+  const cannotSubmit = disabled || availability !== 'ready'
   const complete = answers.every((answer) => answer.text.trim() || answer.selectedOptions.length)
   function update(
     questionId: string,
@@ -40,7 +41,7 @@ export function AssistantQuestion({
     )
   }
   async function send(cancel = false) {
-    if (disabled || working.current || (!cancel && !complete)) {
+    if (cannotSubmit || working.current || (!cancel && !complete)) {
       return
     }
     working.current = true
@@ -191,12 +192,12 @@ export function AssistantQuestion({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={disabled}
+                disabled={cannotSubmit}
                 onClick={() => void send(true)}
               >
                 {translate('projectAssistant.skipQuestion', 'Skip question')}
               </Button>
-              <Button type="submit" disabled={disabled || !complete}>
+              <Button type="submit" disabled={cannotSubmit || !complete}>
                 {pending
                   ? translate('projectAssistant.sendingAnswer', 'Sending…')
                   : translate('projectAssistant.sendAnswer', 'Send answer')}

@@ -60,6 +60,14 @@ export function AssistantSecretDialog({
             ? 'cancelled'
             : 'unknown'
       )
+      if (
+        result.kind === 'ok' &&
+        (result.value.status === 'submitted' ||
+          result.value.status === 'approved' ||
+          result.value.status === 'succeeded')
+      ) {
+        onClose()
+      }
     } catch {
       setAction('unknown')
     } finally {
