@@ -1,3 +1,4 @@
+import { readBoundedJsonResponse } from '../http/bounded-json-response.js'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { providerToolSchema } from '../conversation-agent/provider-tool-schema.js'
@@ -126,9 +127,12 @@ async function requestTencentRead(
       body: JSON.stringify(tool.schema.parse(input))
     }
   )
-  const raw = await response.text()
-  if (!response.ok || Buffer.byteLength(raw) > 256_000)
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
     throw new Error('Official memory read unavailable')
-  const envelope = z.object({ code: z.literal(0), data: z.unknown() }).parse(JSON.parse(raw))
+  }
+  const envelope = z
+    .object({ code: z.literal(0), data: z.unknown() })
+    .parse(await readBoundedJsonResponse(response, 256_000))
   return TencentReadResultSchema.parse({ kind: 'tencent-memory', data: envelope.data })
 }

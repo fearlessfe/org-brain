@@ -20,6 +20,11 @@ import type { OfficialServiceClient } from '../official-memory/service-client.js
 import { domainResult, fail } from './domain-error.js'
 import { readPlanVersion, requirePlan } from './plans.js'
 import { readPlanRoles } from './plan-roles.js'
+import {
+  recalledConversationMessages,
+  searchCandidates,
+  type SearchCandidate
+} from './tencent-search-sources.js'
 import { requireProject } from './project-access.js'
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -93,20 +98,6 @@ async function previousInspection(client: PoolClient, task: Task) {
 }
 
 type Memory = { config: OfficialMemoryConfiguration; services: OfficialServiceClient }
-
-// The proxy uses its own record IDs. Only locally attributable original messages may leave this boundary.
-function searchCandidates(data: unknown) {
-  const values = new Set<string>()
-  const visit = (value: unknown, depth: number) => {
-    if (depth > 10 || values.size >= 256) return
-    if (typeof value === 'string' && value.length > 0) values.add(value)
-    else if (Array.isArray(value)) value.forEach((item) => visit(item, depth + 1))
-    else if (value && typeof value === 'object')
-      Object.values(value).forEach((item) => visit(item, depth + 1))
-  }
-  visit(data, 0)
-  return [...values]
-}
 
 async function visibleEntries(client: PoolClient, task: Task, command: ContextCommand) {
   return (
@@ -206,7 +197,7 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
     authorize: (token: string) => domainResult(() => withGrant(token, async () => true)),
     call: (token: string, command: ContextCommand, signal: AbortSignal) =>
       domainResult(async () => {
-        let candidates: string[] = []
+        let candidates: SearchCandidate[] = []
         let memoryStatus: 'available' | 'unavailable' | 'unconfigured' = memory
           ? 'unavailable'
           : 'unconfigured'
@@ -275,17 +266,16 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
             if (!message.rows[0]) fail('not-found')
             return page(message.rows[0].text, command.arguments.offset)
           }
-          const messages = await client.query<{ ref: string; excerpt: string; recalled: boolean }>(
-            `SELECT 'message:'||m.id::text AS ref,left(m.text,500) AS excerpt,
-          (m.id::text=ANY($4) OR m.text=ANY($4)) AS recalled FROM project_assistant.messages m
-          WHERE m.conversation_id=$1 AND m.created_at<=$2 AND (strpos(lower(m.text),lower($3))>0 OR m.id::text=ANY($4) OR m.text=ANY($4))
-          AND NOT EXISTS(SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id)
-          ORDER BY recalled DESC,m.sequence DESC LIMIT 10`,
-            [task.room, task.started, command.arguments.query, candidates]
+          const messages = await recalledConversationMessages(
+            client,
+            task.room,
+            task.started,
+            command.arguments.query,
+            candidates
           )
           return {
             memoryStatus,
-            messages: messages.rows,
+            messages,
             entries: entries.map((e) => ({ ref: 'entry:' + e.ref, excerpt: e.text }))
           }
         })

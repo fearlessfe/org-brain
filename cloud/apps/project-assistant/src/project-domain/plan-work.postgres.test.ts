@@ -192,6 +192,51 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           text: 'Reject expired codes',
           nextOffset: null
         })
+        const original = {
+          messageId: turn.messageId,
+          author: { kind: 'user', subject: f.subject },
+          text: 'Reject expired codes'
+        }
+        const line = JSON.stringify(original)
+        const searchRemote = async (messages: unknown[]) => {
+          f.proxy.setSearchResults({ messages })
+          return (await invoke('search_project_context', { query: 'opaque semantic query' }))
+            .messages
+        }
+        expect(
+          await searchRemote([
+            {
+              id: randomUUID(),
+              role: 'user',
+              score: 0.98,
+              content: JSON.stringify({ context: { entries: [] } }) + '\n' + line
+            }
+          ])
+        ).toEqual([{ ref: 'message:' + turn.messageId, excerpt: original.text, recalled: true }])
+        expect(
+          await searchRemote([
+            { id: turn.messageId, role: 'assistant', content: line },
+            {
+              role: 'user',
+              content: JSON.stringify({ ...original, text: 'Someone else said this' })
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                ...original,
+                author: { kind: 'user', subject: randomUUID() }
+              })
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({ ...original, messageId: randomUUID(), text: line })
+            },
+            { role: 'user', content: 'Quoted ID: ' + turn.messageId },
+            { messageId: turn.messageId, content: 'Another message' },
+            { role: 'user', content: original.text, author: randomUUID() },
+            { role: 'user', content: JSON.stringify({ ...original, text: 'invalid\u0000source' }) }
+          ])
+        ).toEqual([])
         await f.database.pool.query(
           "UPDATE project_assistant.execution_context_grants SET expires_at=clock_timestamp()-interval '1 minute' WHERE plan_id=$1",
           [plan.id]
