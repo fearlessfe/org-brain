@@ -1,0 +1,46 @@
+import { OperationSchemas } from '@orca-cloud/project-assistant-contract'
+import type { ProjectAssistantClient } from './project-assistant-client'
+import { parseInput } from './client-protocol'
+
+export function planWorkIpcOperations(
+  client: ProjectAssistantClient
+): Record<string, (raw: unknown) => Promise<unknown>> {
+  return {
+    connectExecutionAgent: (raw) =>
+      client.bridge.connectExecutionAgent(
+        parseInput(OperationSchemas.connectExecutionAgent.input, raw)
+      ),
+    shareProjectRoom: (raw) =>
+      client.bridge.shareProjectRoom(parseInput(OperationSchemas.shareProjectRoom.input, raw)),
+    getContributionReview: (raw) =>
+      client.bridge.getContributionReview(
+        parseInput(OperationSchemas.getContributionReview.input, raw)
+      ),
+    updateContributionReview: (raw) =>
+      client.bridge.updateContributionReview(
+        parseInput(OperationSchemas.updateContributionReview.input, raw)
+      ),
+    listContributionHistory: (raw) =>
+      client.bridge.listContributionHistory(
+        parseInput(OperationSchemas.listContributionHistory.input, raw)
+      ),
+    pairExecutionHost: (raw) =>
+      client.bridge.pairExecutionHost(parseInput(OperationSchemas.pairExecutionHost.input, raw)),
+    revokeExecutionHost: (raw) =>
+      client.bridge.revokeExecutionHost(
+        parseInput(OperationSchemas.revokeExecutionHost.input, raw)
+      ),
+    listExecutionHosts: (raw) =>
+      client.bridge.listExecutionHosts(parseInput(OperationSchemas.listExecutionHosts.input, raw)),
+    dispatchPlanExecution: (raw) =>
+      client.bridge.dispatchPlanExecution(
+        parseInput(OperationSchemas.dispatchPlanExecution.input, raw)
+      ),
+    getPlanExecution: (raw) =>
+      client.bridge.getPlanExecution(parseInput(OperationSchemas.getPlanExecution.input, raw)),
+    getPlanWork: (raw) =>
+      client.bridge.getPlanWork(parseInput(OperationSchemas.getPlanWork.input, raw)),
+    updatePlanWork: (raw) =>
+      client.bridge.updatePlanWork(parseInput(OperationSchemas.updatePlanWork.input, raw))
+  }
+}

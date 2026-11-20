@@ -6,6 +6,8 @@ import {
 import type { AssistantRuntime } from './assistant-runtime'
 import { createProjectSubscription } from './assistant-project-subscription'
 import { createMessageReader } from './assistant-messages'
+import { createAssistantTeamWork } from './assistant-team-work'
+import { createAssistantPlanWork } from './assistant-plan-work'
 import { createAssistantPlanVersions } from './assistant-plan-versions'
 import { createAssistantRecentSelection } from './assistant-recent-selection'
 import { readCatalogPage } from './assistant-catalog-page'
@@ -138,6 +140,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       (proposals) => set({ proposals })
     )
   }
+  const work = createAssistantPlanWork(runtime)
+  const teamWork = createAssistantTeamWork(runtime, work.loadPlanWork)
   const { loadPlanVersions, readPlanVersion, loadPlanVersion } =
     createAssistantPlanVersions(runtime)
   const loadPlans = (more = false) => {
@@ -167,6 +171,9 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
         set({ plans })
         const selection = get().planSelection
         if (plans.kind === 'ready' && selection) {
+          void work.loadPlanWork()
+          void teamWork.loadReviews()
+          void teamWork.loadExecution()
           void loadPlanVersions(selection.planId)
           const latest = plans.value.items.find((plan) => plan.id === selection.planId)
           if (selection.version === 'latest' && latest) {
@@ -217,6 +224,13 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       proposals: { kind: 'idle' },
       plans: { kind: 'idle' },
       planVersions: { kind: 'idle' },
+      planWork: { kind: 'idle' },
+      contributionReview: { kind: 'idle' },
+      workEvidence: { kind: 'idle' },
+      reviewMessages: { kind: 'idle' },
+      contributionHistory: { kind: 'idle' },
+      executionHosts: { kind: 'idle' },
+      planExecution: { kind: 'idle' },
       planVersion: { kind: 'idle' },
       planSelection: null,
       source: { kind: 'idle' },
@@ -258,6 +272,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadProposals,
     loadPlans,
     loadPlanVersions,
+    ...work,
+    ...teamWork,
     loadPlanVersion,
     refreshProject,
     watchProject,

@@ -1,0 +1,295 @@
+import {
+  ContributionReviewOperations as ops,
+  type ContributionAction,
+  type Identity,
+  type OperationInput,
+  type PlanId,
+  type ProjectId,
+  type Subject
+} from '@orca-cloud/project-assistant-contract'
+import type { Pool, PoolClient } from 'pg'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { recordProjectChange } from '../project-notifications/project-changes.js'
+import { domainResult, fail, parseCommand } from './domain-error.js'
+import { requirePlan } from './plans.js'
+import { requireConversation, requireProject } from './project-access.js'
+import { activeRoomMembers, grantRoomMember, readPlanRoles, requirePlanRoom } from './plan-roles.js'
+import { contributionAuthor, contributionPage, visibleReview } from './contribution-evidence.js'
+import { withOperationReceipt } from './operation-receipts.js'
+
+type Args<N extends keyof typeof ops> = { identity: Identity; input: OperationInput<N> }
+type Scope = {
+  projectId: ProjectId
+  planId: PlanId
+}
+
+async function scopeOf(client: PoolClient, identity: Identity, scope: Scope, write = false) {
+  const plan = await requirePlan({ client, identity, planId: scope.planId })
+  if (plan.projectId !== scope.projectId) fail('not-found')
+  const project = await requireProject({ client, identity, projectId: plan.projectId, write })
+  const roomId = await requirePlanRoom(client, plan.id, plan.currentVersion, identity.subject)
+  const roles = await readPlanRoles(client, plan.id, project.owner)
+  return { owner: project.owner, projectId: project.id, planId: plan.id, roomId, ...roles }
+}
+type Access = Awaited<ReturnType<typeof scopeOf>>
+async function appendRevision(
+  client: PoolClient,
+  id: string,
+  revision: number,
+  actor: Subject,
+  action: 'rate' | 'dispute' | 'resolve',
+  grade: string | null,
+  reason: string
+) {
+  const status = action === 'dispute' ? 'disputed' : grade === null ? 'withdrawn' : 'published'
+  await client.query(
+    `INSERT INTO project_assistant.contribution_revisions(review_id,revision,actor,action,status,grade,reason)
+    VALUES($1,$2,$3,$4,$5,$6,$7)`,
+    [id, revision, actor, action, status, grade, reason]
+  )
+}
+async function ratingWrite(
+  client: PoolClient,
+  identity: Identity,
+  access: Access,
+  action: Extract<ContributionAction, { kind: 'rate' }>
+) {
+  const subject = await contributionAuthor(client, identity, access.planId, action)
+  if (subject !== identity.subject && ![access.owner, access.reviewer].includes(identity.subject))
+    fail('not-found')
+  if (subject !== identity.subject) {
+    await requirePlanRoom(client, access.planId, action.version, subject)
+    if (!(await activeRoomMembers(client, access.roomId)).includes(subject)) fail('not-found')
+  }
+  return async () => {
+    const { rows } = await client.query(
+      `INSERT INTO project_assistant.contribution_reviews(project_id,plan_id,version,subject,evaluator,message_id,work_revision,dimension)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
+      [
+        access.projectId,
+        access.planId,
+        action.version,
+        subject,
+        identity.subject,
+        action.source.kind === 'message' ? action.source.messageId : null,
+        action.source.kind === 'work' ? action.source.revision : null,
+        action.dimension
+      ]
+    )
+    if (!rows[0]) fail('idempotency-conflict')
+    await appendRevision(
+      client,
+      rows[0].id,
+      1,
+      identity.subject,
+      'rate',
+      action.grade,
+      action.reason
+    )
+  }
+}
+async function revisionWrite(
+  client: PoolClient,
+  identity: Identity,
+  access: Access,
+  action: Extract<ContributionAction, { kind: 'resolve' | 'dispute' }>
+) {
+  const review = await visibleReview(
+    client,
+    access.projectId,
+    identity.subject,
+    access.planId,
+    action.reviewId
+  )
+  if (action.kind === 'dispute') {
+    if (identity.subject !== review.subject) fail('not-found')
+  } else if (
+    ![access.owner, access.reviewer].includes(identity.subject) ||
+    [review.subject, review.evaluator].includes(identity.subject)
+  )
+    fail('not-found')
+  return async () => {
+    const expected = action.kind === 'dispute' ? 'published' : 'disputed'
+    if (review.revision !== action.expectedRevision || review.status !== expected)
+      fail('version-conflict', review.revision)
+    await appendRevision(
+      client,
+      review.id,
+      review.revision + 1,
+      identity.subject,
+      action.kind,
+      action.kind === 'dispute' ? review.grade : action.grade,
+      action.reason
+    )
+  }
+}
+async function expireExecutorAccess(
+  client: PoolClient,
+  projectId: ProjectId,
+  subject: Subject,
+  planId?: PlanId
+) {
+  await client.query(
+    `UPDATE project_assistant.execution_context_grants g SET expires_at=clock_timestamp()
+     FROM project_assistant.plans p WHERE p.id=g.plan_id AND p.project_id=$1 AND g.subject=$2
+       AND ($3::uuid IS NULL OR p.id=$3) AND g.expires_at>clock_timestamp()`,
+    [projectId, subject, planId ?? null]
+  )
+  await client.query(
+    `UPDATE project_assistant.execution_runs SET context_digest=NULL,verdict='unverifiable',
+       evidence=CASE WHEN phase='queued' THEN 'Dispatch authorization withdrawn' ELSE evidence END,
+       phase=CASE WHEN phase='queued' THEN 'failed' ELSE phase END
+     WHERE project_id=$1 AND actor=$2 AND ($3::uuid IS NULL OR plan_id=$3)
+       AND phase IN ('queued','claimed','running')`,
+    [projectId, subject, planId ?? null]
+  )
+}
+async function prepareWrite(
+  client: PoolClient,
+  identity: Identity,
+  access: Access,
+  action: ContributionAction
+) {
+  if (action.kind === 'rate') return ratingWrite(client, identity, access, action)
+  if (action.kind === 'dispute' || action.kind === 'resolve')
+    return revisionWrite(client, identity, access, action)
+  if (identity.subject !== access.owner) fail('not-found')
+  if (action.kind === 'add-member')
+    return () => grantRoomMember(client, access.projectId, access.roomId, action.subject)
+  if (action.kind === 'revoke-member') {
+    if (action.subject === access.owner) fail('invalid-input')
+    return async () => {
+      const updated = await client.query(
+        `UPDATE project_assistant.project_members SET status='revoked' WHERE project_id=$1 AND subject=$2 AND role='member'`,
+        [access.projectId, action.subject]
+      )
+      if (!updated.rowCount) fail('not-found')
+      await expireExecutorAccess(client, access.projectId, action.subject)
+      await client.query(
+        `UPDATE project_assistant.plan_roles SET executor=CASE WHEN executor=$2 THEN $3 ELSE executor END,
+        reviewer=CASE WHEN reviewer=$2 THEN $3 ELSE reviewer END WHERE project_id=$1 AND $2 IN(executor,reviewer)`,
+        [access.projectId, action.subject, access.owner]
+      )
+    }
+  }
+  const members = await activeRoomMembers(client, access.roomId)
+  if (!members.includes(action.executor) || !members.includes(action.reviewer))
+    fail('invalid-input')
+  return async () => {
+    if (access.executor !== action.executor && access.executor !== access.owner)
+      await expireExecutorAccess(client, access.projectId, access.executor, access.planId)
+    await client.query(
+      `INSERT INTO project_assistant.plan_roles(plan_id,project_id,executor,reviewer) VALUES($1,$2,$3,$4)
+      ON CONFLICT(plan_id) DO UPDATE SET executor=excluded.executor,reviewer=excluded.reviewer`,
+      [access.planId, access.projectId, action.executor, action.reviewer]
+    )
+  }
+}
+
+export function createContributionDomain(pool: Pool) {
+  function transact<T>(run: (client: PoolClient) => Promise<T>) {
+    return domainResult(() => domainTransaction(pool, run))
+  }
+  return {
+    shareProjectRoom: ({ identity, input: raw }: Args<'shareProjectRoom'>) =>
+      transact(async (client) => {
+        const input = parseCommand(ops.shareProjectRoom.input, raw)
+        const { project } = await requireConversation({
+          client,
+          identity,
+          conversationId: input.conversationId,
+          write: true
+        })
+        if (project.id !== input.projectId || project.owner !== identity.subject) fail('not-found')
+        return withOperationReceipt({
+          client,
+          subject: identity.subject,
+          requestId: input.requestId,
+          operation: 'shareProjectRoom',
+          payload: input,
+          response: ops.shareProjectRoom.output,
+          authorizeReplay: async () => {},
+          execute: async () => {
+            await grantRoomMember(client, project.id, input.conversationId, input.subject)
+            await recordProjectChange({ client, projectId: project.id, kind: 'conversation' })
+            return { ok: true }
+          }
+        })
+      }),
+    getContributionReview: ({ identity, input: raw }: Args<'getContributionReview'>) =>
+      transact(async (client) => {
+        const input = parseCommand(ops.getContributionReview.input, raw)
+        const { owner, executor, reviewer, roomId, planId, projectId } = await scopeOf(
+          client,
+          identity,
+          input
+        )
+        const evidenceRoomId =
+          input.version === undefined
+            ? undefined
+            : await requirePlanRoom(client, planId, input.version, identity.subject)
+        const members = await activeRoomMembers(client, roomId)
+        const { rows } = await client.query(
+          `SELECT r.submission_revision FROM project_assistant.execution_runs r
+        JOIN project_assistant.plan_work_events e ON e.plan_id=r.plan_id AND e.revision=r.submission_revision
+        JOIN project_assistant.plan_versions v ON v.plan_id=e.plan_id AND v.version=e.version
+        JOIN project_assistant.generation_attempts ga ON ga.id=v.attempt_id JOIN project_assistant.turns t ON t.id=ga.turn_id
+        JOIN project_assistant.visible_room_members cp ON cp.conversation_id=t.conversation_id AND cp.subject=$2
+        WHERE r.plan_id=$1 AND r.phase='submitted' ORDER BY submission_revision`,
+          [planId, identity.subject]
+        )
+        return ops.getContributionReview.output.parse({
+          owner,
+          executor,
+          reviewer,
+          roomId,
+          ...(evidenceRoomId && { evidenceRoomId }),
+          members,
+          automatedSubmissions: rows.map((r) => r.submission_revision),
+          ...(await contributionPage(client, projectId, identity.subject, planId, input.before))
+        })
+      }),
+    updateContributionReview: ({ identity, input: raw }: Args<'updateContributionReview'>) =>
+      transact(async (client) => {
+        const input = parseCommand(ops.updateContributionReview.input, raw)
+        const access = await scopeOf(client, identity, input, true)
+        const write = await prepareWrite(client, identity, access, input.action)
+        return withOperationReceipt({
+          client,
+          subject: identity.subject,
+          requestId: input.requestId,
+          operation: 'updateContributionReview',
+          payload: input,
+          response: ops.updateContributionReview.output,
+          authorizeReplay: async () => {},
+          execute: async () => {
+            await write()
+            await recordProjectChange({ client, projectId: access.projectId, kind: 'plan' })
+            return { ok: true }
+          }
+        })
+      }),
+    listContributionHistory: ({ identity, input: raw }: Args<'listContributionHistory'>) =>
+      transact(async (client) => {
+        const input = parseCommand(ops.listContributionHistory.input, raw)
+        const access = await scopeOf(client, identity, input)
+        await visibleReview(
+          client,
+          access.projectId,
+          identity.subject,
+          access.planId,
+          input.reviewId
+        )
+        const { rows } = await client.query(
+          `SELECT revision,actor,action AS kind,grade,reason,to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+        FROM project_assistant.contribution_revisions WHERE review_id=$1 AND ($2::int IS NULL OR revision<$2) ORDER BY revision DESC LIMIT 51`,
+          [input.reviewId, input.before ?? null]
+        )
+        const history = rows.slice(0, 50)
+        return ops.listContributionHistory.output.parse({
+          history,
+          nextBefore: rows.length > 50 ? history.at(-1)?.revision : null
+        })
+      })
+  }
+}

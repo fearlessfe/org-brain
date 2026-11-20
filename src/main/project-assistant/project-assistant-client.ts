@@ -54,6 +54,19 @@ export function createProjectAssistantClient(input: {
         return schema.output.parse(response)
       })
   }
+  function connection<T extends { endpoint: string }>(
+    name: string,
+    schema: { input: Parser<unknown>; output: Parser<T> },
+    path: string
+  ) {
+    return async (raw: unknown): Promise<Result<T>> => {
+      const result = await operation(name, schema)(raw)
+      if (result.kind === 'error') {
+        return result
+      }
+      return { kind: 'ok', value: { ...result.value, endpoint: config.apiUrl + API_PREFIX + path } }
+    }
+  }
   function submitCredential(raw: unknown) {
     return operation(
       'submitSecret',
@@ -104,6 +117,38 @@ export function createProjectAssistantClient(input: {
     resolveProposal: operation('resolveProposal', OperationSchemas.resolveProposal),
     listPlans: operation('listPlans', OperationSchemas.listPlans),
     listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
+    shareProjectRoom: operation('shareProjectRoom', OperationSchemas.shareProjectRoom),
+    getContributionReview: operation(
+      'getContributionReview',
+      OperationSchemas.getContributionReview
+    ),
+    updateContributionReview: operation(
+      'updateContributionReview',
+      OperationSchemas.updateContributionReview
+    ),
+    listContributionHistory: operation(
+      'listContributionHistory',
+      OperationSchemas.listContributionHistory
+    ),
+    revokeExecutionHost: operation('revokeExecutionHost', OperationSchemas.revokeExecutionHost),
+    listExecutionHosts: operation('listExecutionHosts', OperationSchemas.listExecutionHosts),
+    dispatchPlanExecution: operation(
+      'dispatchPlanExecution',
+      OperationSchemas.dispatchPlanExecution
+    ),
+    getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
+    pairExecutionHost: connection(
+      'pairExecutionHost',
+      OperationSchemas.pairExecutionHost,
+      '/execution-host'
+    ),
+    connectExecutionAgent: connection(
+      'connectExecutionAgent',
+      OperationSchemas.connectExecutionAgent,
+      '/execution-context/mcp'
+    ),
+    getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
+    updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),
     getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
     getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
     watchTurn: createTurnWatcher(owner, http),

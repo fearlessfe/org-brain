@@ -1,5 +1,6 @@
 import type { CommandHandler } from './dispatch'
 import { BROWSER_HANDLER_GROUPS } from './browser-handler-groups'
+import { PROJECT_HANDLER_GROUP } from './project-handler-group'
 import { JIRA_HANDLER_GROUP } from './jira-handler-group'
 import { REFERENCE_HANDLER_GROUP } from './reference-handler-group'
 
@@ -60,19 +61,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     ],
     load: async () => (await import('./handlers/automations.js')).AUTOMATION_HANDLERS
   },
-  {
-    name: 'project',
-    keys: [
-      'project list',
-      'project setups',
-      'project setup-existing-folder',
-      'project setup-clone',
-      'project setup-create',
-      'project setup-update',
-      'project setup-delete'
-    ],
-    load: async () => (await import('./handlers/project.js')).PROJECT_HANDLERS
-  },
+  PROJECT_HANDLER_GROUP,
   {
     name: 'repo',
     keys: [

@@ -13,6 +13,7 @@ import {
   SubscriptionRequestSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
+import { planWorkIpcOperations } from './plan-work-ipc-operations'
 import type { ProjectAssistantClient } from './project-assistant-client'
 import { clientError, failure, parseInput, resultOf } from './client-protocol'
 
@@ -105,6 +106,7 @@ export function registerProjectAssistantIpc(input: {
           client.bridge.listPlans(parseInput(OperationSchemas.listPlans.input, raw)),
         listPlanVersions: (raw) =>
           client.bridge.listPlanVersions(parseInput(OperationSchemas.listPlanVersions.input, raw)),
+        ...planWorkIpcOperations(client),
         getPlanVersion: (raw) =>
           client.bridge.getPlanVersion(parseInput(OperationSchemas.getPlanVersion.input, raw)),
         getSnapshot: (raw) =>

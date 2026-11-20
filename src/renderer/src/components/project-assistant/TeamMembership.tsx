@@ -1,0 +1,165 @@
+import { useId, useState } from 'react'
+import {
+  SubjectSchema,
+  type Subject,
+  type OperationOutput
+} from '@orca-cloud/project-assistant-contract'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
+import { WorkChoice } from './PlanWorkFields'
+import type { AssistantState } from '@/store/project-assistant/assistant-state'
+import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
+import { teamWorkLabel as t } from './team-work-labels'
+
+export function MemberInput({
+  disabled,
+  submit
+}: {
+  disabled: boolean
+  submit: (subject: string) => Promise<boolean>
+}) {
+  const id = useId()
+  const [text, setText] = useState('')
+  const [added, setAdded] = useState(false)
+  const subject = SubjectSchema.safeParse(text.trim())
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (subject.success && (await submit(subject.data))) {
+          setText('')
+          setAdded(true)
+        }
+      }}
+    >
+      <div className="space-y-1">
+        <Label htmlFor={id}>{t('accountId')}</Label>
+        <p className="text-xs text-muted-foreground">{t('accountHelp')}</p>
+        <Input
+          id={id}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setAdded(false)
+          }}
+          required
+          maxLength={36}
+          aria-invalid={!!text && !subject.success}
+        />
+      </div>
+      <Button size="sm" variant="outline" type="submit" disabled={disabled || !subject.success}>
+        {t('addMember')}
+      </Button>
+      {added && <p role="status">{t('memberAdded')}</p>}
+    </form>
+  )
+}
+export function actorLabel(actor: string, state: AssistantState) {
+  const session = state.session.kind === 'ready' ? state.session.value : null
+  return session?.kind === 'signed-in' && actor === session.subject
+    ? `${session.email} (${t('you')})`
+    : actor
+}
+export function TeamMembership({
+  state,
+  store,
+  data,
+  planId
+}: {
+  state: AssistantState
+  store: ProjectAssistantStore
+  data: OperationOutput<'getContributionReview'>
+  planId: NonNullable<AssistantState['planSelection']>['planId']
+}) {
+  const [proposedExecutor, setExecutor] = useState<Subject | null>(null)
+  const [proposedReviewer, setReviewer] = useState<Subject | null>(null)
+  const executor =
+    proposedExecutor && data.members.includes(proposedExecutor) ? proposedExecutor : data.executor
+  const reviewer =
+    proposedReviewer && data.members.includes(proposedReviewer) ? proposedReviewer : data.reviewer
+  const disabled = state.pending !== null || state.selectedProject?.status !== 'active'
+  const session = state.session.kind === 'ready' ? state.session.value : null
+  const owner = session?.kind === 'signed-in' && session.subject === data.owner
+  const options = data.members.map((value) => ({ value, label: actorLabel(value, state) }))
+  return (
+    <details>
+      <summary>{t('members')}</summary>
+      <div className="space-y-3 py-2">
+        <p>
+          {t('executor')} · {actorLabel(data.executor, state)}
+        </p>
+        <p>
+          {t('reviewer')} · {actorLabel(data.reviewer, state)}
+        </p>
+        {owner && state.selectedProject?.status === 'active' && (
+          <MemberInput
+            disabled={disabled}
+            submit={(subject) => store.mutatePlan(planId, { kind: 'add-member', subject })}
+          />
+        )}
+        <ul>
+          {data.members.map((member) => (
+            <li className="flex flex-wrap items-center gap-2" key={member}>
+              <span className="break-all">
+                {actorLabel(member, state)}
+                {member === data.owner && ` · ${t('owner')}`}
+              </span>
+              {owner && member !== data.owner && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() =>
+                    void store.mutatePlan(planId, { kind: 'revoke-member', subject: member })
+                  }
+                >
+                  {t('removeMember')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {owner && (
+          <div className="flex flex-wrap items-end gap-2">
+            <WorkChoice
+              title={t('executor')}
+              value={executor}
+              options={options}
+              change={(v) => {
+                const s = data.members.find((m) => m === v)
+                if (s) {
+                  setExecutor(s)
+                }
+              }}
+            />
+            <WorkChoice
+              title={t('reviewer')}
+              value={reviewer}
+              options={options}
+              change={(v) => {
+                const s = data.members.find((m) => m === v)
+                if (s) {
+                  setReviewer(s)
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              disabled={disabled || (executor === data.executor && reviewer === data.reviewer)}
+              onClick={async () => {
+                if (await store.mutatePlan(planId, { kind: 'assign', executor, reviewer })) {
+                  setExecutor(null)
+                  setReviewer(null)
+                }
+              }}
+            >
+              {t('assign')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}

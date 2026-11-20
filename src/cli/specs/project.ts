@@ -3,6 +3,23 @@ import { GLOBAL_FLAGS } from '../args'
 
 export const PROJECT_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['project', 'worker'],
+    summary: 'Accept approved project tasks in the current folder and return agent reports',
+    usage: 'orca project worker [--force]',
+    allowedFlags: ['force'],
+    notes: [
+      'Paste a host connection on first use. Run again in the same folder to reconnect. Use --force to pair a new host connection.'
+    ],
+    examples: ['orca project worker']
+  },
+  {
+    path: ['project', 'execute'],
+    summary: 'Start an execution agent with the approved project task and read tools',
+    usage: 'orca project execute --agent <codex|claude|kimi>',
+    allowedFlags: ['agent'],
+    examples: ['orca project execute --agent codex']
+  },
+  {
     path: ['project', 'list'],
     summary: 'List durable projects known to Orca',
     usage: 'orca project list [--json]',

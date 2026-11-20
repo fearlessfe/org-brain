@@ -1,3 +1,6 @@
+import { ProjectExecutionOperations } from './execution.js'
+import { ContributionReviewOperations } from './contribution-review.js'
+import { PlanWorkOperations } from './plan-work.js'
 import { z } from 'zod'
 import { MemoryIndexStatusSchema } from './memory-status.js'
 import { UserRequestOperationSchemas } from './user-requests.js'
@@ -54,6 +57,9 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
   )
 
 export const OperationSchemas = {
+  ...PlanWorkOperations,
+  ...ProjectExecutionOperations,
+  ...ContributionReviewOperations,
   ...SecretOperationSchemas,
   ...UserRequestOperationSchemas,
   listProjects: {

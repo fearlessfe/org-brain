@@ -1,0 +1,337 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import {
+  OperationSchemas as ops,
+  SubjectSchema,
+  type ContributionAction,
+  type WorkAction
+} from '@orca-cloud/project-assistant-contract'
+import { createBackendHttpFixture, fixtureToken } from '../../test-support/backend-http-fixture.js'
+
+describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
+  'room team, delivery and contribution review',
+  () => {
+    it('shares a room before planning, separates delivery from acceptance, revises an appealed score, and filters every view after withdrawal', async () => {
+      const f = await createBackendHttpFixture()
+      try {
+        const contributor = SubjectSchema.parse(randomUUID()),
+          reviewer = SubjectSchema.parse(randomUUID()),
+          spectator = SubjectSchema.parse(randomUUID())
+        const authorToken = await fixtureToken(f.secret, contributor),
+          reviewerToken = await fixtureToken(f.secret, reviewer),
+          spectatorToken = await fixtureToken(f.secret, spectator)
+        const project = ops.createProject.output.parse(
+          (await f.call('createProject', { name: 'Contributions', requestId: randomUUID() })).body
+        )
+        const projectId = project.id
+        const room = ops.createConversation.output.parse(
+          (
+            await f.call('createConversation', {
+              projectId,
+              title: 'Approval',
+              requestId: randomUUID()
+            })
+          ).body
+        )
+        const share = (subject: string, token = f.token) =>
+          f.call(
+            'shareProjectRoom',
+            { projectId, conversationId: room.id, subject, requestId: randomUUID() },
+            token
+          )
+        expect((await share(contributor)).status).toBe(200)
+        expect((await share(reviewer, authorToken)).status).toBe(404)
+        expect((await share(reviewer)).status).toBe(200)
+        const turn = ops.submitTurn.output.parse(
+          (
+            await f.call(
+              'submitTurn',
+              {
+                conversationId: room.id,
+                mode: { kind: 'new-plan', title: 'Verification' },
+                text: 'Check code expiry',
+                requestId: randomUUID()
+              },
+              authorToken
+            )
+          ).body
+        )
+        await expect
+          .poll(
+            async () =>
+              ops.getTurn.output.parse(
+                (await f.call('getTurn', { turnId: turn.id }, authorToken)).body
+              ).attempt.state.kind,
+            { timeout: 15000 }
+          )
+          .toBe('completed')
+        const plan = ops.listPlans.output.parse((await f.call('listPlans', { projectId })).body)
+          .items[0]
+        if (!plan) throw new Error('Expected generated plan')
+        const scope = { planId: plan.id, projectId }
+        const get = async (token = f.token) =>
+          ops.getContributionReview.output.parse(
+            (await f.call('getContributionReview', scope, token)).body
+          )
+        const write = (action: ContributionAction, token = f.token, requestId = randomUUID()) =>
+          f.call('updateContributionReview', { ...scope, requestId, action }, token)
+        expect((await write({ kind: 'add-member', subject: spectator })).status).toBe(200)
+        expect((await write({ kind: 'assign', executor: contributor, reviewer })).status).toBe(200)
+        let revision = 0
+        const work = async (action: WorkAction, token: string, ok = true) => {
+          const result = await f.call(
+            'updatePlanWork',
+            {
+              planId: plan.id,
+              version: 1,
+              expectedRevision: revision,
+              requestId: randomUUID(),
+              action
+            },
+            token
+          )
+          expect(result.status).toBe(ok ? 200 : 404)
+          if (ok) revision++
+        }
+        // Older work events allowed a source ID without a foreign key.
+        await f.database.pool.query(
+          `SELECT project_assistant.import_work_self_review(
+            jsonb_populate_record(NULL::project_assistant.plan_work_events,$1::jsonb))`,
+          [
+            JSON.stringify({
+              plan_id: plan.id,
+              version: 1,
+              source_id: randomUUID(),
+              actor: contributor,
+              action: { kind: 'self-review', dimension: 'risk' }
+            })
+          ]
+        )
+        expect((await get()).reviews).toEqual([])
+        const source = { kind: 'message' as const, messageId: turn.messageId }
+        const rating = {
+          kind: 'rate',
+          version: 1,
+          source,
+          dimension: 'risk',
+          grade: 'meets',
+          reason: 'Identified expiry'
+        } as const
+        await work(
+          {
+            kind: 'self-review',
+            messageId: turn.messageId,
+            dimension: 'risk',
+            grade: 'meets',
+            reason: 'Identified expiry'
+          },
+          authorToken
+        )
+        expect((await write(rating, authorToken)).status).toBe(409)
+        expect((await write(rating, spectatorToken)).status).toBe(404)
+        const requestId = randomUUID()
+        const results = await Promise.all([
+          write(rating, reviewerToken, requestId),
+          write(rating, reviewerToken, requestId)
+        ])
+        expect(results.map((r) => r.status)).toEqual([200, 200])
+        expect((await get(spectatorToken)).reviews).toHaveLength(0)
+        expect((await get(spectatorToken)).summary).toEqual([])
+        const view = await get(authorToken)
+        expect(view.summary).toHaveLength(2)
+        const peer = view.reviews.find((review) => !review.self)
+        if (!peer) throw new Error('Expected peer assessment')
+        expect(peer.subject).toBe(contributor)
+        expect(
+          (
+            await write(
+              {
+                kind: 'dispute',
+                reviewId: peer.id,
+                expectedRevision: 1,
+                reason: 'Added a failing example'
+              },
+              authorToken
+            )
+          ).status
+        ).toBe(200)
+        expect((await get()).summary.filter((s) => !s.self)).toEqual([])
+        const resolve = {
+          kind: 'resolve',
+          reviewId: peer.id,
+          expectedRevision: 2,
+          reason: 'Reproduced and fixed',
+          grade: 'exceeds'
+        } as const
+        expect((await write(resolve, authorToken)).status).toBe(404)
+        expect((await write(resolve, reviewerToken)).status).toBe(404)
+        expect((await write(resolve)).status).toBe(200)
+        expect((await write(resolve)).status).toBe(409)
+        expect((await get()).summary).toContainEqual({
+          subject: contributor,
+          dimension: 'risk',
+          grade: 'exceeds',
+          self: false,
+          count: 1
+        })
+        const historyInput = { ...scope, reviewId: peer.id }
+        const history = ops.listContributionHistory.output.parse(
+          (await f.call('listContributionHistory', historyInput, authorToken)).body
+        )
+        expect(history.history.map((r) => r.kind)).toEqual(['resolve', 'dispute', 'rate'])
+        expect((await f.call('listContributionHistory', historyInput, spectatorToken)).status).toBe(
+          404
+        )
+        expect((await write({ ...rating, dimension: 'decision' }, authorToken)).status).toBe(200)
+        expect(
+          (
+            await f.call(
+              'updatePlanWork',
+              {
+                planId: plan.id,
+                version: 1,
+                expectedRevision: revision,
+                requestId: randomUUID(),
+                action: {
+                  kind: 'self-review',
+                  messageId: turn.messageId,
+                  dimension: 'decision',
+                  grade: 'meets',
+                  reason: 'Chosen option'
+                }
+              },
+              authorToken
+            )
+          ).status
+        ).toBe(409)
+        await work(
+          { kind: 'approve', reason: 'Ready', criteria: ['Reject expired codes'] },
+          reviewerToken
+        )
+        await work({ kind: 'create-task' }, authorToken)
+        await work({ kind: 'start' }, authorToken)
+        const link = ops.connectExecutionAgent.output.parse(
+          (
+            await f.call(
+              'connectExecutionAgent',
+              {
+                planId: plan.id,
+                expectedRevision: revision
+              },
+              authorToken
+            )
+          ).body
+        )
+        const readContext = () =>
+          fetch(f.base + link.endpoint, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + link.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name: 'get_task_context', arguments: {} }
+            })
+          })
+        expect((await readContext()).status).toBe(200)
+        expect((await write({ kind: 'assign', executor: reviewer, reviewer })).status).toBe(200)
+        expect((await write({ kind: 'assign', executor: contributor, reviewer })).status).toBe(200)
+        expect((await readContext()).status).toBe(401)
+        await work(
+          { kind: 'submit', artifact: 'fix-1', evidence: 'Expiry test passes' },
+          authorToken
+        )
+        const delivery = revision
+        const inspection = {
+          kind: 'inspect',
+          submission: delivery,
+          checks: [{ criterion: 'Reject expired codes', passed: true, note: 'Verified' }]
+        } as const
+        const checks = [...inspection.checks]
+        await work({ ...inspection, checks }, authorToken, false)
+        await work({ ...inspection, checks }, reviewerToken)
+        expect(
+          (
+            await write(
+              { ...rating, source: { kind: 'work', revision: delivery }, dimension: 'delivery' },
+              reviewerToken
+            )
+          ).status
+        ).toBe(200)
+        expect(
+          (await write({ ...rating, source: { kind: 'work', revision }, dimension: 'inspection' }))
+            .status
+        ).toBe(200)
+        await f.database.pool.query(
+          'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES ($1)',
+          [turn.messageId]
+        )
+        expect((await f.call('listContributionHistory', historyInput, authorToken)).status).toBe(
+          404
+        )
+        expect((await get()).summary.map((s) => s.dimension).sort()).toEqual([
+          'delivery',
+          'inspection'
+        ])
+        const messages = ops.listMessages.output.parse(
+          (await f.call('listMessages', { conversationId: room.id, limit: 20 }, authorToken)).body
+        )
+        expect(messages.items.map((m) => m.id)).not.toContain(turn.messageId)
+        expect((await write(rating, reviewerToken, requestId)).status).toBe(404)
+        expect((await write({ kind: 'revoke-member', subject: contributor })).status).toBe(200)
+        expect((await f.call('getPlanWork', { planId: plan.id }, authorToken)).status).toBe(404)
+        expect((await f.call('getContributionReview', scope, authorToken)).status).toBe(404)
+        expect((await get()).executor).toBe(f.subject)
+        const secondRoom = ops.createConversation.output.parse(
+          (
+            await f.call('createConversation', {
+              projectId,
+              title: 'New assignment',
+              requestId: randomUUID()
+            })
+          ).body
+        )
+        expect(
+          (
+            await f.call('shareProjectRoom', {
+              projectId,
+              conversationId: secondRoom.id,
+              subject: contributor,
+              requestId: randomUUID()
+            })
+          ).status
+        ).toBe(200)
+        expect(
+          (await f.call('listMessages', { conversationId: secondRoom.id, limit: 20 }, authorToken))
+            .status
+        ).toBe(200)
+        expect(
+          (await f.call('listMessages', { conversationId: room.id, limit: 20 }, authorToken)).status
+        ).toBe(404)
+        expect(
+          (await f.call('getPlanVersion', { planId: plan.id, version: 1 }, authorToken)).status
+        ).toBe(404)
+        expect((await f.call('getContributionReview', scope, authorToken)).status).toBe(404)
+        const restored = ops.listConversations.output.parse(
+          (await f.call('listConversations', { projectId, limit: 20 }, authorToken)).body
+        )
+        expect(restored.items.map((c) => c.id)).not.toContain(room.id)
+        expect(restored.items.map((c) => c.id)).toContain(secondRoom.id)
+        expect(
+          ops.listPlans.output.parse((await f.call('listPlans', { projectId }, authorToken)).body)
+            .items
+        ).toEqual([])
+        expect((await share(contributor)).status).toBe(200)
+        expect((await get(authorToken)).summary).toContainEqual({
+          subject: contributor,
+          dimension: 'delivery',
+          grade: 'meets',
+          self: false,
+          count: 1
+        })
+      } finally {
+        await f.close()
+      }
+    }, 30000)
+  }
+)

@@ -246,9 +246,11 @@ export function AssistantWorkspaces({
 export function AssistantWorkspaceHeader({
   project,
   store,
+  owner = true,
   busy
 }: {
   project: Project
+  owner?: boolean
   store: ProjectAssistantStore
   busy: boolean
 }) {
@@ -259,31 +261,35 @@ export function AssistantWorkspaceHeader({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-lg font-semibold">{project.name}</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            setName(project.name)
-            setEditing(!editing)
-          }}
-        >
-          {translate('projectAssistant.rename', 'Rename')}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            void store.updateProject(project, {
-              kind: project.status === 'active' ? 'archive' : 'restore'
-            })
-          }}
-        >
-          {project.status === 'active'
-            ? translate('projectAssistant.archive', 'Archive workspace')
-            : translate('projectAssistant.restoreWorkspace', 'Restore workspace')}
-        </Button>
+        {owner && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setName(project.name)
+                setEditing(!editing)
+              }}
+            >
+              {translate('projectAssistant.rename', 'Rename')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                void store.updateProject(project, {
+                  kind: project.status === 'active' ? 'archive' : 'restore'
+                })
+              }}
+            >
+              {project.status === 'active'
+                ? translate('projectAssistant.archive', 'Archive workspace')
+                : translate('projectAssistant.restoreWorkspace', 'Restore workspace')}
+            </Button>
+          </>
+        )}
       </div>
       {project.description && (
         <p className="text-sm text-muted-foreground">{project.description}</p>

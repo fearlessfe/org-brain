@@ -106,6 +106,16 @@ export async function createOfficialProxyHttpFixture(options: {
 }) {
   const app = new Hono()
   const calls: Array<{ path: string; headers: Record<string, string> }> = []
+  let searchResults: unknown = []
+  app.post('/memory-bridge/v3/conversation/search', async (c) => {
+    if (
+      !c.req.header('x-api-key') ||
+      !c.req.header('x-conversation-id') ||
+      !c.req.header('x-tdai-service-id')
+    )
+      return c.body(null, 401)
+    return c.json({ code: 0, data: searchResults })
+  })
   app.post('/claude-code/default/v1/messages/*', forward)
   app.post('/claude-code/default/v1/messages', forward)
   async function forward(c: import('hono').Context) {
@@ -144,6 +154,9 @@ export async function createOfficialProxyHttpFixture(options: {
   return {
     url: `http://127.0.0.1:${address.port}`,
     calls,
+    setSearchResults(value: unknown) {
+      searchResults = value
+    },
     async close() {
       if ('closeAllConnections' in server) server.closeAllConnections()
       await new Promise<void>((resolve, reject) =>

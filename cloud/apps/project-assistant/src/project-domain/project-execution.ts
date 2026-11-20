@@ -1,0 +1,142 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+import {
+  API_PREFIX,
+  ProjectExecutionOperations as ops,
+  type Identity,
+  type ProjectId
+} from '@orca-cloud/project-assistant-contract'
+import { z } from 'zod'
+import type { Pool, PoolClient } from 'pg'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { recordProjectChange } from '../project-notifications/project-changes.js'
+import { domainResult, fail } from './domain-error.js'
+import { requireProject } from './project-access.js'
+import { activeAttempt, executionAccess, hostDigest } from './execution-access.js'
+import { withOperationReceipt } from './operation-receipts.js'
+import { createExecutionHostProtocol } from './execution-host-protocol.js'
+import { roomOfPlanVersion } from './plan-roles.js'
+
+type Input<K extends keyof typeof ops> = {
+  identity: Identity
+  input: z.input<(typeof ops)[K]['input']>
+}
+export function createProjectExecution(options: { pool: Pool; issuer: string }) {
+  const tx = <T>(run: (client: PoolClient) => Promise<T>) =>
+    domainResult(() => domainTransaction(options.pool, run))
+  async function owner(client: PoolClient, identity: Identity, projectId: ProjectId) {
+    const project = await requireProject({ client, identity, projectId, write: true })
+    if (project.owner !== identity.subject) fail('not-found')
+  }
+  return {
+    host: createExecutionHostProtocol(options),
+    pairExecutionHost: ({ identity, input: raw }: Input<'pairExecutionHost'>) =>
+      tx(async (client) => {
+        const input = ops.pairExecutionHost.input.parse(raw)
+        await owner(client, identity, input.projectId)
+        const hostId = randomUUID(),
+          token = randomBytes(32).toString('hex')
+        await client.query(
+          `INSERT INTO project_assistant.execution_hosts(id,project_id,subject,label,digest,expires_at)
+        VALUES($1,$2,$3,$4,$5,clock_timestamp()+interval '30 days')`,
+          [hostId, input.projectId, identity.subject, input.label, hostDigest(token)]
+        )
+        await recordProjectChange({ client, projectId: input.projectId, kind: 'plan' })
+        return { hostId, token, endpoint: API_PREFIX + '/execution-host' }
+      }),
+    revokeExecutionHost: ({ identity, input: raw }: Input<'revokeExecutionHost'>) =>
+      tx(async (client) => {
+        const input = ops.revokeExecutionHost.input.parse(raw)
+        await owner(client, identity, input.projectId)
+        const result = await client.query(
+          'UPDATE project_assistant.execution_hosts SET revoked=true WHERE id=$1 AND project_id=$2',
+          [input.hostId, input.projectId]
+        )
+        if (!result.rowCount) fail('not-found')
+        await client.query(
+          "UPDATE project_assistant.execution_runs SET phase='failed',evidence='Host revoked before pickup' WHERE host_id=$1 AND phase='queued'",
+          [input.hostId]
+        )
+        await recordProjectChange({ client, projectId: input.projectId, kind: 'plan' })
+        return { revoked: true as const }
+      }),
+    listExecutionHosts: ({ identity, input: raw }: Input<'listExecutionHosts'>) =>
+      tx(async (client) => {
+        const input = ops.listExecutionHosts.input.parse(raw)
+        await requireProject({ client, identity, projectId: input.projectId })
+        const result = await client.query(
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"
+        FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() ORDER BY label,id`,
+          [input.projectId]
+        )
+        return ops.listExecutionHosts.output.parse({ hosts: result.rows })
+      }),
+    dispatchPlanExecution: ({ identity, input: raw }: Input<'dispatchPlanExecution'>) =>
+      tx(async (client) => {
+        const input = ops.dispatchPlanExecution.input.parse(raw)
+        const { project } = await executionAccess(client, identity, input.planId, true)
+        return withOperationReceipt({
+          client,
+          subject: identity.subject,
+          requestId: input.requestId,
+          operation: 'dispatchPlanExecution',
+          payload: input,
+          response: ops.dispatchPlanExecution.output,
+          authorizeReplay: async () => {},
+          execute: async () => {
+            const work = await activeAttempt(client, input.planId)
+            if (!work || work.revision !== input.expectedRevision)
+              fail('version-conflict', work?.revision)
+            const host = await client.query(
+              'SELECT 1 FROM project_assistant.execution_hosts WHERE id=$1 AND project_id=$2 AND NOT revoked AND expires_at>clock_timestamp()',
+              [input.hostId, project.id]
+            )
+            if (!host.rowCount) fail('not-found')
+            const old = (
+              await client.query(
+                `SELECT id,host_id,agent FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
+                [input.planId, work.attempt]
+              )
+            ).rows[0]
+            if (old) {
+              if (old.host_id !== input.hostId || old.agent !== input.agent)
+                fail('version-conflict', work.revision)
+              return { runId: z.string().uuid().parse(old.id) }
+            }
+            const runId = randomUUID()
+            await client.query(
+              `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,'queued')`,
+              [
+                runId,
+                project.id,
+                input.planId,
+                work.attempt,
+                input.hostId,
+                input.agent,
+                identity.subject
+              ]
+            )
+            await recordProjectChange({ client, projectId: project.id, kind: 'plan' })
+            return { runId }
+          }
+        })
+      }),
+    getPlanExecution: ({ identity, input: raw }: Input<'getPlanExecution'>) =>
+      tx(async (client) => {
+        const input = ops.getPlanExecution.input.parse(raw)
+        await executionAccess(client, identity, input.planId, false)
+        const result = await client.query(
+          `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.phase,r.artifact,r.evidence,
+        CASE WHEN r.verdict='live' AND (h.revoked OR h.expires_at<=clock_timestamp() OR r.last_observed<clock_timestamp()-interval '30 seconds')
+        THEN 'unverifiable' ELSE r.verdict END AS verdict FROM project_assistant.execution_runs r JOIN project_assistant.execution_hosts h ON h.id=r.host_id
+        JOIN project_assistant.plan_work_events e ON e.plan_id=r.plan_id AND e.revision=r.attempt
+        JOIN project_assistant.plan_versions v ON v.plan_id=e.plan_id AND v.version=e.version
+        ${roomOfPlanVersion}
+        JOIN project_assistant.visible_room_members reader ON reader.conversation_id=t.conversation_id AND reader.subject=$2
+        WHERE r.plan_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 100`,
+          [input.planId, identity.subject]
+        )
+        return ops.getPlanExecution.output.parse({ runs: result.rows })
+      })
+  }
+}

@@ -15,3 +15,6 @@ export * from './conversation-checkpoint.js'
 export * from './official-memory.js'
 
 export * from './user-requests.js'
+export * from './plan-work.js'
+export * from './execution.js'
+export * from './contribution-review.js'

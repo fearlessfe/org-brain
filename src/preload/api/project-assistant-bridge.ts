@@ -198,6 +198,33 @@ export function createProjectAssistantBridge(
     resolveProposal: operation('resolveProposal', OperationSchemas.resolveProposal),
     listPlans: operation('listPlans', OperationSchemas.listPlans),
     listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
+    connectExecutionAgent: operation(
+      'connectExecutionAgent',
+      OperationSchemas.connectExecutionAgent
+    ),
+    shareProjectRoom: operation('shareProjectRoom', OperationSchemas.shareProjectRoom),
+    getContributionReview: operation(
+      'getContributionReview',
+      OperationSchemas.getContributionReview
+    ),
+    updateContributionReview: operation(
+      'updateContributionReview',
+      OperationSchemas.updateContributionReview
+    ),
+    listContributionHistory: operation(
+      'listContributionHistory',
+      OperationSchemas.listContributionHistory
+    ),
+    pairExecutionHost: operation('pairExecutionHost', OperationSchemas.pairExecutionHost),
+    revokeExecutionHost: operation('revokeExecutionHost', OperationSchemas.revokeExecutionHost),
+    listExecutionHosts: operation('listExecutionHosts', OperationSchemas.listExecutionHosts),
+    dispatchPlanExecution: operation(
+      'dispatchPlanExecution',
+      OperationSchemas.dispatchPlanExecution
+    ),
+    getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
+    getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
+    updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),
     getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
     getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
     watchTurn: watch({

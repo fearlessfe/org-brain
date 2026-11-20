@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { AttemptIdSchema, TurnIdSchema } from '@orca-cloud/project-assistant-contract'
 import { domainTransaction } from '../postgres/domain-transaction.js'
-import { appendUserMessage } from '../project-domain/messages.js'
 import { describe, expect, it } from 'vitest'
 import { createTestDatabase } from '../../test-support/project-database.js'
 import { identity, ok } from '../../test-support/generation-database.js'
@@ -56,54 +55,64 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,1,'{"kind":"queued"}')`,
             [attemptId, turnId]
           )
-          const message = await appendUserMessage({
-            client,
-            identity,
-            conversationId: conversation.id,
-            turnId,
-            text: 'Maybe desktop'
-          })
-          await client.query('UPDATE project_assistant.turns SET message_id=$2 WHERE id=$1', [
-            turnId,
-            message.id
-          ])
-        })
-        const turn = ok(await domain.getTurn({ identity, input: { turnId } }))
-        const claim = ok(
-          await domain.claim({ identity, turnId: turn.id, workerId: 'migration', leaseMs: 30000 })
-        )
-        const proposal = ok(
-          await domain.commit({
-            claim,
-            change: {
-              kind: 'proposal',
-              expectedVersion: 0,
-              messageId: turn.messageId,
-              patch: [
-                {
-                  kind: 'add',
-                  category: 'constraint',
-                  text: 'Desktop',
-                  source: { kind: 'message', messageId: turn.messageId }
-                }
-              ]
+          const messageId = randomUUID()
+          await client.query(
+            `INSERT INTO project_assistant.messages(id,conversation_id,turn_id,participant_id,text,sequence)
+            SELECT $1,$2,$3,id,'Maybe desktop',1 FROM project_assistant.conversation_participants
+            WHERE conversation_id=$2 AND subject=$4`,
+            [messageId, conversation.id, turnId, identity.subject]
+          )
+          await client.query(
+            'UPDATE project_assistant.turns SET message_id=$2,next_event_sequence=2 WHERE id=$1',
+            [turnId, messageId]
+          )
+          const patch = [
+            {
+              kind: 'add',
+              category: 'constraint',
+              text: 'Desktop',
+              source: { kind: 'message', messageId }
             }
-          })
+          ]
+          await client.query(
+            `INSERT INTO project_assistant.context_proposals(id,project_id,turn_id,message_id,base_version,patch,status)
+             VALUES ($1,$2,$3,$4,0,$5,'pending')`,
+            [randomUUID(), project.id, turnId, messageId, JSON.stringify(patch)]
+          )
+          await client.query(
+            `INSERT INTO project_assistant.turn_events(turn_id,attempt_id,sequence,event)
+             VALUES ($1,$2,1,'{"kind":"state","state":{"kind":"queued"}}')`,
+            [turnId, attemptId]
+          )
+          await client.query(
+            `INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence)
+             VALUES ($1,'proposal',$2,0,1)`,
+            [turnId, 'a'.repeat(64)]
+          )
+        })
+        await expect(
+          database.pool.query(
+            `INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence)
+           VALUES ($1,'extraction',$2,0,1)`,
+            [turnId, 'b'.repeat(64)]
+          )
+        ).rejects.toMatchObject({ code: '23514' })
+        await applyMigrations(database.pool, migrations)
+        await database.grantRuntime()
+        await applyMigrations(database.pool, migrations)
+        const claim = ok(
+          await domain.claim({ identity, turnId, workerId: 'migration', leaseMs: 30000 })
         )
         const completion = {
           claim,
           change: { kind: 'extraction-complete' as const, expectedVersion: 0 }
         }
-        expect(await domain.commit(completion)).toMatchObject({ kind: 'error' })
-        await applyMigrations(database.pool, migrations)
-        await database.grantRuntime()
-        await applyMigrations(database.pool, migrations)
-        expect(ok(await domain.commit(completion)).sequence).toBeGreaterThan(proposal.sequence)
+        expect(ok(await domain.commit(completion)).sequence).toBeGreaterThan(1)
         expect(
           (
             await database.pool.query(
               'SELECT kind FROM project_assistant.generation_effects WHERE turn_id=$1 ORDER BY kind',
-              [turn.id]
+              [turnId]
             )
           ).rows
         ).toEqual([{ kind: 'extraction' }, { kind: 'proposal' }])
@@ -111,7 +120,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           (
             await database.pool.query(
               'SELECT status FROM project_assistant.context_proposals WHERE turn_id=$1',
-              [turn.id]
+              [turnId]
             )
           ).rows
         ).toEqual([{ status: 'pending' }])

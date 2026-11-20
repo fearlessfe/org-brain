@@ -29,6 +29,8 @@ const COMMAND_PATHS = COMMAND_SPECS.flatMap((spec) => specPaths(spec))
 
 function shouldIgnoreRemoteSelection(commandPath: string[]): boolean {
   return (
+    commandPath.join(' ') === 'project execute' ||
+    commandPath.join(' ') === 'project worker' ||
     commandPath[0] === 'account' ||
     commandPath[0] === 'artifacts' ||
     commandPath[0] === 'environment' ||

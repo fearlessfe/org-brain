@@ -1,3 +1,5 @@
+import { createProjectExecution } from './project-domain/project-execution.js'
+import { createContributionDomain } from './project-domain/contribution-review.js'
 import { createCodeGraphWorker } from './official-memory/code-graph-bindings.js'
 import { memoryPanelUrl } from './official-memory/code-graph-panel.js'
 import { createUserRequestStore } from './user-requests/request-store.js'
@@ -18,6 +20,8 @@ import {
   assertSnapshotSources,
   persistContextSnapshot
 } from './project-context/context-snapshot-store.js'
+import { createExecutionContext } from './project-domain/execution-context.js'
+import { createPlanWorkDomain } from './project-domain/plan-work.js'
 import { createPlanDomain } from './project-domain/plans.js'
 import { createPlanGenerationHooks } from './project-domain/plan-generation.js'
 import {
@@ -204,14 +208,29 @@ export function createProjectAssistantBackend(options: {
       kind: 'unsupported',
       reason: 'Recall is managed by the official Proxy; embedding availability is not verified'
     },
-    multiUser: { kind: 'unsupported', reason: 'MVP exposes one human participant' }
+    multiUser: { kind: 'supported', revision: 'project-room-contributions-v1' }
+  })
+  const executionContext = createExecutionContext({
+    pool,
+    issuer: config.identity.issuer,
+    memory:
+      officialServices && config.officialMemory
+        ? { services: officialServices, config: config.officialMemory }
+        : undefined
   })
   return {
+    execution: createProjectExecution({ pool, issuer: config.identity.issuer }),
+    contributions: createContributionDomain(pool),
+    executionContext,
     domain,
     verifier,
     context,
     turns,
-    plans: createPlanDomain({ pool }),
+    plans: {
+      ...createPlanDomain({ pool }),
+      ...createPlanWorkDomain(pool),
+      connectExecutionAgent: executionContext.connectExecutionAgent
+    },
     notifications: createProjectNotifications({ pool }),
     capabilities,
     workers,

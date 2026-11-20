@@ -44,6 +44,15 @@ export function tencentReadToolCatalog(model: string) {
   }))
 }
 
+export async function readTencentConversation(options: {
+  config: OfficialMemoryConfiguration
+  binding: Pick<TencentBinding, 'userKey' | 'conversationId'>
+  signal: AbortSignal
+  query: string
+}) {
+  return requestTencentRead(catalog[1], { query: options.query, limit: 10 }, options)
+}
+
 export function createTencentReadTools(options: {
   config: OfficialMemoryConfiguration
   binding: TencentBinding
@@ -59,27 +68,7 @@ export function createTencentReadTools(options: {
   async function read(tool: (typeof catalog)[number], input: unknown, id: string | undefined) {
     if (!id || executed.some((call) => call.id === id))
       throw new Error('Invalid memory tool invocation')
-    options.signal.throwIfAborted()
-    const response = await (options.transport ?? fetch)(
-      `${options.config.proxyUrl}/memory-bridge/v3${tool.path}`,
-      {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.config.timeoutMs)]),
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': options.binding.userKey,
-          'x-conversation-id': options.binding.conversationId,
-          'x-tdai-service-id': options.config.serviceId
-        },
-        body: JSON.stringify(tool.schema.parse(input))
-      }
-    )
-    const raw = await response.text()
-    if (!response.ok || Buffer.byteLength(raw) > 256_000)
-      throw new Error('Official memory read unavailable')
-    const envelope = z.object({ code: z.literal(0), data: z.unknown() }).parse(JSON.parse(raw))
-    const receipt = TencentReadResultSchema.parse({ kind: 'tencent-memory', data: envelope.data })
+    const receipt = await requestTencentRead(tool, input, options)
     executed.push({ id, name: tool.name, input, receipt })
     return receipt
   }
@@ -109,4 +98,37 @@ export function createTencentReadTools(options: {
       })
     }
   }
+}
+
+async function requestTencentRead(
+  tool: (typeof catalog)[number],
+  input: unknown,
+  options: {
+    config: OfficialMemoryConfiguration
+    binding: Pick<TencentBinding, 'userKey' | 'conversationId'>
+    signal: AbortSignal
+    transport?: typeof fetch
+  }
+) {
+  options.signal.throwIfAborted()
+  const response = await (options.transport ?? fetch)(
+    `${options.config.proxyUrl}/memory-bridge/v3${tool.path}`,
+    {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.config.timeoutMs)]),
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': options.binding.userKey,
+        'x-conversation-id': options.binding.conversationId,
+        'x-tdai-service-id': options.config.serviceId
+      },
+      body: JSON.stringify(tool.schema.parse(input))
+    }
+  )
+  const raw = await response.text()
+  if (!response.ok || Buffer.byteLength(raw) > 256_000)
+    throw new Error('Official memory read unavailable')
+  const envelope = z.object({ code: z.literal(0), data: z.unknown() }).parse(JSON.parse(raw))
+  return TencentReadResultSchema.parse({ kind: 'tencent-memory', data: envelope.data })
 }

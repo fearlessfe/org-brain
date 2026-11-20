@@ -50,6 +50,22 @@ export type AssistantState = {
   proposals: Resource<OperationOutput<'listProposals'>>
   plans: Resource<OperationOutput<'listPlans'>>
   planVersions: Resource<OperationOutput<'listPlanVersions'>>
+  planWork: Resource<OperationOutput<'getPlanWork'> & { planId: PlanId }>
+  contributionReview: Resource<
+    OperationOutput<'getContributionReview'> & {
+      planId: PlanId
+      selectedVersion: 'latest' | number
+    }
+  >
+  workEvidence: Resource<{
+    planId: PlanId
+    revision: number
+    event: OperationOutput<'getPlanWork'>['events'][number] | null
+  }>
+  reviewMessages: Resource<OperationOutput<'listMessages'> & { roomId: ConversationId }>
+  contributionHistory: Resource<OperationOutput<'listContributionHistory'> & { reviewId: string }>
+  executionHosts: Resource<OperationOutput<'listExecutionHosts'>>
+  planExecution: Resource<OperationOutput<'getPlanExecution'> & { planId: PlanId }>
   planVersion: Resource<PlanVersion>
   turn: TurnView | null
   source: Resource<Message | PlanVersion>
@@ -75,6 +91,13 @@ export function initialAssistantState(): AssistantState {
     proposals: { kind: 'idle' },
     plans: { kind: 'idle' },
     planVersions: { kind: 'idle' },
+    planWork: { kind: 'idle' },
+    contributionReview: { kind: 'idle' },
+    workEvidence: { kind: 'idle' },
+    reviewMessages: { kind: 'idle' },
+    contributionHistory: { kind: 'idle' },
+    executionHosts: { kind: 'idle' },
+    planExecution: { kind: 'idle' },
     planVersion: { kind: 'idle' },
     turn: null,
     source: { kind: 'idle' },

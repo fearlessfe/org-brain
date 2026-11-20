@@ -94,9 +94,12 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)('workspace clo
           input: { name: 'Existing', requestId: randomUUID() }
         })
       )
-      const general = ok(
-        await previous.listConversations({ identity, input: { projectId: project.id } })
-      ).items[0]
+      const {
+        rows: [general]
+      } = await old.pool.query<{ id: string }>(
+        'SELECT id FROM project_assistant.conversations WHERE project_id=$1 AND is_general',
+        [project.id]
+      )
       for (let index = 0; index < 51; index++) {
         ok(
           await previous.createConversation({

@@ -1,3 +1,6 @@
+import { executionHostRoutes } from './http/execution-host.js'
+import { createContributionRoutes } from './http/contribution-routes.js'
+import { executionContextMcp } from './http/execution-context-mcp.js'
 import { createOfficialMemoryControlRoutes } from './official-memory/control-routes.js'
 import {
   API_PREFIX,
@@ -34,6 +37,7 @@ export function createApp(backend?: ProjectAssistantBackend) {
     )
   )
   if (backend) {
+    app.route('/', executionContextMcp(backend.executionContext))
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     if (backend.officialControl)
       app.route(
@@ -50,7 +54,12 @@ export function createApp(backend?: ProjectAssistantBackend) {
     )
     app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
     app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))
-    app.route('/', createPlanRoutes({ domain: backend.plans, authBoundary }))
+    app.route('/', executionHostRoutes(backend.execution))
+    app.route('/', createContributionRoutes({ domain: backend.contributions, authBoundary }))
+    app.route(
+      '/',
+      createPlanRoutes({ domain: backend.plans, execution: backend.execution, authBoundary })
+    )
     app.route(
       '/',
       createTurnRoutes({ domain: backend.turns, authBoundary, verifier: backend.verifier })

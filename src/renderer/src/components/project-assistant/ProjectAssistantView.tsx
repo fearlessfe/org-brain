@@ -27,6 +27,8 @@ import { AssistantWorkspaces, AssistantWorkspaceHeader } from './AssistantWorksp
 import { AssistantChat } from './AssistantChat'
 import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
+import { MemberInput } from './TeamMembership'
+import { teamWorkLabel as teamLabel } from './team-work-labels'
 import { AssistantPlans } from './AssistantPlans'
 import { AssistantEmpty, AssistantError, AssistantResource } from './AssistantFeedback'
 import { AssistantMarkdown } from './AssistantMarkdown'
@@ -109,6 +111,7 @@ function AssistantViewContent({
           store={store}
           busy={state.pending !== null}
           email={state.session.value.email}
+          subject={state.session.value.subject}
         />
       </PopoverContent>
     </Popover>
@@ -220,6 +223,10 @@ function WorkspaceContent({
   if (!project) {
     return null
   }
+  const owner =
+    state.session.kind === 'ready' &&
+    state.session.value.kind === 'signed-in' &&
+    project.owner === state.session.value.subject
   const readOnly = project.status === 'archived'
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -243,7 +250,20 @@ function WorkspaceContent({
         {account}
       </header>
       {detailsOpen && (
-        <AssistantWorkspaceHeader project={project} store={store} busy={state.pending !== null} />
+        <>
+          <AssistantWorkspaceHeader
+            project={project}
+            store={store}
+            busy={state.pending !== null}
+            owner={owner}
+          />
+          {owner && !readOnly && state.conversationId && (
+            <details>
+              <summary>{teamLabel('roomMembers')}</summary>
+              <MemberInput disabled={state.pending !== null} submit={store.shareRoom} />
+            </details>
+          )}
+        </>
       )}
       {!detailsOpen && project.status === 'archived' && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -345,6 +365,7 @@ function WorkspaceContent({
               store={store}
               state={state}
               readOnly={readOnly}
+              active={tab.value === 'plans'}
               compose={(mode) => {
                 setMode(mode)
                 setTab({ conversationId: state.conversationId, value: 'chat' })

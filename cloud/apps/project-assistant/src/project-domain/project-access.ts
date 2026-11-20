@@ -36,7 +36,7 @@ export async function requireConversation(input: {
 }) {
   const result = await input.client.query<Record<string, unknown>>(
     `SELECT c.project_id AS "projectId" FROM project_assistant.conversations c
-     JOIN project_assistant.conversation_participants cp ON cp.conversation_id = c.id
+     JOIN project_assistant.visible_room_members cp ON cp.conversation_id = c.id
      WHERE c.id = $1 AND cp.kind = 'user' AND cp.subject = $2`,
     [input.conversationId, input.identity.subject]
   )
@@ -45,7 +45,7 @@ export async function requireConversation(input: {
   const project = await requireProject({ ...input, projectId })
   // Recheck participation after acquiring the project lock used by membership mutations.
   const participant = await input.client.query<Record<string, unknown>>(
-    `SELECT id FROM project_assistant.conversation_participants
+    `SELECT id FROM project_assistant.visible_room_members
      WHERE conversation_id = $1 AND kind = 'user' AND subject = $2 FOR SHARE`,
     [input.conversationId, input.identity.subject]
   )

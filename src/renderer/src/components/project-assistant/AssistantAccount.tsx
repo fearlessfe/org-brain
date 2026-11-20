@@ -2,21 +2,25 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { teamWorkLabel as t } from './team-work-labels'
 import { translate } from '@/i18n/i18n'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
 export function AssistantAccount({
   store,
   busy,
-  email
+  email,
+  subject
 }: {
   store: ProjectAssistantStore
   busy: boolean
+  subject?: string
   email: string
 }) {
   const id = useId()
   const [editing, setEditing] = useState(false)
   const [password, setPassword] = useState('')
+  const [copied, setCopied] = useState(false)
   const [updated, setUpdated] = useState(false)
   return (
     <div className="space-y-2">
@@ -35,6 +39,29 @@ export function AssistantAccount({
           {translate('projectAssistant.signOut', 'Sign out')}
         </Button>
       </div>
+      {subject && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="break-all text-xs">
+              {t('accountId')} · {subject}
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={async () => {
+                await window.api.ui.writeClipboardText(subject)
+                setCopied(true)
+              }}
+            >
+              {t('copyAccount')}
+            </Button>
+          </div>
+          {copied && <p role="status">{t('accountCopied')}</p>}
+        </>
+      )}
+      <Button variant="ghost" size="sm" onClick={() => void store.loadProjects()}>
+        {t('reloadWorkspaces')}
+      </Button>
       {editing && (
         <form
           className="flex flex-wrap items-end gap-2"

@@ -34,7 +34,7 @@ export async function listConversations(
       (
         await client.query<Record<string, unknown>>(
           `SELECT COALESCE(MAX(c.position), 0) AS maximum FROM project_assistant.conversations c
-     JOIN project_assistant.conversation_participants cp ON cp.conversation_id = c.id
+     JOIN project_assistant.visible_room_members cp ON cp.conversation_id = c.id
      WHERE c.project_id = $1 AND cp.kind = 'user' AND cp.subject = $2`,
           [page.projectId, identity.subject]
         )
@@ -44,7 +44,7 @@ export async function listConversations(
     (
       await client.query<Record<string, unknown>>(
         `SELECT ${conversationColumns} FROM project_assistant.conversations c
-     JOIN project_assistant.conversation_participants cp ON cp.conversation_id = c.id
+     JOIN project_assistant.visible_room_members cp ON cp.conversation_id = c.id
      WHERE c.project_id = $1 AND cp.kind = 'user' AND cp.subject = $2 AND (${order}) > $3 AND c.position <= $4
      ORDER BY ${order} LIMIT $5`,
         [page.projectId, identity.subject, cursor?.after ?? -1, maximum, page.limit + 1]

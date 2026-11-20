@@ -1,0 +1,109 @@
+import { z } from 'zod'
+import {
+  MessageIdSchema,
+  PlanIdSchema,
+  RequestIdSchema,
+  SubjectSchema,
+  TimestampSchema,
+  VersionSchema
+} from './identity.js'
+
+const note = z.string().trim().min(1).max(4000)
+const criterion = z.string().trim().min(1).max(500)
+const criteria = z
+  .array(criterion)
+  .min(1)
+  .max(20)
+  .refine((items) => new Set(items).size === items.length, 'Duplicate criterion')
+export const WorkStageSchema = z.enum([
+  'discussion',
+  'approved',
+  'deferred',
+  'changes-requested',
+  'ready',
+  'in-progress',
+  'submitted',
+  'rework',
+  'accepted'
+])
+export const WorkActionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('approve'), reason: note, criteria }).strict(),
+  z.object({ kind: z.literal('defer'), reason: note }).strict(),
+  z.object({ kind: z.literal('request-changes'), reason: note }).strict(),
+  z.object({ kind: z.literal('create-task') }).strict(),
+  z.object({ kind: z.literal('start') }).strict(),
+  z.object({ kind: z.literal('submit'), artifact: note, evidence: note }).strict(),
+  z
+    .object({
+      kind: z.literal('inspect'),
+      submission: VersionSchema.min(1),
+      checks: z
+        .array(z.object({ criterion, passed: z.boolean(), note }).strict())
+        .min(1)
+        .max(20)
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('self-review'),
+      messageId: MessageIdSchema,
+      dimension: z.enum(['risk', 'decision']),
+      grade: z.enum(['needs-improvement', 'meets', 'exceeds', 'insufficient']),
+      reason: note
+    })
+    .strict()
+])
+const workEvent = z
+  .object({
+    revision: VersionSchema.min(1),
+    version: VersionSchema.min(1),
+    actor: SubjectSchema,
+    at: TimestampSchema,
+    executionContextVersion: VersionSchema.nullable(),
+    action: WorkActionSchema
+  })
+  .strict()
+export const WorkStateSchema = z
+  .object({
+    revision: VersionSchema,
+    version: VersionSchema,
+    stage: WorkStageSchema,
+    taskId: z.string().uuid().nullable(),
+    criteria: z.array(z.string()).max(20),
+    submission: VersionSchema.nullable()
+  })
+  .strict()
+const workPage = WorkStateSchema.extend({
+  events: z.array(workEvent).max(50),
+  nextBefore: VersionSchema.nullable()
+}).strict()
+const focus = z.object({ planId: PlanIdSchema }).strict()
+export const PlanWorkOperations = {
+  connectExecutionAgent: {
+    input: focus.extend({ expectedRevision: VersionSchema.min(1) }).strict(),
+    output: z
+      .object({
+        token: z.string().regex(/^[a-f0-9]{64}$/),
+        endpoint: z.string(),
+        expiresAt: TimestampSchema
+      })
+      .strict()
+  },
+  getPlanWork: {
+    input: focus.extend({ before: VersionSchema.min(1).optional() }).strict(),
+    output: workPage
+  },
+  updatePlanWork: {
+    input: focus
+      .extend({
+        version: VersionSchema.min(1),
+        expectedRevision: VersionSchema,
+        requestId: RequestIdSchema,
+        action: WorkActionSchema
+      })
+      .strict(),
+    output: z.object({ revision: VersionSchema.min(1) }).strict()
+  }
+} as const
+export type WorkAction = z.infer<typeof WorkActionSchema>
+export type WorkStage = z.infer<typeof WorkStageSchema>

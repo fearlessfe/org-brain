@@ -154,6 +154,37 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         )
       ).rejects.toThrow('immutable')
     })
+    it('keeps private room plans out of a project member’s list and prevents member archiving', async () => {
+      const item = await prepare()
+      ok(await complete(item))
+      const version = await first(item)
+      const { project } = item.fixture
+      await db.pool.query(
+        "INSERT INTO project_assistant.project_members(project_id,subject,role) VALUES($1,$2,'member')",
+        [project.id, other.subject]
+      )
+      const plans = createPlanDomain({ pool: db.applicationPool })
+      expect(
+        ok(await plans.listPlans({ identity: other, input: { projectId: project.id } })).items
+      ).toEqual([])
+      expect(
+        await plans.getPlanVersion({
+          identity: other,
+          input: { planId: version.planId, version: 1 }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      expect(
+        await db.domain.updateProject({
+          identity: other,
+          input: {
+            projectId: project.id,
+            requestId: randomUUID(),
+            expectedRevision: project.revision,
+            change: { kind: 'archive' }
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+    })
     it('keeps the losing revision as a checkpoint without overwriting the winning version', async () => {
       const initial = await prepare()
       ok(await complete(initial))

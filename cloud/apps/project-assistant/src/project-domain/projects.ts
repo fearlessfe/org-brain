@@ -125,10 +125,12 @@ export async function updateProject(
     payload: command,
     response: ProjectSchema,
     authorizeReplay: async () => {
-      await requireProject({ client, identity, projectId: command.projectId })
+      const current = await requireProject({ client, identity, projectId: command.projectId })
+      if (current.owner !== identity.subject) fail('not-found')
     },
     execute: async () => {
       const project = await requireProject({ client, identity, projectId: command.projectId })
+      if (project.owner !== identity.subject) fail('not-found')
       if (project.revision !== command.expectedRevision) fail('version-conflict', project.revision)
       if (command.change.kind === 'rename' && project.status === 'archived')
         fail('project-archived')

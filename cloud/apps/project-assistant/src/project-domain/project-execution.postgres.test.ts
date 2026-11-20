@@ -1,0 +1,283 @@
+import { randomUUID } from 'node:crypto'
+import { describe, it, expect } from 'vitest'
+import {
+  API_PREFIX,
+  OperationSchemas,
+  type WorkAction
+} from '@orca-cloud/project-assistant-contract'
+import { createBackendHttpFixture, fixtureToken } from '../../test-support/backend-http-fixture.js'
+
+describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
+  'paired project execution',
+  () => {
+    it('claims once, reconciles contact loss, and submits the same report once for human acceptance', async () => {
+      const f = await createBackendHttpFixture()
+      try {
+        const project = OperationSchemas.createProject.output.parse(
+          (await f.call('createProject', { requestId: randomUUID(), name: 'Execution' })).body
+        )
+        const room = OperationSchemas.createConversation.output.parse(
+          (
+            await f.call('createConversation', {
+              requestId: randomUUID(),
+              projectId: project.id,
+              title: 'Work'
+            })
+          ).body
+        )
+        await f.call('submitTurn', {
+          requestId: randomUUID(),
+          conversationId: room.id,
+          mode: { kind: 'new-plan', title: 'Task' },
+          text: 'Create a reproducible report'
+        })
+        await expect
+          .poll(
+            async () =>
+              OperationSchemas.listPlans.output.parse(
+                (await f.call('listPlans', { projectId: project.id })).body
+              ).items.length,
+            { timeout: 20000 }
+          )
+          .toBe(1)
+        const plan = OperationSchemas.listPlans.output.parse(
+          (await f.call('listPlans', { projectId: project.id })).body
+        ).items[0]
+        if (!plan) throw Error('Plan missing')
+        let revision = 0
+        async function work(action: WorkAction) {
+          const response = await f.call('updatePlanWork', {
+            requestId: randomUUID(),
+            planId: plan?.id,
+            version: 1,
+            expectedRevision: revision,
+            action
+          })
+          expect(response.status).toBe(200)
+          revision++
+        }
+        await work({
+          kind: 'approve',
+          reason: 'Reviewed',
+          criteria: ['Report includes verification']
+        })
+        await work({ kind: 'create-task' })
+        await work({ kind: 'start' })
+        const host = OperationSchemas.pairExecutionHost.output.parse(
+          (await f.call('pairExecutionHost', { projectId: project.id, label: 'Test host' })).body
+        )
+        const dispatch = {
+          requestId: randomUUID(),
+          planId: plan.id,
+          expectedRevision: revision,
+          hostId: host.hostId,
+          agent: 'codex'
+        }
+        const [first, again] = await Promise.all([
+          f.call('dispatchPlanExecution', dispatch),
+          f.call('dispatchPlanExecution', dispatch)
+        ])
+        expect(first.status).toBe(200)
+        expect(first).toEqual(again)
+        const { runId } = OperationSchemas.dispatchPlanExecution.output.parse(first.body)
+        const workerId = randomUUID()
+        const hostCall = (body: Record<string, unknown>) =>
+          fetch(f.base + host.endpoint, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + host.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workerId, ...body })
+          })
+        const a = await (await hostCall({ kind: 'poll' })).json()
+        expect(a.job.runId).toBe(runId)
+        const ctx = (token: string = a.job.contextToken) =>
+          fetch(f.base + API_PREFIX + '/execution-context/mcp', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + token,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name: 'get_task_context', arguments: {} }
+            })
+          })
+        const firstContext = await ctx()
+        expect(firstContext.status).toBe(200)
+        expect(JSON.parse((await firstContext.json()).result.content[0].text)).not.toHaveProperty(
+          'rework'
+        )
+        expect((await hostCall({ kind: 'poll', workerId: randomUUID() })).status).toBe(404)
+        expect(await (await hostCall({ kind: 'poll' })).json()).toEqual(a)
+        expect((await hostCall({ kind: 'observe', verdict: 'live', runId })).status).toBe(200)
+        const runs = async () =>
+          OperationSchemas.getPlanExecution.output.parse(
+            (await f.call('getPlanExecution', { planId: plan.id })).body
+          ).runs
+        expect(await runs()).toMatchObject([{ phase: 'running', verdict: 'live' }])
+        await f.database.pool.query(
+          "UPDATE project_assistant.execution_runs SET last_observed=clock_timestamp()-interval '1 minute' WHERE id=$1",
+          [runId]
+        )
+        expect(await runs()).toMatchObject([{ phase: 'running', verdict: 'unverifiable' }])
+        expect(await (await hostCall({ kind: 'poll' })).json()).toEqual(a)
+        const result = {
+          kind: 'complete',
+          runId,
+          artifact: 'report.md',
+          evidence: 'Compared reference output'
+        }
+        expect((await hostCall(result)).status).toBe(200)
+        expect((await hostCall(result)).status).toBe(200)
+        expect((await hostCall({ ...result, evidence: 'Mutated' })).status).toBe(409)
+        expect(await runs()).toMatchObject([
+          { phase: 'submitted', verdict: 'exited', artifact: 'report.md' }
+        ])
+        const submitted = OperationSchemas.getPlanWork.output.parse(
+          (await f.call('getPlanWork', { planId: plan.id })).body
+        )
+        expect(submitted.revision).toBe(++revision)
+        expect(submitted.stage).toBe('submitted')
+        const scope = { projectId: project.id, planId: plan.id }
+        const review = OperationSchemas.getContributionReview.output.parse(
+          (await f.call('getContributionReview', scope)).body
+        )
+        expect(review.automatedSubmissions).toContain(revision)
+        expect(
+          (
+            await f.call('updateContributionReview', {
+              ...scope,
+              requestId: randomUUID(),
+              action: {
+                kind: 'rate',
+                version: 1,
+                source: { kind: 'work', revision },
+                dimension: 'delivery',
+                grade: 'meets',
+                reason: 'Agent output'
+              }
+            })
+          ).status
+        ).toBe(404)
+        expect((await ctx()).status).toBe(401)
+        await work({
+          kind: 'inspect',
+          submission: revision,
+          checks: [
+            { criterion: 'Report includes verification', passed: false, note: 'Add examples' }
+          ]
+        })
+        await work({ kind: 'start' })
+        const next = await f.call('dispatchPlanExecution', {
+          ...dispatch,
+          requestId: randomUUID(),
+          expectedRevision: revision
+        })
+        expect(next.status).toBe(200)
+        const retry = await (await hostCall({ kind: 'poll' })).json()
+        expect(retry.job.runId).not.toBe(runId)
+        const returnedContext = await (await ctx(retry.job.contextToken)).json()
+        expect(JSON.parse(returnedContext.result.content[0].text).rework).toEqual({
+          submission: submitted.revision,
+          artifact: result.artifact,
+          evidence: result.evidence,
+          failedChecks: [{ criterion: 'Report includes verification', note: 'Add examples' }]
+        })
+        expect(
+          (await hostCall({ kind: 'fail', runId: retry.job.runId, evidence: 'Failed to run' }))
+            .status
+        ).toBe(200)
+        const executor = randomUUID()
+        const executorToken = await fixtureToken(f.secret, executor)
+        const member = async (action: unknown) =>
+          expect(
+            (
+              await f.call('updateContributionReview', {
+                ...scope,
+                requestId: randomUUID(),
+                action
+              })
+            ).status
+          ).toBe(200)
+        await member({ kind: 'add-member', subject: executor })
+        await member({ kind: 'assign', executor, reviewer: f.subject })
+        const replacement = await f.call(
+          'dispatchPlanExecution',
+          {
+            ...dispatch,
+            requestId: randomUUID(),
+            expectedRevision: revision
+          },
+          executorToken
+        )
+        expect(replacement.status).toBe(200)
+        const oldJob = (await (await hostCall({ kind: 'poll' })).json()).job
+        expect(
+          (await hostCall({ kind: 'observe', runId: oldJob.runId, verdict: 'live' })).status
+        ).toBe(200)
+        await member({ kind: 'assign', executor: f.subject, reviewer: f.subject })
+        await member({ kind: 'assign', executor, reviewer: f.subject })
+        expect(await runs()).toContainEqual(
+          expect.objectContaining({
+            runId: oldJob.runId,
+            phase: 'running',
+            verdict: 'unverifiable'
+          })
+        )
+        expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(409)
+        expect(await (await hostCall({ kind: 'poll' })).json()).toEqual({ job: null })
+
+        await f.call('submitTurn', {
+          requestId: randomUUID(),
+          conversationId: room.id,
+          mode: { kind: 'new-plan', title: 'Another task' },
+          text: 'Start an independent plan'
+        })
+        const anotherPlan = async () =>
+          OperationSchemas.listPlans.output
+            .parse((await f.call('listPlans', { projectId: project.id })).body)
+            .items.find((value) => value.id !== plan.id)
+        await expect.poll(anotherPlan, { timeout: 20000 }).toBeDefined()
+        const another = await anotherPlan()
+        if (!another) throw Error('Second plan missing')
+        const actions: WorkAction[] = [
+          { kind: 'approve', criteria: ['Independent result'], reason: 'Approved' },
+          { kind: 'create-task' },
+          { kind: 'start' }
+        ]
+        for (const [index, action] of actions.entries()) {
+          expect(
+            (
+              await f.call('updatePlanWork', {
+                requestId: randomUUID(),
+                planId: another.id,
+                version: 1,
+                expectedRevision: index,
+                action
+              })
+            ).status
+          ).toBe(200)
+        }
+        const queued = OperationSchemas.dispatchPlanExecution.output.parse(
+          (
+            await f.call('dispatchPlanExecution', {
+              ...dispatch,
+              planId: another.id,
+              requestId: randomUUID(),
+              expectedRevision: actions.length
+            })
+          ).body
+        )
+        expect((await (await hostCall({ kind: 'poll' })).json()).job.runId).toBe(queued.runId)
+        expect(
+          (await f.call('revokeExecutionHost', { projectId: project.id, hostId: host.hostId }))
+            .status
+        ).toBe(200)
+        expect((await hostCall({ kind: 'poll' })).status).toBe(404)
+      } finally {
+        await f.close()
+      }
+    }, 30000)
+  }
+)

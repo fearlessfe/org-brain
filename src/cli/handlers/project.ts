@@ -91,6 +91,14 @@ function getOptionalRepoKind(flags: Map<string, string | boolean>): RepoKind | u
 }
 
 export const PROJECT_HANDLERS: Record<string, CommandHandler> = {
+  'project worker': async ({ flags, cwd }) => {
+    const { runProjectWorker } = await import('../project-worker.js')
+    await runProjectWorker(cwd, flags.has('force'))
+  },
+  'project execute': async ({ flags, cwd }) => {
+    const { runProjectExecutionAgent } = await import('../project-execution-agent.js')
+    await runProjectExecutionAgent(getRequiredStringFlag(flags, 'agent'), cwd)
+  },
   'project list': async ({ client, json }) => {
     const result = await client.call<{ projects: Project[] }>('project.list')
     printResult(result, json, formatProjectList)

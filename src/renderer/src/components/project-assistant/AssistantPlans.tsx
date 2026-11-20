@@ -9,17 +9,20 @@ import { translate } from '@/i18n/i18n'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
+import { AssistantPlanWork } from './AssistantPlanWork'
 import { AssistantMarkdown } from './AssistantMarkdown'
 
 export function AssistantPlans({
   store,
   state,
   readOnly,
-  compose
+  compose,
+  active = true
 }: {
   store: ProjectAssistantStore
   state: AssistantState
   readOnly: boolean
+  active?: boolean
   compose: (mode: TurnMode) => void
 }) {
   const [adopting, setAdopting] = useState(false)
@@ -207,6 +210,15 @@ export function AssistantPlans({
               </p>
             )}
             <AssistantMarkdown text={version.markdown} />
+            <AssistantPlanWork
+              key={`${version.planId}:${version.version}`}
+              version={version}
+              historical={newerVersion !== null}
+              active={active}
+              state={state}
+              store={store}
+              readOnly={readOnly}
+            />
             {adopting && contextVersion !== null && (
               <AdoptPlanContext
                 key={`${version.planId}:${version.version}`}

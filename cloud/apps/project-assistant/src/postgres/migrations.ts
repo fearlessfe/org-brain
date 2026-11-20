@@ -139,5 +139,29 @@ export const migrations: readonly Migration[] = [
     name: 'code-graph-bindings',
     checksum: 'b526913ad3d068a8297a0dc66a3e14acd7da7f9d75c06a0aa691d658324198a0',
     sql: readFileSync(new URL('./sql/022-code-graph-bindings.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 23,
+    name: 'plan-work',
+    checksum: '08d7060be669fc322fd09878348bfe1d37cb765cea93a45754789c14027324a8',
+    sql: readFileSync(new URL('./sql/023-plan-work.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 24,
+    name: 'execution-context-grants',
+    checksum: '148e81c84333efaa0972cc3f92ef9bc4d4b39ec61a190095f108d0be260fde97',
+    sql: readFileSync(new URL('./sql/024-execution-context-grants.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 25,
+    name: 'project-execution',
+    checksum: 'c2bb0b334ea3def795a248c12fda714c7d3fd1f4cb37bf3bc62cf49594689f14',
+    sql: readFileSync(new URL('./sql/025-project-execution.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 26,
+    name: 'contribution-review',
+    checksum: '137f83d377980a1ce9d510e729c2637c0e72da0f862e4a2fa31cc302f8cb4777',
+    sql: readFileSync(new URL('./sql/026-contribution-review.sql', import.meta.url), 'utf8')
   }
 ]

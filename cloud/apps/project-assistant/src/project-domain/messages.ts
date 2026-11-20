@@ -76,6 +76,7 @@ export async function listMessages(
        LIMIT 1) AS parts FROM project_assistant.messages m
      JOIN project_assistant.conversation_participants cp ON cp.id = m.participant_id AND cp.conversation_id = m.conversation_id
      WHERE m.conversation_id = $1 AND ${latest ? '($2::bigint IS NULL OR m.sequence < $2)' : 'm.sequence > $2'}
+     AND NOT EXISTS(SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id)
      AND m.sequence <= $3 ORDER BY m.sequence ${latest ? 'DESC' : 'ASC'} LIMIT $4`,
         [page.conversationId, cursor?.after ?? (latest ? null : 0), maximum, page.limit + 1]
       )

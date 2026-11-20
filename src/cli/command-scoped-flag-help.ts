@@ -26,6 +26,12 @@ const COMMAND_SCOPED_FLAG_HELP: Record<string, Record<string, string>> = {
     'gitlab-issue': '--gitlab-issue <number|url> Linked GitLab issue in the source project',
     'gitlab-mr': '--gitlab-mr <number|url> Linked GitLab merge request in the source project'
   },
+  'project worker': {
+    force: '--force                Pair this folder with a new host connection'
+  },
+  'project execute': {
+    agent: '--agent <name>         Run codex, claude, or kimi with project context tools'
+  },
   'skills get': {
     full: '--full                 Print the full guide with bundled references',
     reference: '--reference <name>     Print one bundled reference by name',

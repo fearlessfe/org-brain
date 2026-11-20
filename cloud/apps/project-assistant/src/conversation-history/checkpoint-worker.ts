@@ -49,7 +49,7 @@ export function createCheckpointWorker(options: {
        JOIN project_assistant.conversations c ON c.id=s.conversation_id
        JOIN project_assistant.projects p ON p.id=c.project_id AND p.status='active'
        JOIN project_assistant.long_conversation_workspaces w ON w.project_id=p.id AND w.enabled
-       JOIN LATERAL (SELECT cp.subject FROM project_assistant.conversation_participants cp
+       JOIN LATERAL (SELECT cp.subject FROM project_assistant.visible_room_members cp
          JOIN project_assistant.project_members pm ON pm.project_id=p.id AND pm.subject=cp.subject AND pm.status='active'
          WHERE cp.conversation_id=c.id AND cp.kind='user' ORDER BY (pm.role='owner') DESC,cp.subject LIMIT 1) reader ON true
        WHERE s.requested AND s.next_attempt_at<=clock_timestamp()
