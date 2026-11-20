@@ -355,6 +355,8 @@ module.exports = {
     'out/package.json',
     'out/cli/**',
     'out/shared/**',
+    'out/main/acp/acp-errors.js',
+    'out/main/acp/acp-json-rpc-peer.js',
     'out/main/agent-hooks/**',
     'out/main/antigravity/**',
     'out/main/claude/**',
