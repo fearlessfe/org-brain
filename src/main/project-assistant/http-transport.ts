@@ -65,10 +65,12 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
         }
         if (
           response.status === 401 ||
-          response.status === 403 ||
-          (input.kind === 'auth' && response.status === 400)
+          (input.kind === 'auth' && !input.token && [400, 403].includes(response.status))
         ) {
           throw clientError('unauthenticated', 'Authentication required')
+        }
+        if (response.status === 403) {
+          throw clientError('service-unavailable', 'Project assistant access denied')
         }
         throw clientError(
           'service-unavailable',

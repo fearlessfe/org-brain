@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { selectAssistantSection } from './helpers/project-assistant-navigation'
 import { test, expect } from './helpers/orca-app'
 import {
@@ -28,14 +29,26 @@ test('opens recent workspace room history and creates rooms from the workspace p
     resourceId: `project-assistant:workspace-agent:${project.id}`
   })
   const agentMessages = [
-    { ...message, conversationId: workspaceAgent.id, text: 'Summarize our current decisions.' },
+    ...Array.from({ length: 28 }, (_, index) => ({
+      ...message,
+      id: randomUUID(),
+      conversationId: workspaceAgent.id,
+      text: `Cloud agent history ${index + 1}`,
+      sequence: index + 1
+    })),
+    {
+      ...message,
+      conversationId: workspaceAgent.id,
+      text: 'Summarize our current decisions.',
+      sequence: 29
+    },
     MessageSchema.parse({
       ...message,
       id: '50000000-0000-4000-8000-000000000002',
       conversationId: workspaceAgent.id,
       author: { kind: 'assistant', assistantId: workspaceAgent.resourceId },
       text: 'I will use the saved context and discussions from this workspace.',
-      sequence: 2
+      sequence: 30
     })
   ]
   const otherRoom = ConversationSchema.parse({
@@ -72,13 +85,19 @@ test('opens recent workspace room history and creates rooms from the workspace p
             rooms.push({ ...data.createdRoom, title: input.title })
             return ok(rooms.at(-1))
           case 'listMessages':
+            if (input.conversationId === data.workspaceAgent.id) {
+              const end = input.cursor ? Number(input.cursor) : data.agentMessages.length
+              const start = Math.max(0, end - input.limit)
+              return ok({
+                items: data.agentMessages.slice(start, end),
+                nextCursor: start ? String(start) : null
+              })
+            }
             return ok({
               items:
-                input.conversationId === data.workspaceAgent.id
-                  ? data.agentMessages
-                  : input.conversationId === data.general.id
-                    ? [{ ...data.message, conversationId: data.general.id }]
-                    : [],
+                input.conversationId === data.general.id
+                  ? [{ ...data.message, conversationId: data.general.id }]
+                  : [],
               nextCursor: null
             })
           case 'getContext':
@@ -149,6 +168,21 @@ test('opens recent workspace room history and creates rooms from the workspace p
   await expect(
     page.getByText('I will use the saved context and discussions from this workspace.')
   ).toBeVisible()
+  const rows = chat.getByRole('log').getByRole('article')
+  await expect(rows).toHaveCount(20)
+  const anchor = rows.filter({ hasText: 'Cloud agent history 11' })
+  const topBeforePrepend = await anchor.evaluate((row) => {
+    const scroller = row.closest('[tabindex="0"]')
+    if (!(scroller instanceof HTMLElement) || scroller.scrollTop <= 0) {
+      throw new Error('Expected the transcript to open at the newest messages')
+    }
+    scroller.scrollTop = 0
+    return row.getBoundingClientRect().top
+  })
+  await expect(rows).toHaveCount(30)
+  await expect
+    .poll(() => anchor.evaluate((row) => row.getBoundingClientRect().top))
+    .toBeCloseTo(topBeforePrepend, 0)
   await expect(input).toHaveAttribute('rows', '1')
   await expect(chat.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Context', exact: true })).toHaveCount(0)

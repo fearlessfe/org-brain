@@ -1,5 +1,6 @@
 import { SessionSchema } from '@orca-cloud/project-assistant-contract'
 import {
+  AssistantClientError,
   clientError,
   TokenResponseSchema,
   type CredentialStore,
@@ -15,6 +16,7 @@ export type SessionOwner = {
   replace(): SessionTicket
   accept(raw: unknown, ticket: number, expectedSubject?: string): StoredSession
   fresh(ticket: number): Promise<StoredSession>
+  withSession<T>(ticket: number, request: (session: StoredSession) => Promise<T>): Promise<T>
   getSession(): PublicSession
   peek(): StoredSession | null
   subscribe(listener: (session: PublicSession) => void): () => void
@@ -145,6 +147,22 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
     replace,
     accept,
     fresh,
+    async withSession(ticket, request) {
+      const session = await fresh(ticket)
+      try {
+        return await request(session)
+      } catch (error) {
+        if (
+          error instanceof AssistantClientError &&
+          error.error.code === 'unauthenticated' &&
+          ticket === generation &&
+          current === session
+        ) {
+          replace()
+        }
+        throw error
+      }
+    },
     getSession() {
       load()
       return publicSession()

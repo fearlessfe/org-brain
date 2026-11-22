@@ -2,6 +2,8 @@ import type { OperationOutput, Message } from '@orca-cloud/project-assistant-con
 import type { AssistantRuntime } from './assistant-runtime'
 
 type MessagePage = OperationOutput<'listMessages'>
+const latestMessageLimit = 20
+const historyPageLimit = 100
 
 export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => void) {
   const { bridge, get, set } = runtime
@@ -27,11 +29,11 @@ export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => v
       async () => {
         const input = {
           conversationId,
-          limit: 100,
           cursor: more ? (page?.nextCursor ?? undefined) : undefined
         }
         let result = await bridge.listMessages({
           ...input,
+          limit: more || history === 'legacy' ? historyPageLimit : latestMessageLimit,
           ...(history === 'latest' ? { direction: 'latest' as const } : {})
         })
         if (
@@ -41,7 +43,7 @@ export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => v
           !more
         ) {
           history = 'legacy'
-          result = await bridge.listMessages(input)
+          result = await bridge.listMessages({ ...input, limit: historyPageLimit })
         }
         if (result.kind !== 'ok' || !page) {
           return result

@@ -1,3 +1,4 @@
+import { beginAssistantWorkspace } from './helpers/project-assistant-real-environment'
 import { test, expect } from './helpers/orca-app'
 
 const developmentConfiguration = {
@@ -69,22 +70,38 @@ test.describe('Workspaces missing configuration', () => {
   })
 })
 
-const confirmationTest = test.extend({
+const accountTest = test.extend({
   // oxlint-disable-next-line no-empty-pattern -- The loopback service is owned by this test fixture.
   orcaAppExtraEnv: async ({}, provideEnv) => {
     const { createServer } = await import('node:http')
     const { once } = await import('node:events')
     const { setTimeout: delay } = await import('node:timers/promises')
-    const server = createServer((_request, response) => {
-      void delay(600).then(() => {
-        response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+    const user = {
+      id: '10000000-0000-4000-8000-000000000001',
+      email: 'desktop@example.test',
+      is_anonymous: false
+    }
+    const server = createServer((request, response) => {
+      response.setHeader('Content-Type', 'application/json')
+      if (request.url === '/auth/v1/token?grant_type=password') {
+        response.end(
           JSON.stringify({
-            id: '10000000-0000-4000-8000-000000000001',
-            email: 'desktop@example.test',
-            is_anonymous: false
+            user,
+            access_token: 'test-access',
+            refresh_token: 'test-refresh',
+            token_type: 'bearer',
+            expires_in: 3600
           })
         )
-      })
+      } else if (request.url?.endsWith('/listProjects')) {
+        response.end(JSON.stringify({ items: [], nextCursor: null }))
+      } else if (request.url?.endsWith('/createProject')) {
+        response.writeHead(401).end()
+      } else if (request.url?.startsWith('/auth/v1/')) {
+        void delay(600).then(() => response.end(JSON.stringify(user)))
+      } else {
+        response.writeHead(404).end()
+      }
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -108,7 +125,7 @@ const confirmationTest = test.extend({
   }
 })
 
-confirmationTest(
+accountTest(
   'guides registration and recovery after a delayed service response',
   async ({ orcaPage, electronApp }, info) => {
     await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
@@ -148,5 +165,32 @@ confirmationTest(
         BrowserWindow.getAllWindows().some((window) => window.isVisible())
       )
     ).toBe(false)
+  }
+)
+
+accountTest(
+  'returns to sign in when a workspace request rejects the current session',
+  async ({ orcaPage: page, electronApp }, info) => {
+    await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    const account = page.getByRole('region', { name: 'Workspace account' })
+    const signIn = async () => {
+      await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
+      await account.getByLabel('Password', { exact: true }).fill('test-password')
+      await account.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await expect(account).toBeHidden()
+    }
+    await signIn()
+    await beginAssistantWorkspace(page)
+    await page.getByLabel('Workspace name', { exact: true }).fill('Expired session')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await expect(page.getByText('Authentication required')).toHaveCount(0)
+    expect(
+      await electronApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((window) => window.isVisible())
+      )
+    ).toBe(false)
+    await page.screenshot({ path: info.outputPath('session-expired.png') })
+    await signIn()
   }
 )

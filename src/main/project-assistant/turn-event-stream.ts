@@ -92,33 +92,35 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
       let sequence = input.after?.sequence ?? 0
       let terminal = false
       let retries = 0
-      const session = await owner.fresh(ticket.generation)
       const turn = OperationSchemas.getTurn.output.parse(
-        await http.json({
-          kind: 'api',
-          path: `${API_PREFIX}/operations/getTurn`,
-          body: { turnId: input.turnId },
-          token: session.accessToken,
-          signal
-        })
+        await owner.withSession(ticket.generation, (session) =>
+          http.json({
+            kind: 'api',
+            path: `${API_PREFIX}/operations/getTurn`,
+            body: { turnId: input.turnId },
+            token: session.accessToken,
+            signal
+          })
+        )
       )
       owner.check(ticket.generation)
       if (turn.id !== input.turnId) {
         throw clientError('service-unavailable', 'Event turn mismatch')
       }
       async function connect() {
-        const session = await owner.fresh(ticket.generation)
-        const response = await http.open({
-          kind: 'api',
-          path: `${API_PREFIX}/turns/${input.turnId}/events`,
-          method: 'GET',
-          token: session.accessToken,
-          headers: {
-            Accept: 'text/event-stream',
-            'Last-Event-ID': formatSseEventId({ turnId: input.turnId, sequence })
-          },
-          signal
-        })
+        const response = await owner.withSession(ticket.generation, (session) =>
+          http.open({
+            kind: 'api',
+            path: `${API_PREFIX}/turns/${input.turnId}/events`,
+            method: 'GET',
+            token: session.accessToken,
+            headers: {
+              Accept: 'text/event-stream',
+              'Last-Event-ID': formatSseEventId({ turnId: input.turnId, sequence })
+            },
+            signal
+          })
+        )
         try {
           owner.check(ticket.generation)
         } catch (error) {

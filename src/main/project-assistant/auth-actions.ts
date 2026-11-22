@@ -139,19 +139,20 @@ export function createAuthActions(
       resultOf(async () => {
         const request = parseInput(AuthOperationSchemas.updatePassword.input, input)
         const ticket = owner.snapshot()
-        const session = await owner.fresh(ticket.generation)
-        const updated = await http.json({
-          kind: 'auth',
-          path: '/user',
-          method: 'PUT',
-          body: request,
-          token: session.accessToken,
-          signal: ticket.signal
+        await owner.withSession(ticket.generation, async (session) => {
+          const updated = await http.json({
+            kind: 'auth',
+            path: '/user',
+            method: 'PUT',
+            body: request,
+            token: session.accessToken,
+            signal: ticket.signal
+          })
+          owner.check(ticket.generation)
+          if (UserSchema.parse(updated).id !== session.subject) {
+            throw clientError('unauthenticated', 'Account identity changed')
+          }
         })
-        owner.check(ticket.generation)
-        if (UserSchema.parse(updated).id !== session.subject) {
-          throw clientError('unauthenticated', 'Account identity changed')
-        }
         return AuthOperationSchemas.updatePassword.output.parse({ kind: 'updated' })
       })
   } satisfies Pick<ProjectAssistantBridge, keyof typeof AuthOperationSchemas>

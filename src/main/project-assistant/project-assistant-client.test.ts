@@ -93,6 +93,22 @@ describe('project assistant identity client', () => {
     expect(result).toMatchObject({ kind: 'error', error: { code: 'invalid-input' } })
     expect(requests).toHaveLength(2)
   })
+  it.each([403, 503, 'disconnect'] as const)(
+    'keeps the current session after a workspace request fails with %s',
+    async (status) => {
+      const session = stored()
+      const { client, store } = await fixture((request, response) => {
+        if (status === 'disconnect') {
+          request.socket.destroy()
+        } else {
+          json(response, {}, status)
+        }
+      }, memoryStore(session))
+      expect(await client.bridge.listProjects({})).toMatchObject({ kind: 'error' })
+      expect(store.read()).toEqual(session)
+      expect(await client.bridge.getSession({})).toMatchObject({ value: { kind: 'signed-in' } })
+    }
+  )
   it('coalesces refreshes and rotates the stored token before concurrent operations', async () => {
     let refreshes = 0
     let reads = 0

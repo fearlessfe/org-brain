@@ -330,6 +330,7 @@ function WorkspaceContent({
           className="flex min-h-0 flex-col data-[state=inactive]:hidden"
         >
           <AssistantChat
+            key={state.conversationId}
             store={store}
             state={state}
             readOnly={readOnly}

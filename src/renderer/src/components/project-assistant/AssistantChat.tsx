@@ -1,5 +1,4 @@
 import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
-import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
@@ -10,6 +9,7 @@ import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantResponse } from './AssistantResponse'
 import { AssistantTurn } from './AssistantTurn'
 import { AssistantUserRequest } from './AssistantUserRequest'
+import { useAssistantTranscriptScroll } from './use-assistant-transcript-scroll'
 
 export function AssistantChat({
   store,
@@ -30,18 +30,7 @@ export function AssistantChat({
       : undefined
   const busy = state.pending !== null
   const workspaceAgent = room !== undefined && isWorkspaceAgentConversation(room)
-  const transcript = useRef<HTMLDivElement>(null)
-  const followLatest = useRef(true)
-  const latestMessage =
-    state.messages.kind === 'ready' ? state.messages.value.items.at(-1)?.id : null
-  useEffect(() => {
-    followLatest.current = true
-  }, [state.conversationId])
-  useEffect(() => {
-    if (followLatest.current && transcript.current) {
-      transcript.current.scrollTop = transcript.current.scrollHeight
-    }
-  }, [state.conversationId, latestMessage, state.turn])
+  const scroll = useAssistantTranscriptScroll(state, store)
   return (
     <section
       className="flex min-h-0 flex-1 flex-col"
@@ -54,11 +43,22 @@ export function AssistantChat({
       ) : (
         <>
           <div
-            ref={transcript}
-            className="min-h-0 flex-1 overflow-y-auto scrollbar-sleek"
-            onScroll={(event) => {
-              const node = event.currentTarget
-              followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
+            ref={scroll.transcript}
+            className="min-h-0 flex-1 overflow-y-auto scrollbar-sleek [overflow-anchor:none]"
+            tabIndex={0}
+            onScroll={(event) => scroll.onScroll(event.currentTarget)}
+            onWheel={(event) => {
+              if (event.deltaY < 0) {
+                scroll.loadEarlierNearTop(event.currentTarget)
+              }
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
+              ) {
+                scroll.loadEarlierNearTop(event.currentTarget)
+              }
             }}
           >
             <div className="mx-auto w-full max-w-4xl px-2 pt-4 pb-6 sm:px-6">
@@ -120,7 +120,7 @@ export function AssistantChat({
                         )
                       })}
                     </div>
-                    {page.nextCursor && (
+                    {state.messageHistory === 'legacy' && page.nextCursor && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -129,9 +129,7 @@ export function AssistantChat({
                           void store.loadMessages(true)
                         }}
                       >
-                        {state.messageHistory === 'latest'
-                          ? translate('projectAssistant.earlierMessages', 'Load earlier messages')
-                          : translate('projectAssistant.moreMessages', 'Load later messages')}
+                        {translate('projectAssistant.moreMessages', 'Load later messages')}
                       </Button>
                     )}
                   </>

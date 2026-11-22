@@ -42,14 +42,15 @@ export function createProjectAssistantClient(input: {
           throw clientError('invalid-input', 'Invalid project assistant operation')
         }
         const ticket = owner.snapshot()
-        const session = await owner.fresh(ticket.generation)
-        const response = await http.json({
-          kind: 'api',
-          path: `${API_PREFIX}/operations/${name}`,
-          body,
-          token: session.accessToken,
-          signal: ticket.signal
-        })
+        const response = await owner.withSession(ticket.generation, (session) =>
+          http.json({
+            kind: 'api',
+            path: `${API_PREFIX}/operations/${name}`,
+            body,
+            token: session.accessToken,
+            signal: ticket.signal
+          })
+        )
         owner.check(ticket.generation)
         return schema.output.parse(response)
       })

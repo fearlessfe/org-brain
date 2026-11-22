@@ -54,14 +54,15 @@ export function createProjectWatcher(input: {
       }
       async function replay() {
         for (;;) {
-          const session = await input.owner.fresh(ticket.generation)
-          channel?.updateToken(session.accessToken)
-          const rawPage = await input.http.json({
-            kind: 'api',
-            path: `${API_PREFIX}/projects/${watch.projectId}/changes`,
-            body: { after: sequence },
-            token: session.accessToken,
-            signal
+          const rawPage = await input.owner.withSession(ticket.generation, (session) => {
+            channel?.updateToken(session.accessToken)
+            return input.http.json({
+              kind: 'api',
+              path: `${API_PREFIX}/projects/${watch.projectId}/changes`,
+              body: { after: sequence },
+              token: session.accessToken,
+              signal
+            })
           })
           input.owner.check(ticket.generation)
           if (signal.aborted) {

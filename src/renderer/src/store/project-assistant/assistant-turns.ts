@@ -1,6 +1,7 @@
 import { createBrowserUuid } from '@/lib/browser-uuid'
 import {
   isWorkspaceAgentConversation,
+  type ApiError,
   type OperationInput,
   type Turn
 } from '@orca-cloud/project-assistant-contract'
@@ -16,6 +17,12 @@ export function createAssistantTurns(
   const { bridge, get, set } = runtime
   let watcher = 0
   let restoration = 0
+  const refreshTurnResults = () => {
+    void catalog.loadMessages()
+    void catalog.loadPlans()
+    void catalog.loadProposals()
+    void catalog.loadMemoryStatus()
+  }
   const watchTurn = async (turn: Turn, resume = false) => {
     const valid = runtime.capture('conversation')
     const ticket = ++watcher
@@ -27,6 +34,28 @@ export function createAssistantTurns(
       ? { ...previous, turn, streamError: null }
       : { turn, text: '', sequence: 0, savedContextVersion: null, streamError: null }
     set({ turn: view })
+    const state = turn.attempt.state
+    if (state.kind === 'completed') {
+      const messages = get().messages
+      if (
+        (previous?.turn.id === turn.id && isActiveTurn(previous.turn)) ||
+        messages.kind !== 'ready' ||
+        !messages.value.items.some((message) => message.id === state.messageId)
+      ) {
+        refreshTurnResults()
+      }
+      return
+    }
+    function streamFailed(error: ApiError) {
+      const current = get().turn
+      if (!current) {
+        return
+      }
+      set({ turn: { ...current, streamError: error } })
+      if (error.retryable && isActiveTurn(current.turn)) {
+        void catalog.loadMessages()
+      }
+    }
     const result = await safely(() =>
       bridge.watchTurn(
         { turnId: turn.id, after: { turnId: turn.id, sequence: view.sequence } },
@@ -39,7 +68,7 @@ export function createAssistantTurns(
             return
           }
           if (result.kind === 'error') {
-            set({ turn: { ...current, streamError: result.error } })
+            streamFailed(result.error)
             return
           }
           const event = result.value
@@ -76,10 +105,7 @@ export function createAssistantTurns(
             }
           })
           if (!isActiveTurn(updated)) {
-            void catalog.loadMessages()
-            void catalog.loadPlans()
-            void catalog.loadProposals()
-            void catalog.loadMemoryStatus()
+            refreshTurnResults()
           }
         }
       )
@@ -91,10 +117,7 @@ export function createAssistantTurns(
       return
     }
     if (result.kind === 'error') {
-      const current = get().turn
-      if (current) {
-        set({ turn: { ...current, streamError: result.error } })
-      }
+      streamFailed(result.error)
     } else {
       runtime.retain('turn', result.value.unsubscribe)
     }
@@ -180,9 +203,11 @@ export function createAssistantTurns(
     if (
       !current ||
       current.turn.id !== result.value.id ||
-      current.turn.attempt.id !== result.value.attempt.id
+      current.turn.attempt.id !== result.value.attempt.id ||
+      (result.value.attempt.state.kind === 'completed' &&
+        current.turn.attempt.state.kind !== 'completed')
     ) {
-      await watchTurn(result.value)
+      await watchTurn(result.value, true)
     }
   }
   const command = (kind: 'cancel' | 'retry') => {

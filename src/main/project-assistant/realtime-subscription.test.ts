@@ -137,6 +137,57 @@ describe('project assistant private notifications', () => {
     expect(f.cursors).toEqual([])
   })
 
+  it('signs out when a live subscription receives an authentication rejection', async () => {
+    let rejected = false
+    const f = await fixture({
+      read: (_after, response) =>
+        rejected
+          ? json(
+              response,
+              {
+                error: {
+                  code: 'unauthenticated',
+                  message: 'Authentication required',
+                  retryable: false
+                }
+              },
+              401
+            )
+          : json(response, { items: [], hasMore: false })
+    })
+    const result = await f.client.bridge.watchProject(watchInput(), () => {})
+    expect(result.kind).toBe('ok')
+    const signedOut = new Promise<void>((resolve) => {
+      f.client.bridge.onSessionChanged((session) => {
+        if (session.kind === 'signed-out') {
+          resolve()
+        }
+      })
+    })
+    rejected = true
+    f.hint(1)
+    await signedOut
+    expect(await f.client.bridge.getSession({})).toEqual({
+      kind: 'ok',
+      value: { kind: 'signed-out' }
+    })
+  })
+
+  it('keeps a refreshed credential when an earlier replay is rejected', async () => {
+    let rejectReplay: (() => void) | undefined
+    const f = await fixture({
+      read: (_after, response) => {
+        rejectReplay = () => json(response, {}, 401)
+      }
+    })
+    const pending = f.watch(watchInput(), () => {})
+    await expect.poll(() => Boolean(rejectReplay)).toBe(true)
+    f.owner.accept({ ...token(), access_token: 'renewed' }, f.owner.snapshot().generation)
+    rejectReplay?.()
+    expect(await pending).toMatchObject({ kind: 'error' })
+    expect(f.owner.peek()?.accessToken).toBe('renewed')
+  })
+
   it('stops when fresh HTTP authorization detects revoked membership', async () => {
     let revoked = false
     const f = await fixture({

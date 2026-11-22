@@ -49,13 +49,13 @@ describe('message refresh and turn recovery', () => {
     const { bridge, store, emitProject } = await setup()
     const list = vi
       .spyOn(bridge, 'listMessages')
-      .mockResolvedValueOnce(ok({ items: messages.slice(50, 150), nextCursor: earlierCursor }))
+      .mockResolvedValueOnce(ok({ items: messages.slice(130, 150), nextCursor: earlierCursor }))
     const cancel = vi.spyOn(bridge, 'cancelTurn')
     await store.selectConversation(conversation.id)
     await vi.waitFor(() => expect(store.getState().turn?.turn.id).toBe(turn.id))
     expect(list).toHaveBeenCalledExactlyOnceWith({
       conversationId: conversation.id,
-      limit: 100,
+      limit: 20,
       cursor: undefined,
       direction: 'latest'
     })
@@ -63,20 +63,23 @@ describe('message refresh and turn recovery', () => {
     expect(cancel).toHaveBeenCalledWith(
       expect.objectContaining({ turnId: turn.id, expectedAttemptId: turn.attempt.id })
     )
-    list.mockResolvedValueOnce(ok({ items: messages.slice(0, 50), nextCursor: null }))
+    list.mockResolvedValueOnce(ok({ items: messages.slice(30, 130), nextCursor: laterCursor }))
     await store.loadMessages(true)
     expect(list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cursor: earlierCursor, direction: 'latest' })
+      expect.objectContaining({ cursor: earlierCursor, direction: 'latest', limit: 100 })
     )
-    list.mockResolvedValueOnce(ok({ items: messages.slice(51), nextCursor: earlierCursor }))
+    list.mockResolvedValueOnce(ok({ items: messages.slice(131), nextCursor: earlierCursor }))
     emitProject(ok({ projectId: project.id, sequence: 1, kind: 'turn' }))
     await vi.waitFor(() =>
       expect(store.getState().messages).toEqual({
         kind: 'ready',
-        value: { items: messages, nextCursor: null }
+        value: { items: messages.slice(30), nextCursor: laterCursor }
       })
     )
     expect(list).toHaveBeenCalledTimes(3)
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: 'latest', limit: 20 })
+    )
   })
 
   it('retains loaded messages when a refresh fails', async () => {
