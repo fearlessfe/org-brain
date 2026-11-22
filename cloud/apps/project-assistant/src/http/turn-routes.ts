@@ -14,6 +14,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { decodeJwt } from 'jose'
 import type { ZodType } from 'zod'
 import type { IdentityVerifier } from '../identity/supabase-identity.js'
 import type { GenerationDomain } from '../generation/generation-domain.js'
@@ -27,14 +28,13 @@ export function createTurnRoutes(options: {
   heartbeatMs?: number
 }) {
   const app = new Hono<Environment>()
-  app.use(`${API_PREFIX}/operations/*`, options.authBoundary)
   app.use(`${API_PREFIX}/turns/*`, options.authBoundary)
   function route<Input, Output>(
     operation: string,
     schema: ZodType<Input>,
     run: (input: { identity: Identity; input: Input }) => Promise<Result<Output>>
   ) {
-    app.post(`${API_PREFIX}/operations/${operation}`, async (c) => {
+    app.post(`${API_PREFIX}/operations/${operation}`, options.authBoundary, async (c) => {
       const body: unknown = await c.req.json().catch(() => undefined)
       const parsed = schema.safeParse(body)
       if (!parsed.success)
@@ -65,7 +65,9 @@ export function createTurnRoutes(options: {
     const identity = c.get('identity'),
       turnId = turn.data
     const token = /^Bearer ([^\s,]+)$/i.exec(c.req.header('Authorization') ?? '')?.[1]
-    if (!token)
+    // The route's auth boundary already verified this token and its required expiry.
+    const expiresAt = token && decodeJwt(token).exp
+    if (!token || !expiresAt)
       return c.json(
         {
           error: { code: 'unauthenticated', message: 'Authentication required', retryable: false }
@@ -84,15 +86,18 @@ export function createTurnRoutes(options: {
       stream.onAbort(() => stop.abort())
       let lastWrite = 0
       try {
-        while (!stop.signal.aborted) {
+        while (!stop.signal.aborted && Date.now() < expiresAt * 1000) {
           if (batch.kind === 'error') break
-          const verified = await options.verifier.verifyAccessToken(token)
-          if (
-            verified.kind === 'error' ||
-            verified.value.subject !== identity.subject ||
-            verified.value.issuer !== identity.issuer
-          )
-            break
+          const heartbeatDue = Date.now() - lastWrite >= (options.heartbeatMs ?? 10_000)
+          if (batch.value.events.length || heartbeatDue) {
+            const verified = await options.verifier.verifyAccessToken(token)
+            if (
+              verified.kind === 'error' ||
+              verified.value.subject !== identity.subject ||
+              verified.value.issuer !== identity.issuer
+            )
+              break
+          }
           for (const event of batch.value.events) {
             const payload = event.event
             const published =
@@ -122,7 +127,7 @@ export function createTurnRoutes(options: {
             sequence = event.sequence
           }
           if (batch.value.terminal && !batch.value.hasMore) break
-          if (Date.now() - lastWrite >= (options.heartbeatMs ?? 10_000)) {
+          if (heartbeatDue && !batch.value.events.length) {
             await stream.write(': keep-alive\n\n')
             lastWrite = Date.now()
           }

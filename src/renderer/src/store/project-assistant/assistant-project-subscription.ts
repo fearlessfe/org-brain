@@ -1,3 +1,4 @@
+import type { ProjectChange } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import { safely } from './assistant-state'
 
@@ -25,9 +26,36 @@ export function createProjectSubscription(
     const ticket = ++projectWatcher
     const valid = runtime.capture()
     let sequence = 0
+    const pending = new Set<ProjectChange['kind']>()
+    let replaying = true
+    let refreshing = false
+    const current = () => valid() && ticket === projectWatcher
+    const refresh = async () => {
+      if (replaying || refreshing) {
+        return
+      }
+      refreshing = true
+      try {
+        while (current() && pending.size) {
+          const changes = new Set(pending)
+          pending.clear()
+          await Promise.all([
+            changes.has('project') && refreshers.loadProjects(),
+            changes.has('context') && refreshers.loadContext(),
+            changes.has('proposal') && refreshers.loadProposals(),
+            changes.has('plan') && refreshers.loadPlans(),
+            changes.has('conversation') && refreshers.loadConversations(),
+            changes.has('turn') && refreshers.loadMessages(),
+            changes.has('turn') && refreshers.loadMemoryStatus()
+          ])
+        }
+      } finally {
+        refreshing = false
+      }
+    }
     const result = await safely(() =>
       bridge.watchProject({ projectId, after: 0 }, (event) => {
-        if (!valid() || ticket !== projectWatcher) {
+        if (!current()) {
           return
         }
         if (event.kind === 'error') {
@@ -41,29 +69,14 @@ export function createProjectSubscription(
           return
         }
         sequence = event.value.sequence
-        set({ subscriptionError: null })
-        if (event.value.kind === 'project') {
-          void refreshers.loadProjects()
+        if (get().subscriptionError) {
+          set({ subscriptionError: null })
         }
-        if (event.value.kind === 'context') {
-          void refreshers.loadContext()
-        }
-        if (event.value.kind === 'proposal') {
-          void refreshers.loadProposals()
-        }
-        if (event.value.kind === 'plan') {
-          void refreshers.loadPlans()
-        }
-        if (event.value.kind === 'conversation') {
-          void refreshers.loadConversations()
-        }
-        if (event.value.kind === 'turn') {
-          void refreshers.loadMessages()
-          void refreshers.loadMemoryStatus()
-        }
+        pending.add(event.value.kind)
+        void refresh()
       })
     )
-    if (!valid() || ticket !== projectWatcher) {
+    if (!current()) {
       if (result.kind === 'ok') {
         result.value.unsubscribe()
       }
@@ -74,5 +87,7 @@ export function createProjectSubscription(
     } else {
       runtime.retain('project', result.value.unsubscribe)
     }
+    replaying = false
+    await refresh()
   }
 }

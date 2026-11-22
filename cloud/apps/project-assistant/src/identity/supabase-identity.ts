@@ -65,6 +65,18 @@ export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityV
   const config = parseConfig(input)
   const key = new TextEncoder().encode(config.jwtSecret)
   const directory = config.directory ? createAccountDirectory(config.directory) : undefined
+  const pending = new Map<string, Promise<boolean>>()
+  async function accountIsActive(subject: string) {
+    if (!directory) return true
+    let lookup = pending.get(subject)
+    if (!lookup) {
+      lookup = directory(subject, new AbortController().signal)
+        .then((account) => account.status === 'active')
+        .finally(() => pending.delete(subject))
+      pending.set(subject, lookup)
+    }
+    return lookup
+  }
   return {
     async verifyAccessToken(token) {
       if (token.length > 8192 || !token) return unauthenticated()
@@ -84,11 +96,18 @@ export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityV
           claims.data.exp <= claims.data.iat
         )
           return unauthenticated()
-        if (
-          directory &&
-          (await directory(claims.data.sub, new AbortController().signal)).status !== 'active'
-        )
-          return unauthenticated()
+        try {
+          if (!(await accountIsActive(claims.data.sub))) return unauthenticated()
+        } catch {
+          return {
+            kind: 'error',
+            error: {
+              code: 'service-unavailable',
+              message: 'Account service unavailable',
+              retryable: true
+            }
+          }
+        }
         return {
           kind: 'ok',
           value: IdentitySchema.parse({

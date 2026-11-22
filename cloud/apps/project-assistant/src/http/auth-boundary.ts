@@ -16,7 +16,7 @@ export function createAuthBoundary(input: {
     const result = token ? await input.verifier.verifyAccessToken(token) : unauthenticated()
     c.header('Cache-Control', 'no-store')
     if (result.kind === 'error') {
-      c.header('WWW-Authenticate', 'Bearer')
+      if (result.error.code === 'unauthenticated') c.header('WWW-Authenticate', 'Bearer')
       return c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
     }
     c.set('identity', result.value)

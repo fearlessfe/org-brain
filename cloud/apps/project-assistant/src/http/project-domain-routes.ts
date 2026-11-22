@@ -19,13 +19,12 @@ export function createProjectDomainRoutes(options: {
   authBoundary: MiddlewareHandler<DomainEnvironment>
 }) {
   const app = new Hono<DomainEnvironment>()
-  app.use(`${API_PREFIX}/operations/*`, options.authBoundary)
   function route<Input, Output>(
     operation: string,
     schema: ZodType<Input>,
     run: (args: { identity: Identity; input: Input }) => Promise<Result<Output>>
   ) {
-    app.post(`${API_PREFIX}/operations/${operation}`, async (c) => {
+    app.post(`${API_PREFIX}/operations/${operation}`, options.authBoundary, async (c) => {
       const body: unknown = await c.req.json().catch(() => undefined)
       const parsed = schema.safeParse(body)
       if (!parsed.success)

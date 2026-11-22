@@ -1,4 +1,5 @@
 import { API_PREFIX, IdentitySchema, TurnEventSchema } from '@orca-cloud/project-assistant-contract'
+import { SignJWT } from 'jose'
 import { expect, it, vi } from 'vitest'
 import { createTurnRoutes } from './turn-routes.js'
 import type { GenerationDomain } from '../generation/generation-domain.js'
@@ -25,6 +26,7 @@ it('keeps a quiet user-question stream alive without advancing its event cursor'
   const unused = async () => {
     throw new Error('Unexpected turn mutation')
   }
+  const verifyAccessToken = vi.fn(async () => ({ kind: 'ok' as const, value: identity }))
   const app = createTurnRoutes({
     domain: {
       submitTurn: unused,
@@ -37,12 +39,16 @@ it('keeps a quiet user-question stream alive without advancing its event cursor'
       c.set('identity', identity)
       await next()
     },
-    verifier: { verifyAccessToken: async () => ({ kind: 'ok', value: identity }) },
+    verifier: { verifyAccessToken },
     pollMs: 1,
     heartbeatMs: 10
   })
+  const token = await new SignJWT({})
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('1h')
+    .sign(new Uint8Array(32))
   const response = await app.request(`${API_PREFIX}/turns/${turnId}/events`, {
-    headers: { Authorization: 'Bearer synthetic-token' }
+    headers: { Authorization: `Bearer ${token}` }
   })
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Missing SSE reader')
@@ -53,6 +59,7 @@ it('keeps a quiet user-question stream alive without advancing its event cursor'
       expect(chunk.done).toBe(false)
       expect(decoder.decode(chunk.value)).toBe(': keep-alive\n\n')
     }
+    expect(verifyAccessToken).toHaveBeenCalledTimes(3)
     expect(readEvents.mock.calls.every(([call]) => call.input.after?.sequence === 0)).toBe(true)
     readEvents.mockResolvedValue({
       kind: 'ok',

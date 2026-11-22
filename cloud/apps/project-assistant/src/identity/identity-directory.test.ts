@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
 import { SignJWT } from 'jose'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createSupabaseIdentityVerifier } from './supabase-identity.js'
 
 describe('signed identity with trusted account status', () => {
@@ -16,12 +16,14 @@ describe('signed identity with trusted account status', () => {
   let url: string
   let token: string
   let state: 'active' | 'banned' | 'deleted' | 'unavailable' = 'active'
+  let holdResponse: Promise<void> | undefined
   let directoryRequests = 0
   let loggedOut = false
   beforeAll(async () => {
     const remote = new Hono()
-    remote.get('/admin/users/:id', (c) => {
+    remote.get('/admin/users/:id', async (c) => {
       directoryRequests++
+      await holdResponse
       if (c.req.header('Authorization') !== `Bearer ${serviceKey}`) return c.body(null, 401)
       if (state === 'unavailable') return c.json({ message: 'upstream-private-details' }, 503)
       if (state === 'deleted') return c.json({ message: 'missing user' }, 404)
@@ -72,11 +74,42 @@ describe('signed identity with trusted account status', () => {
     for (const status of ['banned', 'deleted', 'unavailable'] as const) {
       state = status
       const result = await verifier.verifyAccessToken(token)
-      expect(result).toMatchObject({ kind: 'error', error: { code: 'unauthenticated' } })
+      expect(result).toMatchObject({
+        kind: 'error',
+        error:
+          status === 'unavailable'
+            ? { code: 'service-unavailable', retryable: true }
+            : { code: 'unauthenticated', retryable: false }
+      })
       expect(JSON.stringify(result)).not.toContain(serviceKey)
       expect(JSON.stringify(result)).not.toContain(token)
       expect(JSON.stringify(result)).not.toContain('upstream-private-details')
     }
+  })
+
+  it('shares concurrent account reads and checks again after they settle', async () => {
+    state = 'active'
+    const verifier = createSupabaseIdentityVerifier({
+      ...config,
+      directory: { url, apiKey: serviceKey }
+    })
+    const before = directoryRequests
+    const { promise, resolve } = Promise.withResolvers<void>()
+    holdResponse = promise
+    const burst = Promise.all(Array.from({ length: 100 }, () => verifier.verifyAccessToken(token)))
+    try {
+      await vi.waitFor(() => expect(directoryRequests).toBe(before + 1))
+    } finally {
+      holdResponse = undefined
+      resolve()
+    }
+    expect((await burst).every((result) => result.kind === 'ok')).toBe(true)
+    expect(directoryRequests).toBe(before + 1)
+    state = 'banned'
+    expect(await verifier.verifyAccessToken(token)).toMatchObject({
+      error: { code: 'unauthenticated' }
+    })
+    expect(directoryRequests).toBe(before + 2)
   })
 
   it('keeps account membership semantics separate from session logout', async () => {
