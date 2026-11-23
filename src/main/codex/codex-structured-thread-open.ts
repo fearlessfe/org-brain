@@ -11,7 +11,11 @@ import {
 } from './codex-app-server-connection'
 import type { CodexStructuredPermissionPolicy } from './codex-structured-permission-policy'
 import { readCodexThreadId } from './codex-structured-thread-facts'
-import { CODEX_SECRET_USE_TOOL, CODEX_SECURE_INPUT_TOOL } from './codex-secure-input-tool'
+import {
+  CODEX_SECRET_VIEW_TOOL,
+  CODEX_SECRET_USE_TOOL,
+  CODEX_SECURE_INPUT_TOOL
+} from './codex-secure-input-tool'
 
 export type CodexOpenedThread = {
   threadId: string
@@ -82,7 +86,10 @@ export async function openCodexThread(
     try {
       return await connection.request(
         'thread/start',
-        { ...params, dynamicTools: [CODEX_SECURE_INPUT_TOOL, CODEX_SECRET_USE_TOOL] },
+        {
+          ...params,
+          dynamicTools: [CODEX_SECURE_INPUT_TOOL, CODEX_SECRET_USE_TOOL, CODEX_SECRET_VIEW_TOOL]
+        },
         { timeoutMs }
       )
     } catch (error) {

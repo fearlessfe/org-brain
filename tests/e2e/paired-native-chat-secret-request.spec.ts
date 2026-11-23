@@ -77,6 +77,30 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       reply(message.id, { turn })
       send({ method: 'turn/started', params: { threadId, turn } })
       waitForUse()
+      const waitForView = setInterval(() => {
+        if (!existsSync(join(userData, 'request-credential-view'))) return
+        clearInterval(waitForView)
+        const details = { credentialName: 'deploy-token', reason: 'Inspect the saved token' }
+        if (viaCli) {
+          runOrca(['view-secret', '--name', details.credentialName, '--reason', details.reason], 'view-receipt.json')
+        } else {
+          send({ id: 'view', method: 'item/tool/call', params: {
+            threadId, turnId, callId: 'credential-view', tool: 'orca_view_secret', arguments: details
+          } })
+        }
+      }, 100)
+      waitForView.unref()
+      if (!viaCli) {
+        const waitForAccount = setInterval(() => {
+          if (!existsSync(join(userData, 'request-git-account'))) return
+          clearInterval(waitForAccount)
+          send({ id: 'save-account', method: 'item/tool/call', params: {
+            threadId, turnId, callId: 'save-account', tool: 'orca_request_secret',
+            arguments: { gitAccount: {host: 'Git.Example.org', login: 'alice', kind: 'password'}, reason: 'Save Git password' }
+          } })
+        }, 100)
+        waitForAccount.unref()
+      }
       if (viaCli) {
         runOrca([
           'request-secret', '--name', 'deploy-token', '--reason', 'Authenticate the deployment test'
@@ -97,6 +121,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     default:
       if (message.id === 'e2e-credential-request') {
         writeFileSync(join(userData, 'fake-codex-receipt.json'), JSON.stringify(message.result))
+      } else if (message.id === 'save-account') {
+        runOrca(['view-secret', '--host', 'git.example.org', '--account', 'alice', '--kind', 'password', '--reason', 'View Git password'], 'account-view-receipt.json')
+      } else if (message.id === 'view') {
+        writeFileSync(join(userData, 'view-receipt.json'), JSON.stringify(message.result))
       } else if (message.id === 'e2e-secret-use') {
         writeFileSync(join(userData, 'fake-codex-use-receipt.json'), JSON.stringify(message.result))
       } else if (message.id !== undefined) {
@@ -225,6 +253,61 @@ for (const via of ['Codex tool', 'Orca CLI']) {
                 ]
               }
         )
+      await useDialog.getByRole('button', { name: 'Done' }).click()
+      await writeFile(join(userData, 'request-credential-view'), '')
+      const view = page.getByRole('dialog', { name: 'View saved credential' })
+      await expect(view).toContainText('credential-request-server')
+      await expect(view).toContainText('deploy-token')
+      await expect(view).not.toContainText('fake-key-for-e2e')
+      if (result.outcome.kind !== 'structured') {
+        throw new Error('Expected a structured chat')
+      }
+      const legacy = await callPairedRuntime<{ request: unknown }>(
+        page,
+        client.environmentId,
+        'nativeChatSecret.pending',
+        { sessionId: result.outcome.sessionId, acceptsUse: true }
+      )
+      expect(legacy.request).toBeNull()
+      await view.getByRole('button', { name: 'Show credential' }).click()
+      await expect(view.locator('pre')).toBeVisible()
+      await expect(view).toContainText('fake-key-for-e2e')
+      await expect
+        .poll(() => readReceipt('view-receipt.json'))
+        .toEqual(
+          via === 'Orca CLI'
+            ? receipt
+            : {
+                success: true,
+                contentItems: [{ type: 'inputText', text: JSON.stringify(receipt) }]
+              }
+        )
+      if (via === 'Codex tool') {
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+      }
+      await expect(view).toContainText('Credential hidden.', { timeout: 40_000 })
+      await expect(view).not.toContainText('fake-key-for-e2e')
+      await view.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(view).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText('fake-key-for-e2e')
+      if (via === 'Codex tool') {
+        await writeFile(join(userData, 'request-git-account'), '')
+        await expect(dialog).toContainText('git.example.org · alice · Git password')
+        await expect(dialog.getByLabel('Filename')).toHaveCount(0)
+        await dialog.getByLabel('Secret value').fill('synthetic-account-password')
+        await dialog.getByRole('button', { name: 'Upload secret' }).click()
+        // The host can publish the viewer before the user closes the upload receipt.
+        await expect(view).toContainText('git.example.org · alice · Git password')
+        await expect(view).not.toContainText('synthetic-account-password')
+        await view.getByRole('button', { name: 'Show credential' }).click()
+        await expect(view.locator('pre')).toHaveText('synthetic-account-password')
+        await expect
+          .poll(() => readReceipt('account-view-receipt.json'))
+          .toEqual({
+            credentialName: expect.any(String),
+            status: 'succeeded'
+          })
+      }
     } finally {
       await client.dispose()
     }

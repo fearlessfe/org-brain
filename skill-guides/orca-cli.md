@@ -28,10 +28,12 @@ Prefer `--json` for agent-driven calls. If the CLI is missing, say so explicitly
 When a task in an Orca native chat needs a credential, open the secure form with this command:
 
 ```text
-ORCA agent request-secret --name deploy-token --reason "Authenticate the deployment" --json
+ORCA agent request-secret --host git.example.com --account alice --kind token --reason "Authenticate the deployment" --json
 ```
 
-Use the execution host's `ORCA_CLI_COMMAND` if available. Pass only a filename and purpose. The user submits the value in the chat form. Wait for the result, which contains only the status and credential name. If the request expires or is declined, continue once the user asks you to try again. Keep credential values out of chat, tool arguments, and command output.
+Use the execution host's `ORCA_CLI_COMMAND` if available. For a Git credential, pass the Git hostname, account login, and credential type. Use a known name for older named credentials. The user submits the value in the chat form. Wait for the result, which contains only the status and credential name. If the request expires or is declined, continue once the user asks you to try again. Keep credential values out of chat, tool arguments, and command output.
+
+When the user asks to see their Git token or password, infer the Git host and login from the conversation. Run `ORCA agent view-secret --host git.example.com --account alice --kind token --reason "View Git token" --json`; use `--kind password` for a password. Ask only which Git service, account, or type they mean when ambiguous. Never ask for a storage name. If a named reference is already known from an earlier upload, use `--name` for that exact credential. The user reveals the value in a private dialog. The command receives only a receipt.
 
 To use a saved credential by name, call `agent use-secret` from the same server's Orca chat. Supply an absolute executable path and a JSON array of arguments if it needs them. Orca asks the user to approve this exact invocation and returns only the status and credential name. Use a trusted program that accepts the credential on stdin or through a named environment variable.
 

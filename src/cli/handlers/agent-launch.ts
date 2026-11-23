@@ -1,4 +1,4 @@
-import type { CommandHandler } from '../dispatch'
+import type { CommandHandler, HandlerContext } from '../dispatch'
 import {
   callAgentLaunch,
   formatAgentLaunch,
@@ -21,10 +21,9 @@ import {
   type NativeChatSecretReceipt
 } from '../../shared/native-chat-secret'
 import {
-  NativeChatSecretRequestDetails,
+  NativeChatSecretLookup,
   NativeChatSecretUse
 } from '../../shared/rpc-contract/native-chat-secret-params'
-import type { HandlerContext } from '../dispatch'
 
 function secretAgentIdentity(client: HandlerContext['client']) {
   const sessionId = readInjectedAgentSessionId()
@@ -42,26 +41,41 @@ function printSecretReceipt({ status, credentialName }: NativeChatSecretReceipt,
   console.log(json ? JSON.stringify({ status, credentialName }) : `${status}: ${credentialName}`)
 }
 
-export const AGENT_LAUNCH_HANDLERS: Record<string, CommandHandler> = {
-  'agent request-secret': async ({ flags, client, json }) => {
+function secretRequestHandler(
+  method: 'nativeChatSecret.request' | 'nativeChatSecret.view'
+): CommandHandler {
+  return async ({ flags, client, json }) => {
     const identity = secretAgentIdentity(client)
-    const request = NativeChatSecretRequestDetails.safeParse({
-      credentialName: getRequiredStringFlag(flags, 'name'),
+    const byAccount = ['host', 'account', 'kind'].some((flag) => flags.has(flag))
+    const request = NativeChatSecretLookup.safeParse({
+      credentialName: getOptionalStringFlag(flags, 'name'),
+      gitAccount: byAccount
+        ? {
+            host: getRequiredStringFlag(flags, 'host'),
+            login: getRequiredStringFlag(flags, 'account'),
+            kind: getRequiredStringFlag(flags, 'kind')
+          }
+        : undefined,
       reason: getRequiredStringFlag(flags, 'reason')
     })
     if (!request.success) {
       throw new RuntimeClientError(
         'invalid_argument',
-        'Provide a valid filename and a short purpose.'
+        'Specify a Git host, account and credential type (token or password), or one known credential name.'
       )
     }
     const result = await client.call<NativeChatSecretReceipt>(
-      'nativeChatSecret.request',
+      method,
       { ...identity, ...request.data },
       { timeoutMs: NATIVE_CHAT_SECRET_REQUEST_TIMEOUT_MS + 10_000 }
     )
     printSecretReceipt(result.result, json)
-  },
+  }
+}
+
+export const AGENT_LAUNCH_HANDLERS: Record<string, CommandHandler> = {
+  'agent request-secret': secretRequestHandler('nativeChatSecret.request'),
+  'agent view-secret': secretRequestHandler('nativeChatSecret.view'),
   'agent use-secret': async ({ flags, client, json }) => {
     const identity = secretAgentIdentity(client)
     const rawArgv = getOptionalJsonFlag(flags, 'argv')

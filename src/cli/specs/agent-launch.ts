@@ -3,6 +3,16 @@ import { GLOBAL_FLAGS } from '../args'
 
 export const AGENT_LAUNCH_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['agent', 'view-secret'],
+    summary: 'Let the user view a saved credential in the current Orca chat',
+    usage:
+      'orca agent view-secret (--host <host> --account <login> --kind <token|password> | --name <filename>) --reason <purpose> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'name', 'reason', 'host', 'account', 'kind'],
+    notes: [
+      'The user chooses when to show the value. The command returns the status and credential name.'
+    ]
+  },
+  {
     path: ['agent', 'use-secret'],
     summary: 'Run an approved server command with a saved credential',
     usage:
@@ -17,8 +27,9 @@ export const AGENT_LAUNCH_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['agent', 'request-secret'],
     summary: 'Ask for a credential in the current Orca chat and wait for the result',
-    usage: 'orca agent request-secret --name <filename> --reason <purpose> [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'name', 'reason'],
+    usage:
+      'orca agent request-secret (--host <host> --account <login> --kind <token|password> | --name <filename>) --reason <purpose> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'name', 'reason', 'host', 'account', 'kind'],
     notes: [
       'Run from an Orca native chat on the execution host. The user enters the value in the secure chat form.',
       'Pass the credential name and purpose. The command returns its status and name.'

@@ -43,7 +43,8 @@ describe('openCodexThread', () => {
         approvalsReviewer: 'user',
         dynamicTools: [
           expect.objectContaining({ name: 'orca_request_secret' }),
-          expect.objectContaining({ name: 'orca_use_secret' })
+          expect.objectContaining({ name: 'orca_use_secret' }),
+          expect.objectContaining({ name: 'orca_view_secret' })
         ]
       },
       { timeoutMs: 2_000 }

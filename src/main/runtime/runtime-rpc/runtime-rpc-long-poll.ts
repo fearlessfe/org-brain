@@ -80,6 +80,7 @@ export function classifyRuntimeLongPoll(request: RpcRequest): RuntimeLongPollCla
   if (
     request.method === 'orchestration.ask' ||
     request.method === 'nativeChatSecret.request' ||
+    request.method === 'nativeChatSecret.view' ||
     request.method === 'nativeChatSecret.use'
   ) {
     return 'ask'

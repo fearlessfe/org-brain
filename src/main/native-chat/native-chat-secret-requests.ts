@@ -6,6 +6,7 @@ import {
   type NativeChatSecretUploadResult,
   type NativeChatSecretUseApproval,
   type NativeChatSecretUseRequest,
+  type NativeChatSecretViewResult,
   type NativeChatSecretUseStatus
 } from '../../shared/native-chat-secret'
 
@@ -23,7 +24,7 @@ const pending = new Map<string, PendingSecret>()
 
 export function requestNativeChatSecret(
   details:
-    | Omit<Extract<NativeChatSecretRequest, { kind?: 'upload' }>, 'id'>
+    | Omit<Extract<NativeChatSecretRequest, { kind?: 'upload' | 'view' }>, 'id'>
     | Omit<NativeChatSecretUseRequest, 'id'>,
   isCurrent: () => boolean,
   signal?: AbortSignal
@@ -101,7 +102,7 @@ export async function submitNativeChatSecretRequest(
   const entry = readPending(address.sessionId)
   if (
     entry?.request.id !== address.id ||
-    entry.request.kind === 'use' ||
+    (entry.request.kind !== undefined && entry.request.kind !== 'upload') ||
     entry.request.credentialName !== filename
   ) {
     return { kind: 'request-ended' }
@@ -145,4 +146,39 @@ export async function approveNativeChatSecretUse(
   }
   entry.finish(entry.stopped ?? outcome)
   return outcome
+}
+
+export async function revealNativeChatSecretRequest(
+  address: Pick<NativeChatSecretRequest, 'id' | 'sessionId'>,
+  read: (name: string) => Promise<Buffer | 'missing' | 'unavailable'>,
+  signal?: AbortSignal
+): Promise<NativeChatSecretViewResult> {
+  const entry = readPending(address.sessionId)
+  if (entry?.request.id !== address.id || entry.request.kind !== 'view' || entry.active) {
+    return { kind: 'request-ended' }
+  }
+  entry.active = true
+  let bytes: Buffer | undefined
+  try {
+    const result = await read(entry.request.credentialName)
+    if (typeof result !== 'string') {
+      bytes = result
+    }
+    if (signal?.aborted || !entry.isCurrent()) {
+      entry.finish(entry.stopped ?? 'cancelled')
+      return { kind: 'request-ended' }
+    }
+    if (typeof result === 'string') {
+      entry.finish(result)
+      return { kind: result }
+    }
+    const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result)
+    entry.finish('succeeded')
+    return { kind: 'revealed', value }
+  } catch {
+    entry.finish(entry.stopped ?? 'unavailable')
+    return { kind: 'unavailable' }
+  } finally {
+    bytes?.fill(0)
+  }
 }

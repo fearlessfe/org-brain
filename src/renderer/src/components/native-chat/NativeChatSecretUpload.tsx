@@ -29,6 +29,7 @@ import {
 } from '../../../../shared/native-chat-secret'
 import type { RuntimeStatus } from '../../../../shared/runtime-types'
 import { parseRemoteRuntimePtyId } from '../../../../shared/remote-runtime-pty-id'
+import { NativeChatGitAccountLabel } from './NativeChatGitAccountLabel'
 import { SecretUploadFeedback, type SecretUploadState } from './NativeChatSecretUploadFeedback'
 import { selectNativeChatRuntimeEnvironmentId } from './native-chat-runtime-owner'
 
@@ -80,6 +81,7 @@ export function SecretUploadDialog({
   }
   onRequestClosed?: () => void
 }) {
+  const gitAccount = requested?.request.gitAccount
   const insecurePage = isWebClientLocation() && !window.isSecureContext
   const [formState, setState] = useState<SecretUploadState | null>(() =>
     requested
@@ -217,18 +219,13 @@ export function SecretUploadDialog({
 
   async function upload(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (
-      submitting.current ||
-      state?.kind !== 'ready' ||
-      !secretRef.current ||
-      !filenameRef.current
-    ) {
+    if (submitting.current || state?.kind !== 'ready' || !secretRef.current) {
       return
     }
-    const filename = filenameRef.current.value
+    const filename = requested?.request.credentialName ?? filenameRef.current?.value ?? ''
     if (!isNativeChatSecretFilename(filename)) {
       setState({ ...state, error: 'filename' })
-      filenameRef.current.focus()
+      filenameRef.current?.focus()
       return
     }
     const value = multilineValue.current ?? secretRef.current.value
@@ -328,23 +325,27 @@ export function SecretUploadDialog({
           {requested ? <p className="wrap-break-word text-sm">{requested.request.reason}</p> : null}
           {state?.kind === 'ready' || uploading ? (
             <>
-              <div className="grid gap-2">
-                <Label htmlFor={`${baseId}-filename`}>
-                  {translate('components.native-chat.secretUpload.filename', 'Filename')}
-                </Label>
-                <Input
-                  id={`${baseId}-filename`}
-                  ref={filenameRef}
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={NATIVE_CHAT_SECRET_MAX_FILENAME_LENGTH}
-                  defaultValue={requested?.request.credentialName}
-                  readOnly={requested !== undefined}
-                  disabled={uploading}
-                  aria-invalid={state.kind === 'ready' && state.error === 'filename'}
-                  required
-                />
-              </div>
+              {gitAccount ? (
+                <NativeChatGitAccountLabel account={gitAccount} />
+              ) : (
+                <div className="grid gap-2">
+                  <Label htmlFor={`${baseId}-filename`}>
+                    {translate('components.native-chat.secretUpload.filename', 'Filename')}
+                  </Label>
+                  <Input
+                    id={`${baseId}-filename`}
+                    ref={filenameRef}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={NATIVE_CHAT_SECRET_MAX_FILENAME_LENGTH}
+                    defaultValue={requested?.request.credentialName}
+                    readOnly={requested !== undefined}
+                    disabled={uploading}
+                    aria-invalid={state.kind === 'ready' && state.error === 'filename'}
+                    required
+                  />
+                </div>
+              )}
               <div className="grid gap-2">
                 <Label htmlFor={`${baseId}-value`}>
                   {translate('components.native-chat.secretUpload.value', 'Secret value')}
@@ -383,7 +384,7 @@ export function SecretUploadDialog({
               </div>
             </>
           ) : null}
-          <SecretUploadFeedback state={state} />
+          <SecretUploadFeedback state={state} accountCredential={Boolean(gitAccount)} />
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="secondary" disabled={uploading}>

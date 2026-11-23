@@ -87,6 +87,7 @@ export const ROOT_HELP_TEXT_PRIMARY = [
   'Agents:',
   '  agent launch              Start an agent in a worktree, as a chat or terminal per your settings',
   '  agent request-secret      Request a credential through the current Orca chat',
+  '  agent view-secret         Open the private credential viewer in the current chat',
   '  agent use-secret          Use a named credential in an approved server command',
   '',
   'Files:',

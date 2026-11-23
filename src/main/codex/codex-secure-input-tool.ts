@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import type { NativeChatSecretReceipt } from '../../shared/native-chat-secret'
 import {
-  NativeChatSecretRequestDetails,
+  NativeChatSecretLookup,
   NativeChatSecretUse
 } from '../../shared/rpc-contract/native-chat-secret-params'
+import { resolveChatCredential } from '../native-chat/native-chat-git-account'
 import { requestNativeChatSecret } from '../native-chat/native-chat-secret-requests'
 import { liveSecretRequestSession } from '../native-chat/native-chat-secret-session'
 import { requestNativeChatSecretUse } from '../native-chat/native-chat-secret-use-request'
@@ -15,8 +16,8 @@ export const CODEX_SECURE_INPUT_TOOL = {
   type: 'function',
   name: 'orca_request_secret',
   description:
-    'Open a secure input form in the current Orca conversation when you need an API key, token, or private key. Provide only a credential name and why it is needed. Wait for the submission result. Keep credential values out of chat and tool arguments.',
-  inputSchema: z.toJSONSchema(NativeChatSecretRequestDetails)
+    'Open a secure input form in the current Orca conversation when you need an API key, token, or private key. For a Git account, use gitAccount (host, login and token or password) inferred from the conversation. Ask only for missing account details. Never ask for a storage name. For other credentials use credentialName. Wait for the submission result. Keep credential values out of chat and tool arguments.',
+  inputSchema: z.toJSONSchema(NativeChatSecretLookup)
 } as const
 
 export const CODEX_SECRET_USE_TOOL = {
@@ -25,6 +26,14 @@ export const CODEX_SECRET_USE_TOOL = {
   description:
     'Use a saved credential by name on the current Orca server. Request user approval for one trusted executable using its absolute path, arguments, and credential delivery method. The program receives the credential on stdin or in the named environment variable. The tool returns only status and credential name. Keep credential values out of all arguments.',
   inputSchema: z.toJSONSchema(NativeChatSecretUse)
+} as const
+
+export const CODEX_SECRET_VIEW_TOOL = {
+  type: 'function',
+  name: 'orca_view_secret',
+  description:
+    'When the user asks to see a saved credential, open their private viewer. For a Git account, use gitAccount from the conversation or known repository context. Ask about the Git host, login or credential type only when ambiguous. Use credentialName for a known named credential. Never ask the user for an internal name. The user chooses whether to reveal it. The tool returns only status and name.',
+  inputSchema: z.toJSONSchema(NativeChatSecretLookup)
 } as const
 
 const ToolCall = z.object({
@@ -73,7 +82,9 @@ export function handleCodexSecureInput(
     typeof params !== 'object' ||
     params === null ||
     !('tool' in params) ||
-    (params.tool !== CODEX_SECURE_INPUT_TOOL.name && params.tool !== CODEX_SECRET_USE_TOOL.name)
+    (params.tool !== CODEX_SECURE_INPUT_TOOL.name &&
+      params.tool !== CODEX_SECRET_USE_TOOL.name &&
+      params.tool !== CODEX_SECRET_VIEW_TOOL.name)
   ) {
     return false
   }
@@ -86,15 +97,17 @@ export function handleCodexSecureInput(
     params.tool === CODEX_SECRET_USE_TOOL.name
       ? ({ kind: 'use', result: NativeChatSecretUse.safeParse(parsed.data.arguments) } as const)
       : ({
-          kind: 'upload',
-          result: NativeChatSecretRequestDetails.safeParse(parsed.data.arguments)
+          kind: params.tool === CODEX_SECRET_VIEW_TOOL.name ? 'view' : 'upload',
+          result: NativeChatSecretLookup.safeParse(parsed.data.arguments)
         } as const)
   if (!details.result.success) {
     session.connection.respond(request.id, { contentItems: [], success: false })
     return true
   }
   const { threadId, turnId } = parsed.data
-  const { credentialName } = details.result.data
+  const credential =
+    details.kind === 'use' ? details.result.data : resolveChatCredential(details.result.data)
+  const { credentialName } = credential
   const reply = (receipt: NativeChatSecretReceipt): void => {
     if (!session.connection.closed && !session.ended) {
       session.connection.respond(request.id, {
@@ -137,7 +150,11 @@ export function handleCodexSecureInput(
           work.controller.signal
         )
       : requestNativeChatSecret(
-          { sessionId, ...details.result.data },
+          {
+            sessionId,
+            kind: details.kind === 'view' ? 'view' : undefined,
+            ...credential
+          },
           isCurrent,
           work.controller.signal
         )

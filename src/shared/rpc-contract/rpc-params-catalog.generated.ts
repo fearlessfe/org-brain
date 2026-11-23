@@ -1114,6 +1114,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'nativeChatSecret.upload': NativeChatSecretUpload,
   'nativeChatSecret.use': NativeChatSecretUseStart,
   'nativeChatSecret.useApprove': NativeChatSecretRequestCancel,
+  'nativeChatSecret.view': NativeChatSecretRequestStart,
+  'nativeChatSecret.viewApprove': NativeChatSecretRequestCancel,
   'network.browserTunnel': BrowserNetworkTunnelAttachParams,
   'notifications.getMissedSince': NotificationGetMissedSinceParams,
   'notifications.registerPush': NotificationRegisterPushParams,

@@ -3,6 +3,7 @@ import {
   approveNativeChatSecretUse,
   cancelNativeChatSecretRequest,
   readNativeChatSecretRequest,
+  revealNativeChatSecretRequest,
   requestNativeChatSecret,
   submitNativeChatSecretRequest
 } from './native-chat-secret-requests'
@@ -125,4 +126,29 @@ it('allows one approval for the exact chat request and aborts on disconnect', as
   await expect(approval).resolves.toBe('failed')
   await expect(pending).resolves.toEqual({ status: 'cancelled', credentialName: 'deploy-token' })
   await expect(approveNativeChatSecretUse(request, unexpectedRun)).resolves.toBe('request-ended')
+})
+
+it('discards a view if the session ends during the read and refuses replay', async () => {
+  const controller = new AbortController()
+  const pending = requestNativeChatSecret(
+    { ...details, kind: 'view' },
+    () => true,
+    controller.signal
+  )
+  const request = readNativeChatSecretRequest(details.sessionId)
+  if (!request) {
+    throw new Error('View request missing')
+  }
+  const bytes = Buffer.from('test-only')
+  const result = await revealNativeChatSecretRequest(request, async () => {
+    controller.abort()
+    return bytes
+  })
+  expect(result).toEqual({ kind: 'request-ended' })
+  expect(bytes.every((byte) => byte === 0)).toBe(true)
+  await expect(pending).resolves.toEqual({
+    status: 'cancelled',
+    credentialName: details.credentialName
+  })
+  await expect(revealNativeChatSecretRequest(request, async () => bytes)).resolves.toEqual(result)
 })

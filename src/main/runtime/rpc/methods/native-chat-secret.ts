@@ -1,6 +1,7 @@
 import { getAppEnvironment } from '../../../../shared/app-environment'
 import type {
   NativeChatSecretReceipt,
+  NativeChatSecretViewResult,
   NativeChatSecretUploadResult
 } from '../../../../shared/native-chat-secret'
 import {
@@ -10,17 +11,22 @@ import {
   NativeChatSecretUpload,
   NativeChatSecretUseStart
 } from '../../../../shared/rpc-contract/native-chat-secret-params'
+import { resolveChatCredential } from '../../../native-chat/native-chat-git-account'
 import { saveNativeChatSecretFile } from '../../../native-chat/native-chat-secret-file'
 import {
   approveNativeChatSecretUse,
   cancelNativeChatSecretRequest,
   readNativeChatSecretRequest,
+  revealNativeChatSecretRequest,
   requestNativeChatSecret,
   submitNativeChatSecretRequest
 } from '../../../native-chat/native-chat-secret-requests'
 import { liveSecretRequestSession } from '../../../native-chat/native-chat-secret-session'
 import { requestNativeChatSecretUse } from '../../../native-chat/native-chat-secret-use-request'
-import { runNativeChatSecretCommand } from '../../../native-chat/native-chat-secret-use'
+import {
+  readNativeChatSecret,
+  runNativeChatSecretCommand
+} from '../../../native-chat/native-chat-secret-use'
 import { defineMethod, type RpcContext } from '../core'
 
 function pairedRuntimeClient(ctx: RpcContext): boolean {
@@ -51,14 +57,45 @@ export const NATIVE_CHAT_SECRET_METHODS = [
     permission: 'workspace',
     params: NativeChatSecretRequestStart,
     handler: async (
-      { sessionId, credentialName, reason, spawnToken },
+      { sessionId, spawnToken, ...selector },
       ctx
     ): Promise<NativeChatSecretReceipt> => {
+      const details = resolveChatCredential(selector)
       const isCurrent = currentSecretAgent(ctx, sessionId, spawnToken)
       if (!isCurrent) {
-        return { status: 'unavailable', credentialName }
+        return { status: 'unavailable', credentialName: details.credentialName }
       }
-      return requestNativeChatSecret({ sessionId, credentialName, reason }, isCurrent, ctx.signal)
+      return requestNativeChatSecret({ sessionId, ...details }, isCurrent, ctx.signal)
+    }
+  }),
+  defineMethod({
+    name: 'nativeChatSecret.view',
+    permission: 'workspace',
+    params: NativeChatSecretRequestStart,
+    handler: async (
+      { sessionId, spawnToken, ...selector },
+      ctx
+    ): Promise<NativeChatSecretReceipt> => {
+      const details = resolveChatCredential(selector)
+      const isCurrent = currentSecretAgent(ctx, sessionId, spawnToken)
+      return isCurrent
+        ? requestNativeChatSecret({ kind: 'view', sessionId, ...details }, isCurrent, ctx.signal)
+        : { status: 'unavailable', credentialName: details.credentialName }
+    }
+  }),
+  defineMethod({
+    name: 'nativeChatSecret.viewApprove',
+    permission: 'workspace',
+    params: NativeChatSecretRequestCancel,
+    handler: async (params, ctx): Promise<NativeChatSecretViewResult> => {
+      if (!secretRequestClient(ctx) || ctx.runtime.getRuntimeId() !== params.expectedRuntimeId) {
+        return { kind: 'unavailable' }
+      }
+      return revealNativeChatSecretRequest(
+        params,
+        (name) => readNativeChatSecret(getAppEnvironment().getPath('userData'), name),
+        ctx.signal
+      )
     }
   }),
   defineMethod({
@@ -97,14 +134,17 @@ export const NATIVE_CHAT_SECRET_METHODS = [
     name: 'nativeChatSecret.pending',
     permission: 'workspace',
     params: NativeChatSecretRequestRead,
-    handler: ({ sessionId, acceptsUse }, ctx) => {
+    handler: ({ sessionId, acceptsUse, acceptsView }, ctx) => {
       if (!secretRequestClient(ctx)) {
         return null
       }
       const request = readNativeChatSecretRequest(sessionId)
       return {
         runtimeId: ctx.runtime.getRuntimeId(),
-        request: request?.kind === 'use' && !acceptsUse ? null : request
+        request:
+          (request?.kind === 'use' && !acceptsUse) || (request?.kind === 'view' && !acceptsView)
+            ? null
+            : request
       }
     }
   }),

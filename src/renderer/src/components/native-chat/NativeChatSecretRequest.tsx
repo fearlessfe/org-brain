@@ -6,11 +6,13 @@ import { useStructuredAgentSessionHostCapability } from '@/runtime/structured-ag
 import {
   NATIVE_CHAT_SECRET_REQUEST_RUNTIME_CAPABILITY,
   NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY,
+  NATIVE_CHAT_SECRET_VIEW_RUNTIME_CAPABILITY,
   type NativeChatSecretRequest
 } from '../../../../shared/native-chat-secret'
 import type { RuntimeClientTarget } from '../../../../shared/runtime-client-target'
 import { SecretUploadDialog } from './NativeChatSecretUpload'
 import { NativeChatSecretUseDialog } from './NativeChatSecretUseDialog'
+import { NativeChatSecretViewDialog } from './NativeChatSecretViewDialog'
 
 type PendingRequest = { runtimeId: string; request: NativeChatSecretRequest | null }
 type ShownRequest = {
@@ -35,6 +37,10 @@ export function NativeChatSecretRequestForm({
     target,
     NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY
   )
+  const supportsView = useStructuredAgentSessionHostCapability(
+    target,
+    NATIVE_CHAT_SECRET_VIEW_RUNTIME_CAPABILITY
+  )
   const environmentId = target.kind === 'environment' ? target.environmentId : null
   const environment = useAppStore((state) =>
     state.runtimeEnvironments.find(({ id }) => id === environmentId)
@@ -58,7 +64,11 @@ export function NativeChatSecretRequestForm({
         const result = await callRuntimeRpc<PendingRequest | null>(
           host,
           'nativeChatSecret.pending',
-          { sessionId, ...(supportsUse ? { acceptsUse: true } : {}) },
+          {
+            sessionId,
+            ...(supportsView ? { acceptsView: true } : {}),
+            ...(supportsUse ? { acceptsUse: true } : {})
+          },
           {
             signal: abort.signal,
             expectedEnvironmentPairingRevision: revision,
@@ -103,11 +113,25 @@ export function NativeChatSecretRequestForm({
       abort.abort()
       clearTimeout(timer)
     }
-  }, [supported, supportsUse, environmentId, revision, routeKey, sessionId])
+  }, [supported, supportsView, supportsUse, environmentId, revision, routeKey, sessionId])
 
   const shown = useReceipt?.routeKey === routeKey ? useReceipt : supported ? pending : null
   if (!shown || shown.routeKey !== routeKey || shown.request.id === handledId) {
     return null
+  }
+  if (shown.request.kind === 'view') {
+    return (
+      <NativeChatSecretViewDialog
+        key={JSON.stringify([routeKey, shown.runtimeId, shown.request.id])}
+        target={target}
+        serverName={environment?.name}
+        request={shown.request}
+        runtimeId={shown.runtimeId}
+        revision={revision}
+        ended={shown.ended}
+        onRequestClosed={() => setHandledId(shown.request.id)}
+      />
+    )
   }
   if (shown.request.kind === 'use') {
     return (

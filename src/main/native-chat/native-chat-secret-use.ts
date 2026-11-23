@@ -72,7 +72,7 @@ function isPrivate(path: string, stats: BigIntStats, isDirectory: boolean): bool
   )
 }
 
-async function readNativeChatSecret(
+export async function readNativeChatSecret(
   userDataPath: string,
   name: string
 ): Promise<Buffer | 'missing' | 'unavailable'> {

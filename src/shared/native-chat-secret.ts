@@ -1,5 +1,8 @@
+import type { NativeChatGitAccount } from './rpc-contract/native-chat-secret-params'
+
 export const NATIVE_CHAT_SECRET_RUNTIME_CAPABILITY = 'native-chat.secret-upload.v1'
 export const NATIVE_CHAT_SECRET_REQUEST_RUNTIME_CAPABILITY = 'native-chat.secret-request.v1'
+export const NATIVE_CHAT_SECRET_VIEW_RUNTIME_CAPABILITY = 'native-chat.secret-view.v1'
 export const NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY = 'native-chat.secret-use.v1'
 export const NATIVE_CHAT_SECRET_REQUEST_TIMEOUT_MS = 5 * 60 * 1000
 export const NATIVE_CHAT_SECRET_COMMAND_TIMEOUT_MS = 30_000
@@ -24,6 +27,7 @@ type NativeChatSecretRequestAddress = {
   sessionId: string
   credentialName: string
   reason: string
+  gitAccount?: NativeChatGitAccount
 }
 
 export type NativeChatSecretDelivery = { kind: 'stdin' } | { kind: 'env'; name: string }
@@ -40,7 +44,12 @@ export type NativeChatSecretUseRequest = NativeChatSecretRequestAddress &
 
 export type NativeChatSecretRequest =
   | (NativeChatSecretRequestAddress & { kind?: 'upload' })
+  | (NativeChatSecretRequestAddress & { kind: 'view' })
   | NativeChatSecretUseRequest
+
+export type NativeChatSecretViewResult =
+  | { kind: 'revealed'; value: string }
+  | { kind: 'missing' | 'unavailable' | 'request-ended' }
 
 export type NativeChatSecretUseStatus = 'succeeded' | 'failed' | 'missing' | 'unavailable'
 export type NativeChatSecretUseApproval = NativeChatSecretUseStatus | 'request-ended'

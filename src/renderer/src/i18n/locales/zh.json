@@ -18188,6 +18188,17 @@
         "unsupported": "请更新这台 Orca 服务器以使用密钥上传。",
         "insecurePage": "请通过 HTTPS 打开 Orca，或使用桌面应用上传密钥。"
       },
+      "secretView": {
+        "gitToken": "Git 令牌",
+        "gitPassword": "Git 密码",
+        "gitExists": "此 Git 账号已保存同类型的凭据。",
+        "title": "查看已保存的密钥",
+        "description": "密钥将在此显示 30 秒，切换窗口后会立即隐藏。",
+        "unavailable": "当前无法安全显示这项密钥。",
+        "hidden": "密钥已隐藏。",
+        "close": "关闭",
+        "reveal": "显示密钥"
+      },
       "secretUse": {
         "title": "智能体请求使用凭据",
         "description": "此程序会直接收到凭据。请确认你信任该程序及其参数后再授权。智能体只会收到执行结果和凭据名称。",

@@ -18982,6 +18982,17 @@
         "unsupported": "Update this Orca server to upload secrets.",
         "insecurePage": "Open Orca over HTTPS or use the desktop app to upload a secret."
       },
+      "secretView": {
+        "gitToken": "Git token",
+        "gitPassword": "Git password",
+        "gitExists": "A credential of this type is already saved for this Git account.",
+        "title": "View saved credential",
+        "description": "The value appears here for 30 seconds and is hidden when you leave the window.",
+        "unavailable": "The credential cannot be displayed securely here.",
+        "hidden": "Credential hidden.",
+        "close": "Close",
+        "reveal": "Show credential"
+      },
       "secretUse": {
         "title": "Agent requests to use a credential",
         "description": "This program will receive the credential directly. Approve only if you trust the program and its arguments. The agent receives only the result and credential name.",

@@ -18,18 +18,26 @@ export type SecretUploadState =
     }
   | { kind: 'saved'; path: string }
 
-export function SecretUploadFeedback({ state }: { state: SecretUploadState | null }) {
+export function SecretUploadFeedback({
+  state,
+  accountCredential
+}: {
+  state: SecretUploadState | null
+  accountCredential?: boolean
+}) {
   if (state?.kind === 'saved') {
     return (
       <div role="status" className="grid gap-2 text-sm">
         <span>{translate('components.native-chat.secretUpload.saved', 'Saved on the server')}</span>
-        <div className="flex items-center gap-2">
-          <code className="min-w-0 wrap-break-word">{state.path}</code>
-          <NativeChatCopyButton
-            text={state.path}
-            label={translate('components.native-chat.secretUpload.copyPath', 'Copy server path')}
-          />
-        </div>
+        {accountCredential ? null : (
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 wrap-break-word">{state.path}</code>
+            <NativeChatCopyButton
+              text={state.path}
+              label={translate('components.native-chat.secretUpload.copyPath', 'Copy server path')}
+            />
+          </div>
+        )}
       </div>
     )
   }
@@ -43,7 +51,12 @@ export function SecretUploadFeedback({ state }: { state: SecretUploadState | nul
   const error = state?.kind === 'ready' ? state.error : state?.kind
   return error && error !== 'uploading' ? (
     <p role="alert" className="text-sm text-destructive">
-      {secretUploadError(error)}
+      {error === 'exists' && accountCredential
+        ? translate(
+            'components.native-chat.secretView.gitExists',
+            'A credential of this type is already saved for this Git account.'
+          )
+        : secretUploadError(error)}
     </p>
   ) : null
 }
