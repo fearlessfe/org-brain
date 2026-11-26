@@ -7,10 +7,11 @@ import {
   type Message,
   type ModelInput
 } from '@orca-cloud/project-assistant-contract'
-import type { Extraction } from '../ports/model.js'
+import { Repository } from '../official-memory/code-graph-panel.js'
+import type { Extraction, ExecutionCheckout } from '../ports/model.js'
 import type { ModelConfiguration } from './model-configuration.js'
 
-export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v3'
+export const EXTRACTION_TEMPLATE_VERSION = 'project-context-extraction-v4'
 export const ExtractionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none'), mode: TurnModeSchema }).strict(),
   z
@@ -24,7 +25,60 @@ export const ExtractionSchema = z.discriminatedUnion('kind', [
     .strict()
 ])
 
-export const StructuredExtractionSchema = z.object({ result: ExtractionSchema }).strict()
+const CheckoutMention = z
+  .object({
+    repositoryUrl: z.string().max(2048).optional(),
+    branch: z.string().max(255).optional()
+  })
+  .strict()
+export const StructuredExtractionSchema = z
+  .object({ result: ExtractionSchema, checkout: CheckoutMention.optional() })
+  .strict()
+
+export function checkedCheckout(
+  mention: z.infer<typeof CheckoutMention> | undefined,
+  text: string
+): ExecutionCheckout | undefined {
+  if (!mention) return
+  const literal = mention.repositoryUrl
+  const normalizedUrl = literal
+    ?.replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2')
+    .replace(/\/$/, '')
+  const repositoryUrl =
+    literal &&
+    containsCheckoutValue(text, literal) &&
+    Repository.shape.repositoryUrl.safeParse(normalizedUrl).success
+      ? normalizedUrl
+      : undefined
+  const branch =
+    mention.branch &&
+    containsCheckoutValue(text, mention.branch) &&
+    Repository.shape.branch.safeParse(mention.branch).success
+      ? mention.branch
+      : undefined
+  if (repositoryUrl || branch)
+    return { ...(repositoryUrl ? { repositoryUrl } : {}), ...(branch ? { branch } : {}) }
+}
+// Reject partial refs and URL substrings, including a URL with its credential query stripped.
+function containsCheckoutValue(text: string, value: string) {
+  if (!value) return false
+  const separator = /[\s`'"<>()\[\],;，。；：、【】“”‘’\p{Script=Han}]/u
+  for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) {
+    const before = text[at - 1]
+    const after = text[at + value.length]
+    const nextAfter = text[at + value.length + 1]
+    if (
+      (!before || separator.test(before) || before === '=' || before === ':') &&
+      (!after ||
+        separator.test(after) ||
+        ((after === '.' || after === '!' || after === '?') &&
+          (!nextAfter || separator.test(nextAfter))))
+    )
+      return true
+  }
+  return false
+}
+
 const extractionJsonSchema = standardSchemaToJSONSchema(
   toStandardSchema(StructuredExtractionSchema)
 )
@@ -45,6 +99,7 @@ export function extractionInput(input: {
       'Only clear user decisions or explicit remember/correct/delete instructions are explicit.',
       'Tentative language and unaccepted assistant suggestions must be proposal, never explicit.',
       'For add/replace, copy each text as an exact contiguous fragment of the new user message, preserving its wording, punctuation and whitespace. Never paraphrase, summarize or combine disjoint fragments: automatic saving requires an exact source match.',
+      'Independently set checkout only for an explicit choice of Git repository or base branch for task execution. Copy literal values from the new message, including SSH clone URLs. Either field can appear alone. Omit checkout for examples, questions, hypothetical branches, comparison links or credentials. Never guess a default branch or repeat old checkout values.',
       'Every patch source must be kind message with the new messageId; baseVersion must equal context.version.',
       'Replace/remove may only target existing entry IDs. Never invent IDs, authors, sources or plan versions.',
       'Select chat unless the user explicitly requests a new plan or revision of an identified plan.',

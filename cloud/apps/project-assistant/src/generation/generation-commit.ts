@@ -38,7 +38,7 @@ export async function commitGeneration(input: {
     if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
     const expectedVersion = VersionSchema.parse(change.expectedVersion)
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify({ expectedVersion }))
+      .update(JSON.stringify({ expectedVersion, checkout: change.checkout }))
       .digest('hex')
     const previous = (
       await client.query<Record<string, unknown>>(
@@ -63,8 +63,8 @@ export async function commitGeneration(input: {
       event: { kind: 'state', state: record.turn.attempt.state }
     })
     await client.query(
-      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence) VALUES($1,'extraction',$2,$3,$4)",
-      [claim.turnId, fingerprint, contextVersion, event.sequence]
+      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence,checkout) VALUES($1,'extraction',$2,$3,$4,$5)",
+      [claim.turnId, fingerprint, contextVersion, event.sequence, change.checkout ?? null]
     )
     await hooks.recordChange?.({ client, projectId: claim.projectId, kind: 'turn' })
     await requireUnexpiredLease(client, claim)
@@ -91,12 +91,13 @@ export async function commitGeneration(input: {
       event: { kind: 'state', state: record.turn.attempt.state }
     })
     await client.query(
-      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence) VALUES($1,'proposal',$2,$3,$4)",
+      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence,checkout) VALUES($1,'proposal',$2,$3,$4,$5)",
       [
         claim.turnId,
         createHash('sha256').update(JSON.stringify(change)).digest('hex'),
         contextVersion,
-        event.sequence
+        event.sequence,
+        change.checkout ?? null
       ]
     )
     await hooks.recordChange?.({ client, projectId: claim.projectId, kind: 'proposal' })
@@ -107,7 +108,13 @@ export async function commitGeneration(input: {
     if (!hooks.patchContext) fail('unsupported-capability')
     const patch = ContextPatchSchema.parse(change.patch)
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify({ expectedVersion: change.expectedVersion, patch }))
+      .update(
+        JSON.stringify({
+          expectedVersion: change.expectedVersion,
+          patch,
+          checkout: change.checkout
+        })
+      )
       .digest('hex')
     const previous = (
       await client.query<Record<string, unknown>>(
@@ -137,8 +144,8 @@ export async function commitGeneration(input: {
       event: { kind: 'context-saved', version: context.version }
     })
     await client.query(
-      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence) VALUES($1,'context',$2,$3,$4)",
-      [claim.turnId, fingerprint, context.version, event.sequence]
+      "INSERT INTO project_assistant.generation_effects(turn_id,kind,fingerprint,context_version,event_sequence,checkout) VALUES($1,'context',$2,$3,$4,$5)",
+      [claim.turnId, fingerprint, context.version, event.sequence, change.checkout ?? null]
     )
     await hooks.recordChange?.({ client, projectId: claim.projectId, kind: 'turn' })
     await requireUnexpiredLease(client, claim)

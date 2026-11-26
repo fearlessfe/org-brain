@@ -9,7 +9,7 @@ import {
   type ContextVersion,
   type Message
 } from '@orca-cloud/project-assistant-contract'
-import type { Extraction } from '../src/ports/model.js'
+import type { Extraction, ExecutionCheckout } from '../src/ports/model.js'
 import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { startServer } from '../src/server.js'
 import { loadConfig } from '../src/config.js'
@@ -47,6 +47,7 @@ export async function fixtureToken(secret: string, subject: string) {
 export async function createBackendHttpFixture(
   options: {
     owner?: string
+    checkoutMention?: (text: string) => ExecutionCheckout | undefined
     directoryUsers?: { id: string; email: string }[]
   } = {}
 ) {
@@ -127,7 +128,15 @@ export async function createBackendHttpFixture(
             type: 'message',
             role: 'assistant',
             model: MODEL,
-            content: [{ type: 'text', text: JSON.stringify({ result }) }],
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  result,
+                  checkout: options.checkoutMention?.(source.newMessage.text)
+                })
+              }
+            ],
             stop_reason: 'end_turn',
             stop_sequence: null,
             usage: { input_tokens: 12, output_tokens: 2 }

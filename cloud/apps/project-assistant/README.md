@@ -56,7 +56,7 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 | `PROJECT_ASSISTANT_AUTH_JWT_SECRET`        | 无          | 仅服务端使用的 HS256 密钥，至少 32 字符                    |
 | `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` | 无          | 仅显式迁移命令读取的独立 migration 角色 URL                |
 
-业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–022 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
+业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–028 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
 
 | 路由                                                                                                   | 含义                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,7 +80,7 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 
 ## 显式迁移与最小运行权限
 
-正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–022 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
+正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–028 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
 
 先由部署负责人在独立数据库中准备 migration 角色和 runtime 角色。migration 角色拥有业务 schema/表；runtime 必须不是 superuser、BYPASSRLS、CREATEROLE、CREATEDB 角色，也不能直接或经成员关系拥有业务 schema/数据库。启动检查发现权限不符或 schema 尚未初始化时拒绝启动。业务授权由服务端事务实现，业务 schema 不直接暴露给客户端；此处不宣称实现 RLS。
 

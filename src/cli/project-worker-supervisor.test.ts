@@ -6,7 +6,12 @@ import { expect, it, vi } from 'vitest'
 import { runKimiTask } from './project-execution-kimi'
 import { superviseProjectJob } from './project-worker-supervisor'
 
-vi.mock('./project-execution-agent', () => ({ taskPrompt: async () => 'Approved task' }))
+vi.mock('./project-execution-agent', () => ({
+  prepareExecutionTask: async (_connection: unknown, cwd: string) => ({
+    prompt: 'Approved task',
+    cwd
+  })
+}))
 vi.mock('./project-execution-kimi', () => ({ runKimiTask: vi.fn() }))
 
 it('runs a dispatch once across concurrent listeners and reuses its receipt after a restart', async () => {

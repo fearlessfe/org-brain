@@ -1,7 +1,9 @@
+import { executionWorktree } from './project-execution-worktree'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { spawnProcess } from '@orca/process-host'
+import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import { z } from 'zod'
 
 const connectionSchema = z.object({
@@ -57,7 +59,7 @@ export async function readExecutionConnection<T extends { endpoint: string }>(
   }
 }
 
-export async function taskPrompt(connection: TaskConnection) {
+export async function prepareExecutionTask(connection: TaskConnection, cwd: string) {
   const response = await fetch(connection.endpoint, {
     method: 'POST',
     redirect: 'error',
@@ -84,6 +86,10 @@ export async function taskPrompt(connection: TaskConnection) {
     .parse(await response.json())
   const task = z
     .object({
+      checkout: z
+        .object({ repositoryUrl: z.string().min(1), branch: z.string().min(1) })
+        .partial()
+        .optional(),
       title: z.string(),
       version: z.number(),
       contextVersion: z.number(),
@@ -99,7 +105,13 @@ export async function taskPrompt(connection: TaskConnection) {
       entries: z.array(z.object({ ref: z.string(), category: z.string(), excerpt: z.string() }))
     })
     .parse(JSON.parse(envelope.result.content[0].text))
-  return [
+  const workingDirectory = await executionWorktree(cwd, task.checkout)
+  const prompt = [
+    ...(workingDirectory !== cwd
+      ? [
+          'Orca has prepared the Git worktree for this task. Work directly in the current directory.'
+        ]
+      : []),
     'Execute this approved Orca task in the current working folder. First call get_task_context for the complete references. Use search_project_context and read_context_source when needed.',
     JSON.stringify({
       goal: task.title,
@@ -122,6 +134,7 @@ export async function taskPrompt(connection: TaskConnection) {
       constraints: task.entries.filter((e) => e.category === 'constraint').slice(0, 8)
     })
   ].join('\n')
+  return { prompt, cwd: workingDirectory }
 }
 
 export async function runProjectExecutionAgent(agent: string, cwd: string) {
@@ -136,15 +149,24 @@ export async function runProjectExecutionAgent(agent: string, cwd: string) {
     'execution-context/mcp',
     'Paste the connection copied from the Orca plan, then press Enter: '
   )
-  const prompt = await taskPrompt(connection)
+  const task = await prepareExecutionTask(connection, cwd)
+  if (task.cwd !== cwd) {
+    process.stderr.write(`Task worktree: ${task.cwd}\n`)
+  }
   if (agent === 'kimi') {
     const { runKimiTask } = await import('./project-execution-kimi.js')
-    await runKimiTask(cwd, connection, prompt)
+    await runKimiTask(task.cwd, connection, task.prompt)
     return
   }
   const env = { ...process.env, ORCA_TASK_CONTEXT_TOKEN: connection.token }
-  const args = [...executionMcpArgs(agent, connection.endpoint), '--', prompt]
-  const child = spawnProcess({ program: agent, args, env, cwd, stdio: 'inherit' })
+  const args = [...executionMcpArgs(agent, connection.endpoint), '--', task.prompt]
+  const child = spawnProcess({
+    program: await resolveCliCommandAsync(agent),
+    args,
+    env,
+    cwd: task.cwd,
+    stdio: 'inherit'
+  })
   const [code] = await once(child, 'exit')
   process.exitCode = typeof code === 'number' ? code : 1
 }

@@ -4,7 +4,8 @@ import { open, rm, writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
 import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import type { z } from 'zod'
-import { taskPrompt, executionMcpArgs } from './project-execution-agent'
+import { prepareExecutionTask, executionMcpArgs } from './project-execution-agent'
+import { ExecutionCheckoutError } from './project-execution-worktree'
 import { deliverableSchema, supervisorInput, writeJournal } from './project-worker-journal'
 
 export async function superviseProjectJob(input: z.infer<typeof supervisorInput>) {
@@ -12,26 +13,22 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
   if (!(await writeJournal(join(journal, 'started.json'), { runId: job.runId }, false))) {
     return
   }
-  let timer: NodeJS.Timeout | undefined
-  const started = () => {
-    const heartbeat = () => {
-      void writeFile(join(journal, 'heartbeat'), '1', { mode: 0o600 }).catch(() => {})
-    }
-    heartbeat()
-    timer = setInterval(heartbeat, 3000)
-    timer.unref()
+
+  const heartbeat = () => {
+    void writeFile(join(journal, 'heartbeat'), '1', { mode: 0o600 }).catch(() => {})
   }
+  heartbeat()
+  const timer = setInterval(heartbeat, 3000)
+  timer.unref()
   const connection = { endpoint, token: job.contextToken }
   let report = ''
   let failure = 'The agent did not return a valid deliverable and verification report.'
   try {
-    const prompt = `${await taskPrompt(
-      connection
-    )}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. Return the JSON only.`
+    const task = await prepareExecutionTask(connection, cwd)
+    const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. Return the JSON only.`
     if (job.agent === 'kimi') {
       const { runKimiTask } = await import('./project-execution-kimi.js')
-      await runKimiTask(cwd, connection, prompt, {
-        onStarted: started,
+      await runKimiTask(task.cwd, connection, prompt, {
         onText: (text) => {
           report = (report + text).slice(-20000)
         }
@@ -67,7 +64,7 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
       const child = spawnProcess({
         program: await resolveCliCommandAsync(job.agent),
         args,
-        cwd,
+        cwd: task.cwd,
         env: { ...process.env, ORCA_TASK_CONTEXT_TOKEN: job.contextToken },
         stdio: 'pipe'
       })
@@ -76,7 +73,6 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
       child.stdout.on('data', (chunk) => {
         report = (report + String(chunk)).slice(-20000)
       })
-      child.once('spawn', started)
       const [code] = await once(child, 'close')
       if (code !== 0) {
         failure = `The agent exited without a deliverable (exit ${String(code)}).`
@@ -103,8 +99,14 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     if (JSON.stringify(payload).includes(connection.token)) {
       throw new Error('Task credential in report')
     }
+    if (task.cwd !== cwd) {
+      payload.artifact = `Worktree: ${task.cwd}\n${payload.artifact}`.slice(0, 4000)
+    }
     await writeJournal(join(journal, 'result.json'), { kind: 'complete', ...payload }, false)
   } catch (error) {
+    if (error instanceof ExecutionCheckoutError) {
+      failure = error.message
+    }
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       failure = 'The configured agent executable or final report is missing on the execution host.'
     }

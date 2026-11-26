@@ -169,5 +169,11 @@ export const migrations: readonly Migration[] = [
     name: 'execution-host-capabilities',
     checksum: '7e6b342fe62e88e8d791097ef470d2e6eb4e42b4b3d9705f416dde9a298d8e68',
     sql: readFileSync(new URL('./sql/027-execution-host-capabilities.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 28,
+    name: 'execution-checkout',
+    checksum: 'c605f5c9e74188646fea0f9f6f885a5b2e37a0068a681140c7985a3cee1c6b16',
+    sql: readFileSync(new URL('./sql/028-execution-checkout.sql', import.meta.url), 'utf8')
   }
 ]

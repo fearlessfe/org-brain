@@ -32,6 +32,7 @@ import {
 import type { ModelPort, ModelStreamEvent } from '../ports/model.js'
 import {
   StructuredExtractionSchema,
+  checkedCheckout,
   checkedExtraction,
   extractionInput
 } from './context-extraction.js'
@@ -207,9 +208,11 @@ export function createMastraModelPort(options: {
         })
         signal.throwIfAborted()
         if (response.finishReason !== 'stop') throw new Error('Incomplete extraction')
+        const checkout = checkedCheckout(response.object?.checkout, message.data.text)
         return {
           kind: 'ok',
           value: {
+            ...(checkout ? { checkout } : {}),
             extraction: checkedExtraction(response.object?.result, message.data, context.data),
             usage: UsageSchema.parse({
               inputTokens: response.usage.inputTokens,

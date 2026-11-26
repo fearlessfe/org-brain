@@ -16,7 +16,7 @@ export async function runKimiTask(
   cwd: string,
   connection: TaskConnection,
   prompt: string,
-  unattended?: { onText: (text: string) => void; onStarted: () => void }
+  unattended?: { onText: (text: string) => void }
 ) {
   const child = spawnProcess({
     program: await resolveCliCommandAsync('kimi'),
@@ -24,9 +24,6 @@ export async function runKimiTask(
     cwd,
     stdio: 'pipe'
   })
-  if (unattended) {
-    child.once('spawn', unattended.onStarted)
-  }
   const terminal = unattended
     ? undefined
     : createInterface({ input: process.stdin, output: process.stderr })

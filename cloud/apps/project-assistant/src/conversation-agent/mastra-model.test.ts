@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SnapshotSchema } from '@orca-cloud/project-assistant-contract'
+import { checkedCheckout } from './context-extraction.js'
 import { createMastraModelPort } from './mastra-model.js'
 import { authorMessage, checkedModelFetch, providerMessages } from './model-request.js'
 import {
@@ -260,5 +261,29 @@ describe('structured context extraction', () => {
       error: { code: 'model-failed' }
     })
     expect(capture.requests).toHaveLength(1)
+  })
+
+  it('normalizes literal checkout mentions while rejecting partial refs, stripped queries, and invalid fields independently', () => {
+    expect(
+      checkedCheckout(
+        { repositoryUrl: 'git@git.example.test:team/project.git', branch: 'release/1.0' },
+        'Use git@git.example.test:team/project.git on branch release/1.0. Then run checks.'
+      )
+    ).toEqual({
+      repositoryUrl: 'ssh://git@git.example.test/team/project.git',
+      branch: 'release/1.0'
+    })
+    expect(
+      checkedCheckout(
+        { repositoryUrl: 'https://user:secret@git.example.test/team/project.git', branch: 'main' },
+        'Use https://user:secret@git.example.test/team/project.git on branch main!'
+      )
+    ).toEqual({ branch: 'main' })
+    expect(
+      checkedCheckout(
+        { repositoryUrl: 'https://git.example.test/team/project', branch: 'release/1.0' },
+        'Compare https://git.example.test/team/project?token=secret against release/1.0.2'
+      )
+    ).toBeUndefined()
   })
 })

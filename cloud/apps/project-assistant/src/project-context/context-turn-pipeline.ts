@@ -21,12 +21,14 @@ export async function extractTurnContext(input: {
   })
   if (input.signal.aborted) fail('cancelled')
   if (extracted.kind === 'error') throw new DomainError(extracted.error)
+  const { checkout } = extracted.value
   const result = classifyContextExtraction({ ...input, extraction: extracted.value.extraction })
   if (result.kind === 'none') {
     const completed = await input.domain.commit({
       claim: input.claim,
       change: {
         kind: 'extraction-complete',
+        checkout,
         expectedVersion: input.context.version
       }
     })
@@ -38,6 +40,7 @@ export async function extractTurnContext(input: {
       claim: input.claim,
       change: {
         kind: 'context',
+        checkout,
         expectedVersion: result.baseVersion,
         patch: result.patch
       }
@@ -49,6 +52,7 @@ export async function extractTurnContext(input: {
     claim: input.claim,
     change: {
       kind: 'proposal',
+      checkout,
       expectedVersion: result.baseVersion,
       patch: result.patch,
       messageId: input.message.id

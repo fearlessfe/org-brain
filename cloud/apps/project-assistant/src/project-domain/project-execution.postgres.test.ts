@@ -11,7 +11,14 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'paired project execution',
   () => {
     it('claims once, reconciles contact loss, and submits the same report once for human acceptance', async () => {
-      const f = await createBackendHttpFixture()
+      const repositoryUrl = 'ssh://git@git.example.test/team/project.git'
+      const f = await createBackendHttpFixture({
+        checkoutMention(text) {
+          if (text.includes(repositoryUrl)) return { repositoryUrl }
+          if (text.includes('release/edge')) return { branch: 'release/edge' }
+          if (text.includes('release/next')) return { branch: 'release/next' }
+        }
+      })
       try {
         const project = OperationSchemas.createProject.output.parse(
           (await f.call('createProject', { requestId: randomUUID(), name: 'Execution' })).body
@@ -25,6 +32,29 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             })
           ).body
         )
+        async function chat(text: string) {
+          const turn = OperationSchemas.submitTurn.output.parse(
+            (
+              await f.call('submitTurn', {
+                requestId: randomUUID(),
+                conversationId: room.id,
+                mode: { kind: 'chat' },
+                text
+              })
+            ).body
+          )
+          await expect
+            .poll(
+              async () =>
+                OperationSchemas.getTurn.output.parse(
+                  (await f.call('getTurn', { turnId: turn.id })).body
+                ).attempt.state.kind,
+              { timeout: 20000 }
+            )
+            .toBe('completed')
+        }
+        await chat('Use repository ' + repositoryUrl)
+        await chat('Use branch release/edge')
         await f.call('submitTurn', {
           requestId: randomUUID(),
           conversationId: room.id,
@@ -103,11 +133,12 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
               params: { name: 'get_task_context', arguments: {} }
             })
           })
+        await chat('Use branch release/next')
         const firstContext = await ctx()
         expect(firstContext.status).toBe(200)
-        expect(JSON.parse((await firstContext.json()).result.content[0].text)).not.toHaveProperty(
-          'rework'
-        )
+        const dispatched = JSON.parse((await firstContext.json()).result.content[0].text)
+        expect(dispatched.checkout).toEqual({ repositoryUrl, branch: 'release/edge' })
+        expect(dispatched).not.toHaveProperty('rework')
         expect((await hostCall({ kind: 'poll', workerId: randomUUID() })).status).toBe(404)
         expect(await (await hostCall({ kind: 'poll' })).json()).toEqual(a)
         expect((await hostCall({ kind: 'observe', verdict: 'live', runId })).status).toBe(200)

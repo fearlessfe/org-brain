@@ -11,6 +11,8 @@ import type {
 } from '@orca-cloud/project-assistant-contract'
 import type { ResponseActivity } from '@orca-cloud/project-assistant-contract'
 
+export type ExecutionCheckout = { repositoryUrl?: string; branch?: string }
+
 export type Extraction =
   | {
       kind: 'none'
@@ -34,7 +36,7 @@ export interface ModelPort {
     message: Message
     context: ContextVersion
     signal: AbortSignal
-  }): Promise<Result<{ extraction: Extraction; usage: Usage }>>
+  }): Promise<Result<{ extraction: Extraction; checkout?: ExecutionCheckout; usage: Usage }>>
   countTokens(input: {
     input: ModelInput
     signal: AbortSignal
