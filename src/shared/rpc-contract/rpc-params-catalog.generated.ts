@@ -674,7 +674,6 @@ import {
   McpServerUpdate,
   McpServersList
 } from './mcp-servers-params'
-import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
   NativeChatSecretRequestCancel,
   NativeChatSecretRequestRead,
@@ -682,6 +681,7 @@ import {
   NativeChatSecretUpload,
   NativeChatSecretUseStart
 } from './native-chat-secret-params'
+import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
   NotificationGetMissedSinceParams,
   NotificationPushCoverageParams,

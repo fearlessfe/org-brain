@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import type { AgentLaunchResult } from '../../src/shared/agent-launch/contracts/agent-launch-intent'
+import { z } from 'zod'
 import { expect } from '@stablyai/playwright-test'
 import { test } from './desktop/electron-fixtures/orca-app'
 import {
@@ -169,19 +169,16 @@ for (const via of ['Codex tool', 'Orca CLI']) {
     try {
       await waitForPairedClientWorktree(page, worktreeId)
       await page.evaluate((id) => window.__store?.getState().setActiveWorktree(id), worktreeId)
-      const result = await callPairedRuntime<AgentLaunchResult>(
-        page,
-        client.environmentId,
-        'agent.launch',
-        {
-          agent: 'codex',
-          target: { kind: 'existing', worktree: `id:${worktreeId}` },
-          nativeChatDefault: true,
-          presentation: 'focused',
-          prompt: { text: 'Ask for a deployment credential', delivery: 'submit' }
-        }
-      )
-      expect(result.outcome.kind).toBe('structured')
+      const result = await callPairedRuntime(page, client.environmentId, 'agent.launch', {
+        agent: 'codex',
+        target: { kind: 'existing', worktree: `id:${worktreeId}` },
+        nativeChatDefault: true,
+        presentation: 'focused',
+        prompt: { text: 'Ask for a deployment credential', delivery: 'submit' }
+      })
+      const { outcome } = z
+        .object({ outcome: z.object({ kind: z.literal('structured'), sessionId: z.string() }) })
+        .parse(result)
       await page.getByRole('button', { name: /Ask for a deployment credential Close tab/ }).click()
       const dialog = page.getByRole('dialog', { name: 'Agent requested a credential' })
       await expect(dialog).toContainText('credential-request-server')
@@ -260,16 +257,13 @@ for (const via of ['Codex tool', 'Orca CLI']) {
       await expect(view).toContainText('credential-request-server')
       await expect(view).toContainText('deploy-token')
       await expect(view).not.toContainText('fake-key-for-e2e')
-      if (result.outcome.kind !== 'structured') {
-        throw new Error('Expected a structured chat')
-      }
-      const legacy = await callPairedRuntime<{ request: unknown }>(
+      const legacy = await callPairedRuntime(
         page,
         client.environmentId,
         'nativeChatSecret.pending',
-        { sessionId: result.outcome.sessionId, acceptsUse: true }
+        { sessionId: outcome.sessionId, acceptsUse: true }
       )
-      expect(legacy.request).toBeNull()
+      expect(legacy).toMatchObject({ request: null })
       await view.getByRole('button', { name: 'Show credential' }).click()
       await expect(view.locator('pre')).toBeVisible()
       await expect(view).toContainText('fake-key-for-e2e')

@@ -1,7 +1,8 @@
+import { useIntlLocale } from '@/i18n/use-translate'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantSourceButton } from './AssistantContext'
-import { planWorkLabel as t } from './plan-work-labels'
+import { planWorkLabel } from './plan-work-labels'
 
 export function PlanWorkActivity({
   event,
@@ -10,15 +11,16 @@ export function PlanWorkActivity({
   event: OperationOutput<'getPlanWork'>['events'][number]
   store: ProjectAssistantStore
 }) {
+  const intlLocale = useIntlLocale()
   const a = event.action
   return (
     <li className="space-y-1 border-t border-border py-2">
       <p>
-        {t(a.kind)} · v{event.version} · {new Date(event.at).toLocaleString()}
+        {planWorkLabel(a.kind)} · v{event.version} · {new Date(event.at).toLocaleString(intlLocale)}
       </p>
       {event.executionContextVersion !== null && (
         <p>
-          {t('context')} v{event.executionContextVersion}
+          {planWorkLabel('context')} v{event.executionContextVersion}
         </p>
       )}
       {'reason' in a && <p>{a.reason}</p>}
@@ -43,7 +45,8 @@ export function PlanWorkActivity({
         <ol>
           {a.checks.map((c) => (
             <li key={c.criterion}>
-              #{a.submission} · {c.criterion} · {t(c.passed ? 'pass' : 'fail')} · {c.note}
+              #{a.submission} · {c.criterion} · {planWorkLabel(c.passed ? 'pass' : 'fail')} ·{' '}
+              {c.note}
             </li>
           ))}
         </ol>
@@ -51,7 +54,7 @@ export function PlanWorkActivity({
       {a.kind === 'self-review' && (
         <>
           <p>
-            {t('self')} · {t(a.dimension)} · {t(a.grade)}
+            {planWorkLabel('self')} · {planWorkLabel(a.dimension)} · {planWorkLabel(a.grade)}
           </p>
           <AssistantSourceButton
             source={{ kind: 'message', messageId: a.messageId }}

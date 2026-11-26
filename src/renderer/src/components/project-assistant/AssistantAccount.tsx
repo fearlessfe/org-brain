@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { teamWorkLabel as t } from './team-work-labels'
+import { teamWorkLabel } from './team-work-labels'
 import { translate } from '@/i18n/i18n'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
@@ -43,7 +43,7 @@ export function AssistantAccount({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <span className="break-all text-xs">
-              {t('accountId')} · {subject}
+              {teamWorkLabel('accountId')} · {subject}
             </span>
             <Button
               size="xs"
@@ -53,14 +53,14 @@ export function AssistantAccount({
                 setCopied(true)
               }}
             >
-              {t('copyAccount')}
+              {teamWorkLabel('copyAccount')}
             </Button>
           </div>
-          {copied && <p role="status">{t('accountCopied')}</p>}
+          {copied && <p role="status">{teamWorkLabel('accountCopied')}</p>}
         </>
       )}
       <Button variant="ghost" size="sm" onClick={() => void store.loadProjects()}>
-        {t('reloadWorkspaces')}
+        {teamWorkLabel('reloadWorkspaces')}
       </Button>
       {editing && (
         <form

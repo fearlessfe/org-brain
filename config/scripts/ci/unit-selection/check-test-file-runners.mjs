@@ -64,7 +64,25 @@ const NON_UNIT_TEST_RUNNERS = [
       "'src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'"
     ]
   },
-  ...['push', 'relay'].map((app) => ({
+  {
+    name: 'cloud project assistant Node tests',
+    include: [
+      'cloud/apps/project-assistant/scripts/real-model-diagnostics.test.mjs',
+      'cloud/infra/project-assistant/release-preflight.test.mjs',
+      'cloud/apps/project-assistant/scripts/acceptance-readiness.test.mjs',
+      'cloud/infra/project-assistant/secret-executor/execution-broker.test.mjs',
+      'cloud/infra/project-assistant/secret-executor/gitlab-projects.test.mjs'
+    ],
+    sources: ['cloud/package.json'],
+    mirrors: [
+      'apps/project-assistant/scripts/real-model-diagnostics.test.mjs',
+      'infra/project-assistant/release-preflight.test.mjs',
+      'apps/project-assistant/scripts/acceptance-readiness.test.mjs',
+      'infra/project-assistant/secret-executor/execution-broker.test.mjs',
+      'infra/project-assistant/secret-executor/gitlab-projects.test.mjs'
+    ]
+  },
+  ...['project-assistant', 'push', 'relay'].map((app) => ({
     name: `cloud ${app}`,
     include: [`cloud/apps/${app}/src/**/*.test.ts`],
     sources: [`cloud/apps/${app}/vitest.config.ts`],
@@ -81,6 +99,7 @@ const NON_UNIT_TEST_RUNNERS = [
     'cloud/packages/cloud-database',
     'cloud/packages/connector-contract',
     'cloud/packages/postgres-schema',
+    'cloud/packages/project-assistant-contract',
     'cloud/packages/push-contract',
     'cloud/packages/relay-contract'
   ].map((dir) => ({

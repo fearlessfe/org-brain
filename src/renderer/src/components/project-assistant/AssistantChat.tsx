@@ -1,3 +1,4 @@
+import { useIntlLocale } from '@/i18n/use-translate'
 import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
@@ -24,6 +25,7 @@ export function AssistantChat({
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
+  const intlLocale = useIntlLocale()
   const room =
     state.conversations.kind === 'ready'
       ? state.conversations.value.items.find((item) => item.id === state.conversationId)
@@ -104,7 +106,7 @@ export function AssistantChat({
                                     : translate('projectAssistant.assistant', 'Assistant')}
                               </span>
                               <time dateTime={message.createdAt}>
-                                {new Date(message.createdAt).toLocaleString()}
+                                {new Date(message.createdAt).toLocaleString(intlLocale)}
                               </time>
                             </div>
                             {fromUser ? (

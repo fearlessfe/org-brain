@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { clientEnvironment } from './run-project-assistant-client.mjs'
 
 const configuration = {

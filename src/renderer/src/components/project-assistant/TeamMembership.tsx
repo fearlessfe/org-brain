@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { WorkChoice } from './PlanWorkFields'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
-import { teamWorkLabel as t } from './team-work-labels'
+import { teamWorkLabel } from './team-work-labels'
 
 export function MemberInput({
   disabled,
@@ -35,8 +35,8 @@ export function MemberInput({
       }}
     >
       <div className="space-y-1">
-        <Label htmlFor={id}>{t('accountId')}</Label>
-        <p className="text-xs text-muted-foreground">{t('accountHelp')}</p>
+        <Label htmlFor={id}>{teamWorkLabel('accountId')}</Label>
+        <p className="text-xs text-muted-foreground">{teamWorkLabel('accountHelp')}</p>
         <Input
           id={id}
           value={text}
@@ -50,16 +50,16 @@ export function MemberInput({
         />
       </div>
       <Button size="sm" variant="outline" type="submit" disabled={disabled || !subject.success}>
-        {t('addMember')}
+        {teamWorkLabel('addMember')}
       </Button>
-      {added && <p role="status">{t('memberAdded')}</p>}
+      {added && <p role="status">{teamWorkLabel('memberAdded')}</p>}
     </form>
   )
 }
 export function actorLabel(actor: string, state: AssistantState) {
   const session = state.session.kind === 'ready' ? state.session.value : null
   return session?.kind === 'signed-in' && actor === session.subject
-    ? `${session.email} (${t('you')})`
+    ? `${session.email} (${teamWorkLabel('you')})`
     : actor
 }
 export function TeamMembership({
@@ -85,13 +85,13 @@ export function TeamMembership({
   const options = data.members.map((value) => ({ value, label: actorLabel(value, state) }))
   return (
     <details>
-      <summary>{t('members')}</summary>
+      <summary>{teamWorkLabel('members')}</summary>
       <div className="space-y-3 py-2">
         <p>
-          {t('executor')} · {actorLabel(data.executor, state)}
+          {teamWorkLabel('executor')} · {actorLabel(data.executor, state)}
         </p>
         <p>
-          {t('reviewer')} · {actorLabel(data.reviewer, state)}
+          {teamWorkLabel('reviewer')} · {actorLabel(data.reviewer, state)}
         </p>
         {owner && state.selectedProject?.status === 'active' && (
           <MemberInput
@@ -104,7 +104,7 @@ export function TeamMembership({
             <li className="flex flex-wrap items-center gap-2" key={member}>
               <span className="break-all">
                 {actorLabel(member, state)}
-                {member === data.owner && ` · ${t('owner')}`}
+                {member === data.owner && ` · ${teamWorkLabel('owner')}`}
               </span>
               {owner && member !== data.owner && (
                 <Button
@@ -115,7 +115,7 @@ export function TeamMembership({
                     void store.mutatePlan(planId, { kind: 'revoke-member', subject: member })
                   }
                 >
-                  {t('removeMember')}
+                  {teamWorkLabel('removeMember')}
                 </Button>
               )}
             </li>
@@ -124,7 +124,7 @@ export function TeamMembership({
         {owner && (
           <div className="flex flex-wrap items-end gap-2">
             <WorkChoice
-              title={t('executor')}
+              title={teamWorkLabel('executor')}
               value={executor}
               options={options}
               change={(v) => {
@@ -135,7 +135,7 @@ export function TeamMembership({
               }}
             />
             <WorkChoice
-              title={t('reviewer')}
+              title={teamWorkLabel('reviewer')}
               value={reviewer}
               options={options}
               change={(v) => {
@@ -155,7 +155,7 @@ export function TeamMembership({
                 }
               }}
             >
-              {t('assign')}
+              {teamWorkLabel('assign')}
             </Button>
           </div>
         )}

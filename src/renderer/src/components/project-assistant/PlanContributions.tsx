@@ -1,3 +1,4 @@
+import { useIntlLocale } from '@/i18n/use-translate'
 import { useState } from 'react'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
@@ -5,7 +6,7 @@ import { AssistantResource } from './AssistantFeedback'
 import { WorkChoice, WorkTextField } from './PlanWorkFields'
 import { actorLabel } from './TeamMembership'
 import { planWorkLabel as workLabel } from './plan-work-labels'
-import { teamWorkLabel as t } from './team-work-labels'
+import { teamWorkLabel } from './team-work-labels'
 import {
   RatingForm,
   type ContributionProps as Props,
@@ -16,16 +17,20 @@ import {
 import { PlanWorkActivity } from './PlanWorkActivity'
 type Data = OperationOutput<'getContributionReview'>
 export function PlanContributions(props: Props) {
+  const intlLocale = useIntlLocale()
   const { data, state, store } = props
   const [rating, setRating] = useState(false)
   const [evidenceId, setEvidenceId] = useState<string | null>(null)
   const [openId, setOpen] = useState<string | null>(null)
   return (
-    <section className="space-y-3 border-t border-border pt-3" aria-label={t('ratings')}>
-      <h4 className="font-medium">{t('ratings')}</h4>
+    <section
+      className="space-y-3 border-t border-border pt-3"
+      aria-label={teamWorkLabel('ratings')}
+    >
+      <h4 className="font-medium">{teamWorkLabel('ratings')}</h4>
       {state.selectedProject?.status === 'active' && (
         <details onToggle={(event) => setRating(event.currentTarget.open)}>
-          <summary>{t('recordRating')}</summary>
+          <summary>{teamWorkLabel('recordRating')}</summary>
           {rating && <RatingForm {...props} />}
         </details>
       )}
@@ -34,11 +39,12 @@ export function PlanContributions(props: Props) {
           <li className="space-y-2 border-t border-border pt-2" key={review.id}>
             <p className="break-words">
               {actorLabel(review.subject, state)} · {dimensionName(review.dimension)} ·{' '}
-              {review.grade ? workLabel(review.grade) : t('withdrawn')}
+              {review.grade ? workLabel(review.grade) : teamWorkLabel('withdrawn')}
             </p>
             <p className="text-xs text-muted-foreground">
-              {review.self ? workLabel('self') : t('peerRating')} ·{' '}
-              {actorLabel(review.evaluator, state)} · v{review.version} · {t(review.status)}
+              {review.self ? workLabel('self') : teamWorkLabel('peerRating')} ·{' '}
+              {actorLabel(review.evaluator, state)} · v{review.version} ·{' '}
+              {teamWorkLabel(review.status)}
             </p>
             <p className="whitespace-pre-wrap break-words">{review.reason}</p>
             {review.source.kind === 'message' ? (
@@ -51,7 +57,7 @@ export function PlanContributions(props: Props) {
                   }
                 }}
               >
-                {t('openEvidence')}
+                {teamWorkLabel('openEvidence')}
               </Button>
             ) : (
               <WorkEvidence
@@ -76,7 +82,7 @@ export function PlanContributions(props: Props) {
                 }
               }}
             >
-              {t('ratingHistory')}
+              {teamWorkLabel('ratingHistory')}
             </Button>
             {openId === review.id && (
               <AssistantResource
@@ -90,8 +96,8 @@ export function PlanContributions(props: Props) {
                         {h.history.map((item) => (
                           <li key={item.revision} className="space-y-1 py-1">
                             <p>
-                              {t(item.kind)} · {actorLabel(item.actor, state)} ·{' '}
-                              {new Date(item.at).toLocaleString()}
+                              {teamWorkLabel(item.kind)} · {actorLabel(item.actor, state)} ·{' '}
+                              {new Date(item.at).toLocaleString(intlLocale)}
                             </p>
                             <p>
                               {item.grade && `${workLabel(item.grade)} · `}
@@ -122,27 +128,28 @@ export function PlanContributions(props: Props) {
       </ol>
       {data.nextBefore !== null && (
         <Button size="sm" variant="ghost" onClick={() => void store.loadReviews(true)}>
-          {t('olderRatings')}
+          {teamWorkLabel('olderRatings')}
         </Button>
       )}
       <details>
-        <summary>{t('summary')}</summary>
-        <p className="py-1 text-xs text-muted-foreground">{t('summaryHelp')}</p>
+        <summary>{teamWorkLabel('summary')}</summary>
+        <p className="py-1 text-xs text-muted-foreground">{teamWorkLabel('summaryHelp')}</p>
         {data.summary.length === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">{t('noRatings')}</p>
+          <p className="py-2 text-sm text-muted-foreground">{teamWorkLabel('noRatings')}</p>
         ) : (
           <ul className="py-2">
             {data.summary.map((r) => (
               <li className="break-words" key={[r.subject, r.dimension, r.grade, r.self].join('/')}>
                 {actorLabel(r.subject, state)} · {dimensionName(r.dimension)} ·{' '}
-                {r.self ? workLabel('self') : t('peerRating')} · {workLabel(r.grade)} × {r.count}
+                {r.self ? workLabel('self') : teamWorkLabel('peerRating')} · {workLabel(r.grade)} ×{' '}
+                {r.count}
               </li>
             ))}
           </ul>
         )}
       </details>
       <Button size="xs" variant="ghost" onClick={() => void store.loadReviews()}>
-        {t('refreshRatings')}
+        {teamWorkLabel('refreshRatings')}
       </Button>
     </section>
   )
@@ -171,19 +178,22 @@ function ReviewDecision({
   }
   return (
     <details>
-      <summary>{t(dispute ? 'disputeAction' : 'resolveAction')}</summary>
+      <summary>{teamWorkLabel(dispute ? 'disputeAction' : 'resolveAction')}</summary>
       <div className="space-y-2 py-2">
         {resolve && (
           <WorkChoice
             title={workLabel('grade')}
             value={grade ?? 'withdraw'}
-            options={[...gradeOptions(), { value: 'withdraw', label: t('withdrawRating') }]}
+            options={[
+              ...gradeOptions(),
+              { value: 'withdraw', label: teamWorkLabel('withdrawRating') }
+            ]}
             change={(v) => {
               setGrade(grades.find((item) => item === v) ?? null)
             }}
           />
         )}
-        <WorkTextField title={t('reviewReason')} value={reason} set={setReason} />
+        <WorkTextField title={teamWorkLabel('reviewReason')} value={reason} set={setReason} />
         <Button
           size="sm"
           disabled={!reason.trim() || state.pending !== null}
@@ -195,7 +205,7 @@ function ReviewDecision({
             )
           }}
         >
-          {t(dispute ? 'submitDispute' : 'submitResolution')}
+          {teamWorkLabel(dispute ? 'submitDispute' : 'submitResolution')}
         </Button>
       </div>
     </details>
@@ -228,7 +238,7 @@ function WorkEvidence({
           }
         }}
       >
-        {t('activityReference')} #{revision}
+        {teamWorkLabel('activityReference')} #{revision}
       </Button>
       {open && (
         <AssistantResource

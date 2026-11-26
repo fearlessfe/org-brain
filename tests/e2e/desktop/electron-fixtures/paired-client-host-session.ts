@@ -1,12 +1,12 @@
 import type { Page } from '@stablyai/playwright-test'
 import { expect } from '@stablyai/playwright-test'
 
-export async function callPairedRuntime<TResult>(
+export async function callPairedRuntime(
   page: Page,
   selector: string,
   method: string,
   params: unknown
-): Promise<TResult> {
+): Promise<unknown> {
   return page.evaluate(
     async ({ method, params, selector }) => {
       const response = await window.api.runtimeEnvironments.call({ selector, method, params })
@@ -16,7 +16,7 @@ export async function callPairedRuntime<TResult>(
       return response.result
     },
     { method, params, selector }
-  ) as Promise<TResult>
+  )
 }
 
 export async function waitForPairedClientWorktree(

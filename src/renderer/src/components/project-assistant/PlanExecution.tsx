@@ -1,3 +1,4 @@
+import { useIntlLocale } from '@/i18n/use-translate'
 import { useEffect, useId, useState } from 'react'
 import type {
   OperationInput,
@@ -11,7 +12,7 @@ import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantResource } from './AssistantFeedback'
 import { WorkChoice } from './PlanWorkFields'
-import { teamWorkLabel as t } from './team-work-labels'
+import { teamWorkLabel } from './team-work-labels'
 
 const agentNames = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi Code' }
 
@@ -65,9 +66,12 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
   }
   const busy = state.pending !== null
   return (
-    <section className="space-y-3 border-t border-border pt-3" aria-label={t('execution')}>
+    <section
+      className="space-y-3 border-t border-border pt-3"
+      aria-label={teamWorkLabel('execution')}
+    >
       <div className="flex items-center gap-2">
-        <h4 className="mr-auto font-medium">{t('execution')}</h4>
+        <h4 className="mr-auto font-medium">{teamWorkLabel('execution')}</h4>
         <Button
           size="xs"
           variant="ghost"
@@ -77,7 +81,7 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
             void store.loadPlanWork()
           }}
         >
-          {t('refresh')}
+          {teamWorkLabel('refresh')}
         </Button>
       </div>
       {work.stage === 'in-progress' && canDispatch && (
@@ -87,13 +91,13 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
               {items.length > 0 && (
                 <div className="flex flex-wrap items-end gap-2">
                   <WorkChoice
-                    title={t('host')}
+                    title={teamWorkLabel('host')}
                     value={host?.id ?? ''}
                     options={items.map((h) => ({ value: h.id, label: h.label }))}
                     change={setHost}
                   />
                   <WorkChoice
-                    title={t('agent')}
+                    title={teamWorkLabel('agent')}
                     value={agent}
                     options={Object.entries(agentNames).map(([value, label]) => ({ value, label }))}
                     change={(v) => {
@@ -116,11 +120,11 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                       }
                     }}
                   >
-                    {t('dispatch')}
+                    {teamWorkLabel('dispatch')}
                   </Button>
                 </div>
               )}
-              {!items.length && !owner && <p>{t('noHost')}</p>}
+              {!items.length && !owner && <p>{teamWorkLabel('noHost')}</p>}
             </>
           )}
         </AssistantResource>
@@ -139,19 +143,20 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                     {hosts.kind === 'ready'
                       ? (hosts.value.hosts.find((h) => h.id === run.hostId)?.label ?? run.hostId)
                       : run.hostId}{' '}
-                    · {t(run.phase)}
+                    · {teamWorkLabel(run.phase)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {t('attempt')} #{run.attempt} · {t(run.verdict)} · {run.runId}
+                    {teamWorkLabel('attempt')} #{run.attempt} · {teamWorkLabel(run.verdict)} ·{' '}
+                    {run.runId}
                   </p>
                   {run.artifact && (
                     <p className="whitespace-pre-wrap break-words">
-                      {t('artifact')} · {run.artifact}
+                      {teamWorkLabel('artifact')} · {run.artifact}
                     </p>
                   )}
                   {run.evidence && (
                     <p className="whitespace-pre-wrap break-words">
-                      {t('evidence')} · {run.evidence}
+                      {teamWorkLabel('evidence')} · {run.evidence}
                     </p>
                   )}
                 </li>
@@ -165,13 +170,14 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
 }
 function HostPairing({ state, store }: { state: AssistantState; store: ProjectAssistantStore }) {
   const id = useId()
+  const intlLocale = useIntlLocale()
   const [label, setLabel] = useState('')
   const [copied, setCopied] = useState(false)
   return (
     <details>
-      <summary>{t('manageHosts')}</summary>
+      <summary>{teamWorkLabel('manageHosts')}</summary>
       <div className="space-y-3 py-2">
-        <p className="text-xs text-muted-foreground">{t('pairHelp')}</p>
+        <p className="text-xs text-muted-foreground">{teamWorkLabel('pairHelp')}</p>
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={async (e) => {
@@ -184,7 +190,7 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
           }}
         >
           <div className="space-y-1">
-            <Label htmlFor={id}>{t('hostName')}</Label>
+            <Label htmlFor={id}>{teamWorkLabel('hostName')}</Label>
             <Input
               id={id}
               value={label}
@@ -199,17 +205,19 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
             type="submit"
             disabled={!label.trim() || state.pending !== null}
           >
-            {t('pair')}
+            {teamWorkLabel('pair')}
           </Button>
         </form>
-        {copied && <p role="status">{t('paired')}</p>}
+        {copied && <p role="status">{teamWorkLabel('paired')}</p>}
         {state.executionHosts.kind === 'ready' && (
           <ul>
             {state.executionHosts.value.hosts.map((h) => (
               <li className="flex items-center gap-2" key={h.id}>
                 <span>
                   {h.label} ·{' '}
-                  {h.lastSeen ? new Date(h.lastSeen).toLocaleString() : t('awaitingHost')}
+                  {h.lastSeen
+                    ? new Date(h.lastSeen).toLocaleString(intlLocale)
+                    : teamWorkLabel('awaitingHost')}
                 </span>
                 <Button
                   variant="ghost"
@@ -217,7 +225,7 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
                   disabled={state.pending !== null}
                   onClick={() => void store.revokeExecutionHost(h.id)}
                 >
-                  {t('revokeHost')}
+                  {teamWorkLabel('revokeHost')}
                 </Button>
               </li>
             ))}

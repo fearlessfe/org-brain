@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { toWebTerminalSurfaceTabId } from '../../src/shared/workspace-layout/terminal-surface-id'
@@ -26,14 +27,15 @@ test('uploads a pasted secret through a paired chat without adding it to the dra
   const { page } = client
   try {
     await waitForPairedClientWorktree(page, worktreeId)
-    const created = await callPairedRuntime<{ tab: { parentTabId: string } }>(
+    const created = await callPairedRuntime(
       page,
       client.environmentId,
       'session.tabs.createTerminal',
       { worktree: `id:${worktreeId}`, activate: false, select: false, navigation: 'caller' }
     )
     await page.evaluate((id) => window.__store?.getState().setActiveWorktree(id), worktreeId)
-    const tabId = toWebTerminalSurfaceTabId(created.tab.parentTabId)
+    const { tab } = z.object({ tab: z.object({ parentTabId: z.string() }) }).parse(created)
+    const tabId = toWebTerminalSurfaceTabId(tab.parentTabId)
     await page.locator(`[data-testid="sortable-tab"][data-tab-id="${tabId}"]`).click()
     await waitForActivePanePtyId(page, 30_000)
     await showActivePaneAsNativeChat(page, 'codex', 'Codex')

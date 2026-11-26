@@ -7,7 +7,7 @@ import type {
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { WorkTextField as Field, WorkChoice as Choice } from './PlanWorkFields'
-import { planWorkLabel as t } from './plan-work-labels'
+import { planWorkLabel } from './plan-work-labels'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantResource } from './AssistantFeedback'
@@ -101,24 +101,24 @@ function WorkForm({
       data.stage === 'changes-requested')
   const button = (kind: 'start' | 'create-task') => (
     <Button size="sm" disabled={disabled} onClick={() => void act({ kind })}>
-      {t(kind)}
+      {planWorkLabel(kind)}
     </Button>
   )
   return (
     <section className="space-y-3 rounded-md border border-border p-3 text-sm">
-      <h3 className="font-medium">{t('heading')}</h3>
+      <h3 className="font-medium">{planWorkLabel('heading')}</h3>
       <p>
-        {t(data.stage)} {data.version > 0 && <>· v{data.version}</>}{' '}
+        {planWorkLabel(data.stage)} {data.version > 0 && <>· v{data.version}</>}{' '}
         {data.taskId && (
           <>
-            · {t('task')} {data.taskId}
+            · {planWorkLabel('task')} {data.taskId}
           </>
         )}
       </p>
       {canReview && (
         <>
-          <Field title={t('reason')} value={reason} set={setReason} />
-          <Field title={t('criteria')} value={criteria} set={setCriteria} />
+          <Field title={planWorkLabel('reason')} value={reason} set={setReason} />
+          <Field title={planWorkLabel('criteria')} value={criteria} set={setCriteria} />
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -132,7 +132,7 @@ function WorkForm({
               }
               onClick={() => void act({ kind: 'approve', reason, criteria: lines })}
             >
-              {t('approve')}
+              {planWorkLabel('approve')}
             </Button>
             {(['defer', 'request-changes'] as const).map((kind) => (
               <Button
@@ -142,7 +142,7 @@ function WorkForm({
                 disabled={disabled || !reason.trim()}
                 onClick={() => void act({ kind, reason })}
               >
-                {t(kind)}
+                {planWorkLabel(kind)}
               </Button>
             ))}
           </div>
@@ -179,12 +179,12 @@ function WorkForm({
               }
             }}
           >
-            {t('connect')}
+            {planWorkLabel('connect')}
           </Button>
-          <p>{t('connectInstructions')}</p>
-          {copiedRevision === data.revision && <p role="status">{t('copied')}</p>}
-          <Field title={t('artifact')} value={artifact} set={setArtifact} />
-          <Field title={t('evidence')} value={evidence} set={setEvidence} />
+          <p>{planWorkLabel('connectInstructions')}</p>
+          {copiedRevision === data.revision && <p role="status">{planWorkLabel('copied')}</p>}
+          <Field title={planWorkLabel('artifact')} value={artifact} set={setArtifact} />
+          <Field title={planWorkLabel('evidence')} value={evidence} set={setEvidence} />
           <Button
             size="sm"
             disabled={disabled || !artifact.trim() || !evidence.trim()}
@@ -195,7 +195,7 @@ function WorkForm({
               }
             }}
           >
-            {t('submit')}
+            {planWorkLabel('submit')}
           </Button>
         </>
       )}
@@ -212,23 +212,26 @@ function WorkForm({
         <PlanContributions data={reviews} version={version} state={state} store={store} />
       ) : legacyReview ? (
         <details>
-          <summary>{t('self-review')}</summary>
+          <summary>{planWorkLabel('self-review')}</summary>
           <div className="space-y-2 py-2">
             <Choice
-              title={t('source')}
+              title={planWorkLabel('source')}
               value={source}
               change={setSource}
               options={messages.map((m) => ({ value: m.id, label: m.text.slice(0, 160) }))}
             />
             {state.messages.kind === 'ready' && state.messages.value.nextCursor && (
               <Button variant="outline" size="sm" onClick={() => void store.loadMessages(true)}>
-                {t('older')}
+                {planWorkLabel('older')}
               </Button>
             )}
             <Choice
-              title={t('dimension')}
+              title={planWorkLabel('dimension')}
               value={dimension}
-              options={(['risk', 'decision'] as const).map((value) => ({ value, label: t(value) }))}
+              options={(['risk', 'decision'] as const).map((value) => ({
+                value,
+                label: planWorkLabel(value)
+              }))}
               change={(v) => {
                 if (v === 'risk' || v === 'decision') {
                   setDimension(v)
@@ -236,10 +239,10 @@ function WorkForm({
               }}
             />
             <Choice
-              title={t('grade')}
+              title={planWorkLabel('grade')}
               value={grade}
               options={(['needs-improvement', 'meets', 'exceeds', 'insufficient'] as const).map(
-                (value) => ({ value, label: t(value) })
+                (value) => ({ value, label: planWorkLabel(value) })
               )}
               change={(v) => {
                 if (
@@ -252,7 +255,7 @@ function WorkForm({
                 }
               }}
             />
-            <Field title={t('reason')} value={reviewReason} set={setReviewReason} />
+            <Field title={planWorkLabel('reason')} value={reviewReason} set={setReviewReason} />
             <Button
               size="sm"
               disabled={disabled || !message || !reviewReason.trim()}
@@ -271,7 +274,7 @@ function WorkForm({
                 }
               }}
             >
-              {t('self')}
+              {planWorkLabel('self')}
             </Button>
           </div>
         </details>
@@ -283,7 +286,7 @@ function WorkForm({
           {() => null}
         </AssistantResource>
       )}
-      <h4>{t('history')}</h4>
+      <h4>{planWorkLabel('history')}</h4>
       <ol>
         {data.events.map((event) => (
           <PlanWorkActivity key={event.revision} event={event} store={store} />
@@ -291,7 +294,7 @@ function WorkForm({
       </ol>
       {data.nextBefore !== null && (
         <Button variant="outline" size="sm" onClick={() => void store.loadPlanWork(true)}>
-          {t('more')}
+          {planWorkLabel('more')}
         </Button>
       )}
     </section>
@@ -313,7 +316,7 @@ function Inspection({
   )
   return (
     <div className="space-y-3">
-      <p>{t('checks')}</p>
+      <p>{planWorkLabel('checks')}</p>
       {criteria.map((c, i) => (
         <div key={c} className="space-y-2">
           <p>
@@ -328,10 +331,10 @@ function Inspection({
                 )
               }
             />
-            {t('pass')}
+            {planWorkLabel('pass')}
           </label>
           <Field
-            title={t('result')}
+            title={planWorkLabel('result')}
             value={checks[i].note}
             set={(note) => setChecks((list) => list.map((x, j) => (i === j ? { ...x, note } : x)))}
           />
@@ -342,7 +345,7 @@ function Inspection({
         disabled={disabled || checks.some((c) => !c.note.trim())}
         onClick={() => void act({ kind: 'inspect', submission, checks })}
       >
-        {t('inspect')}
+        {planWorkLabel('inspect')}
       </Button>
     </div>
   )

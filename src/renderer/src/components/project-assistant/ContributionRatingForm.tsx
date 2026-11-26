@@ -11,7 +11,7 @@ import { AssistantResource } from './AssistantFeedback'
 import { WorkChoice, WorkTextField } from './PlanWorkFields'
 import { actorLabel } from './TeamMembership'
 import { planWorkLabel as workLabel } from './plan-work-labels'
-import { teamWorkLabel as t } from './team-work-labels'
+import { teamWorkLabel } from './team-work-labels'
 
 type Data = OperationOutput<'getContributionReview'>
 type Action = OperationInput<'updateContributionReview'>['action']
@@ -25,7 +25,7 @@ export type ContributionProps = {
 export const grades = ['insufficient', 'needs-improvement', 'meets', 'exceeds'] as const
 export const gradeOptions = () => grades.map((value) => ({ value, label: workLabel(value) }))
 export const dimensionName = (key: Rating['dimension']) =>
-  key === 'risk' || key === 'decision' ? workLabel(key) : t(key)
+  key === 'risk' || key === 'decision' ? workLabel(key) : teamWorkLabel(key)
 type Evidence = {
   value: string
   label: string
@@ -137,9 +137,9 @@ export function RatingForm({ data, version, state, store }: ContributionProps) {
         }
       }}
     >
-      <p className="text-xs text-muted-foreground">{t('evidenceHelp')}</p>
+      <p className="text-xs text-muted-foreground">{teamWorkLabel('evidenceHelp')}</p>
       <WorkChoice
-        title={t('contributionEvidence')}
+        title={teamWorkLabel('contributionEvidence')}
         value={selected?.value ?? ''}
         options={sources}
         change={setSelection}
@@ -179,7 +179,7 @@ export function RatingForm({ data, version, state, store }: ContributionProps) {
       {selected && (
         <>
           <p>
-            {t('contributor')} · {actorLabel(selected.subject, state)}
+            {teamWorkLabel('contributor')} · {actorLabel(selected.subject, state)}
           </p>
           <WorkChoice
             title={workLabel('dimension')}
@@ -203,9 +203,9 @@ export function RatingForm({ data, version, state, store }: ContributionProps) {
               }
             }}
           />
-          <WorkTextField title={t('evaluationReason')} value={reason} set={setReason} />
+          <WorkTextField title={teamWorkLabel('evaluationReason')} value={reason} set={setReason} />
           <Button size="sm" type="submit" disabled={state.pending !== null || !reason.trim()}>
-            {t('publishRating')}
+            {teamWorkLabel('publishRating')}
           </Button>
         </>
       )}
