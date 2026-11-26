@@ -1,4 +1,4 @@
-import { NativeChatSecretUpload } from '../NativeChatSecretUpload'
+import { composerSecretUpload } from './controls/composer-secret-upload'
 import { NativeChatTextAttachmentScope } from '../media/text/NativeChatTextAttachments'
 import { forwardRef } from 'react'
 import { NativeChatComposerPane } from './NativeChatComposerPane'
@@ -9,20 +9,12 @@ import type {
 
 export const NativeChatComposer = forwardRef<NativeChatComposerHandle, NativeChatComposerProps>(
   function NativeChatComposer(props, ref): React.JSX.Element {
-    const secretUpload =
-      props.showSecretUpload && !props.inputOwnedByCard ? (
-        <NativeChatSecretUpload
-          terminalTabId={props.terminalTabId}
-          targetPtyId={props.targetPtyId}
-          structuredEnvironmentId={props.structuredTransport?.runtimeEnvironmentId}
-        />
-      ) : null
     return (
       <NativeChatTextAttachmentScope
         key={props.paneKey}
         enabled={Boolean(props.structuredTransport)}
       >
-        <NativeChatComposerPane {...props} secretUpload={secretUpload} ref={ref} />
+        <NativeChatComposerPane {...props} secretUpload={composerSecretUpload(props)} ref={ref} />
       </NativeChatTextAttachmentScope>
     )
   }

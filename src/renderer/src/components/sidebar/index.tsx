@@ -1,4 +1,5 @@
 import { ProjectAssistantNavigation } from '../project-assistant/ProjectAssistantNavigation'
+import { useProjectAssistantSidebar } from '../project-assistant/project-assistant-sidebar'
 import React, { useEffect, useMemo } from 'react'
 import {
   DndContext,
@@ -19,7 +20,6 @@ import SetupScriptPromptCard from './setup-script-prompts/SetupScriptPromptCard'
 import WorktreeList from './worktree-list/listing/WorktreeList'
 import WslMovedProjectsSection from '../wsl-move/WslMovedProjectsSection'
 import HiddenProjectsSection from './hidden-projects/HiddenProjectsSection'
-import SidebarToolbar from './chrome/SidebarToolbar'
 import WorkspaceKanbanDrawer from './workspace-board/surface/WorkspaceKanbanDrawer'
 import type { VirtualizedScrollAnchor } from '@/lib/list-interaction/virtualized-scrolling/useVirtualizedScrollAnchor'
 import { cn } from '@/lib/class-names'
@@ -75,6 +75,8 @@ const AgentDashboardSidebarHost = lazyWithRetry(
   () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
 )
 
+const MIN_WIDTH = 220
+const MAX_WIDTH = 500
 const sidebarSectionDragModifiers: Modifier[] = [
   ({ draggingNodeRect, scrollableAncestorRects: [viewport], transform }) => ({
     ...transform,
@@ -113,14 +115,14 @@ function Sidebar({
   const rowsMounted = useAppStore((s) => s.sidebarOpen)
   const hiddenByRailPage = useAppStore(selectRailPageHidesWorkspaceList)
   useRailPageListFocusRelease(hiddenByRailPage)
-  const contextWorkspaceActive = useAppStore((s) => s.activeView === 'project-assistant')
   const sidebarWidth = useAppStore((s) => s.sidebarWidth)
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth)
   const repos = useAppStore((s) => s.repos)
   const botsEnabled = useBotsEnabled()
   const startupWorktreeRefreshCompleted = useAppStore((s) => s.startupWorktreeRefreshCompleted)
   const settings = useAppStore((s) => s.settings)
-  const sidebarBody = useAppStore((s) => s.sidebarBody ?? 'workspaces')
+  const { sidebarBody, assistantActive, SidebarToolbar } = useProjectAssistantSidebar()
+  const workspaceListOpen = sidebarOpen && !assistantActive
   const showAgentDashboard = settings?.experimentalAgentDashboardPopout === true
   const agentDashboardDrawerOpen = useAppStore((s) => s.agentDashboardDrawerOpen)
   const setAgentDashboardDrawerOpen = useAppStore((s) => s.setAgentDashboardDrawerOpen)
@@ -200,8 +202,8 @@ function Sidebar({
   const { containerRef, onResizeStart, isResizing } = useSidebarResize<HTMLDivElement>({
     isOpen: sidebarOpen,
     width: sidebarWidth,
-    minWidth: 220,
-    maxWidth: 500,
+    minWidth: MIN_WIDTH,
+    maxWidth: MAX_WIDTH,
     deltaSign: 1,
     setWidth: setSidebarWidth,
     onDraftWidthChange: setSidebarLiveWidth
@@ -210,25 +212,25 @@ function Sidebar({
   const drawerCoversSeam =
     workspaceBoardRenderedOpen || (showAgentDashboard && agentDashboardDrawerOpen)
 
-  useWorkspaceRevealBodyRedirect(sidebarOpen && !contextWorkspaceActive && sidebarBody === 'agents')
+  useWorkspaceRevealBodyRedirect(sidebarOpen && sidebarBody === 'agents')
   const projectsFirst = useAppStore((s) => s.sidebarProjectsFirst)
   const setProjectsFirst = useAppStore((s) => s.setSidebarProjectsFirst)
   const sidebarSectionDragSensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } })
   )
-  const botsShown = botsEnabled && (contextWorkspaceActive || sidebarBody !== 'agents')
+  const botsShown = sidebarBody !== 'agents' && botsEnabled
   // Projects folds only when Bots is shown, so turning bots off always brings the list back.
   const projectsCollapsed = useAppStore(
-    (s) => !contextWorkspaceActive && botsShown && s.collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
+    (s) => !assistantActive && botsShown && s.collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
   )
   const sidebarRef = React.useCallback(
     (node: HTMLDivElement | null) => {
       containerRef.current = node
-      dropOwnerRef(sidebarOpen && !contextWorkspaceActive ? node : null)
+      dropOwnerRef(workspaceListOpen ? node : null)
       setWorkspaceListRegionPresent(node !== null)
     },
-    [containerRef, dropOwnerRef, sidebarOpen, contextWorkspaceActive]
+    [containerRef, dropOwnerRef, workspaceListOpen]
   )
 
   const botsSection = botsShown ? (
@@ -240,7 +242,7 @@ function Sidebar({
       <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
     </SidebarBotsSplit>
   ) : null
-  const projectsSection = contextWorkspaceActive ? (
+  const projectsSection = assistantActive ? (
     <ProjectAssistantNavigation key="assistant" botsShown={botsShown} />
   ) : (
     <React.Fragment key="projects">
@@ -300,9 +302,6 @@ function Sidebar({
     </React.Fragment>
   )
 
-  const workspaceSections = projectsFirst
-    ? [projectsSection, botsSection]
-    : [botsSection, projectsSection]
   return (
     <TooltipProvider>
       {/* Why: the handle lives outside the clipped sidebar so its outer half isn't cut off. */}
@@ -332,17 +331,16 @@ function Sidebar({
               >
                 <SidebarContentViewport>
                   <SidebarNav />
-                  {workspaceSections}
+                  {projectsFirst ? [projectsSection, botsSection] : [botsSection, projectsSection]}
                 </SidebarContentViewport>
                 <SidebarSectionDragOverlay sidebarStyle={leftSidebarStyle} />
               </DndContext>
 
               {/* mt-auto keeps the toolbar at the bottom when both sections are folded and nothing grows. */}
               <div className="relative mt-auto shrink-0">
-                {contextWorkspaceActive ? null : <SetupScriptPromptCard />}
+                {assistantActive ? null : <SetupScriptPromptCard />}
 
                 <SidebarToolbar
-                  showProjectControls={!contextWorkspaceActive}
                   workspaceBoardOpen={workspaceBoardOpen}
                   workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen}
                   onWorkspaceBoardToggle={toggleWorkspaceBoard}
@@ -351,7 +349,7 @@ function Sidebar({
             </>
           )}
 
-          {sidebarOpen && !contextWorkspaceActive && affordance.visible ? (
+          {workspaceListOpen && affordance.visible ? (
             <div
               className={cn(
                 'pointer-events-none absolute inset-2 z-20 flex flex-col items-center justify-center gap-1.5 rounded-md border bg-worktree-sidebar-accent/95 px-4 text-center text-worktree-sidebar-accent-foreground shadow-xs',
@@ -401,7 +399,7 @@ function Sidebar({
         {activeModal === 'confirm-orca-yaml-hooks' ? <OrcaYamlTrustDialog /> : null}
         {activeModal === 'forget-ssh-workspace' ? <ForgetSshWorkspaceDialog /> : null}
       </React.Suspense>
-      {sidebarOpen && !contextWorkspaceActive ? (
+      {workspaceListOpen ? (
         <WorkspaceKanbanDrawer
           leftSidebarStyle={leftSidebarStyle}
           open={workspaceBoardRenderedOpen}
@@ -412,7 +410,7 @@ function Sidebar({
           onMenuOpenChange={setWorkspaceBoardMenuOpen}
         />
       ) : null}
-      {showAgentDashboard && !contextWorkspaceActive ? (
+      {showAgentDashboard && !assistantActive ? (
         <React.Suspense fallback={null}>
           <AgentDashboardSidebarHost
             sidebarOpen={sidebarOpen}
