@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ApiError } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
-import { LoadingSpinner } from '@/components/LoadingSpinner'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { translate } from '@/i18n/i18n'
 import type { Resource } from '@/store/project-assistant/assistant-state'
 

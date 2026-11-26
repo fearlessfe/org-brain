@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '@/store'
-import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
-import { getRuntimeEnvironmentRevision } from '@/runtime/runtime-environment-revision'
-import { useStructuredAgentSessionHostCapability } from '@/runtime/structured-agent-session-host-capability'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
+import { useStructuredAgentSessionHostCapability } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
 import {
   NATIVE_CHAT_SECRET_REQUEST_RUNTIME_CAPABILITY,
   NATIVE_CHAT_SECRET_USE_RUNTIME_CAPABILITY,
   NATIVE_CHAT_SECRET_VIEW_RUNTIME_CAPABILITY,
   type NativeChatSecretRequest
 } from '../../../../shared/native-chat-secret'
-import type { RuntimeClientTarget } from '../../../../shared/runtime-client-target'
+import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { SecretUploadDialog } from './NativeChatSecretUpload'
 import { NativeChatSecretUseDialog } from './NativeChatSecretUseDialog'
 import { NativeChatSecretViewDialog } from './NativeChatSecretViewDialog'

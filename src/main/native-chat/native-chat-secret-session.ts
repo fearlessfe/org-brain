@@ -1,6 +1,6 @@
-import { agentSessionLeaseAdmitsWriter } from '../../shared/agent-session-lease-adjudication'
-import { getStructuredAgentSessionHost } from './agent-session-wire/structured-agent-session-registry'
-import { structuredWorkerHostScope } from '../runtime/structured-worker-identity'
+import { agentSessionLeaseAdmitsWriter } from '../../shared/agent-session/lifecycle/leases/agent-session-lease-adjudication'
+import { getStructuredAgentSessionHost } from './agent-session-wire/host/structured-agent-session-registry'
+import { structuredWorkerHostScope } from '../runtime/orchestration/terminal-authority/structured-sessions/structured-worker-identity'
 
 export function liveSecretSessionRecord(sessionId: string) {
   const host = getStructuredAgentSessionHost()

@@ -3,11 +3,11 @@ import { once } from 'node:events'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { SignJWT, decodeJwt } from 'jose'
-import { createAuthBoundary } from '../dist/http/auth-boundary.js'
+import { createAuthBoundary } from '../src/http/auth-boundary.js'
 import {
   createSupabaseIdentityVerifier,
   loadIdentityConfig
-} from '../dist/identity/supabase-identity.js'
+} from '../src/identity/supabase-identity.js'
 import { check, createAuthTestClient } from './real-auth-client.mjs'
 
 const required = [

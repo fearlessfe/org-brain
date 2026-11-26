@@ -1,4 +1,4 @@
-import type { HandlerGroup } from './handler-group-manifest'
+import type { HandlerGroup } from './dispatch/handler-group-manifest'
 
 export const PROJECT_HANDLER_GROUP: HandlerGroup = {
   name: 'project',
@@ -13,5 +13,5 @@ export const PROJECT_HANDLER_GROUP: HandlerGroup = {
     'project setup-update',
     'project setup-delete'
   ],
-  load: async () => (await import('./handlers/project.js')).PROJECT_HANDLERS
+  load: async () => (await import('./projects/project.js')).PROJECT_HANDLERS
 }

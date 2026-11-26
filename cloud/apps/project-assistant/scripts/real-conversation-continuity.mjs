@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createCheckpointModel } from '../dist/conversation-history/checkpoint-model.js'
+import { createCheckpointModel } from '../src/conversation-history/checkpoint-model.js'
 import {
   checkpointInput,
   checkCheckpointContent,
   CheckpointSchema
-} from '../dist/conversation-history/checkpoint-contract.js'
-import { parseModelConfiguration } from '../dist/conversation-agent/model-configuration.js'
+} from '../src/conversation-history/checkpoint-contract.js'
+import { parseModelConfiguration } from '../src/conversation-agent/model-configuration.js'
 import { ConversationSchema, MessageSchema } from '@orca-cloud/project-assistant-contract'
 const configuration = parseModelConfiguration({
   apiKey: process.env.PROJECT_ASSISTANT_ANTHROPIC_API_KEY,
@@ -105,9 +105,9 @@ assert.match(final, /docs\/migration/)
 assert.match(final, /重定向/)
 assert.match(final, /迁移/)
 console.log(JSON.stringify({ kind: 'passed', model: configuration.model, phases: 3, evidence }))
-const { createMastraModelPort } = await import('../dist/conversation-agent/mastra-model.js')
+const { createMastraModelPort } = await import('../src/conversation-agent/mastra-model.js')
 const { snapshotInput, fingerprintModelInput, CONTINUATION_TEMPLATE_VERSION } =
-  await import('../dist/project-context/snapshot-input.js')
+  await import('../src/project-context/snapshot-input.js')
 const { ContextVersionSchema, SnapshotSchema } =
   await import('@orca-cloud/project-assistant-contract')
 const currentMessage = MessageSchema.parse({

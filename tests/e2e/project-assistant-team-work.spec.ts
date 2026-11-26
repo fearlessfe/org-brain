@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 import type { Page } from '@stablyai/playwright-test'
-import { expect } from './helpers/orca-app'
-import { assistantUiTest } from './helpers/project-assistant-ui-test'
-import { createAssistantWorkspace } from './helpers/project-assistant-real-environment'
+import { expect } from '@stablyai/playwright-test'
+import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
+import { createAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
 import {
   beginAssistantPlan,
   openAssistantAccount,
   openAssistantWorkspaceDetails,
   selectAssistantSection
-} from './helpers/project-assistant-navigation'
+} from './desktop/electron-fixtures/project-assistant-navigation'
 
 const test = assistantUiTest('team-work')
 test.use({ seedTestRepo: false })

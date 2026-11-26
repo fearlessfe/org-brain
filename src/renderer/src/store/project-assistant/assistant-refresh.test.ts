@@ -5,7 +5,7 @@ import {
   PlanIdSchema,
   PlanSchema
 } from '@orca-cloud/project-assistant-contract'
-import { createBrowserUuid } from '@/lib/browser-uuid'
+import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { createProjectAssistantStore, type ProjectAssistantStore } from './project-assistant-store'
 import {
   conversation,

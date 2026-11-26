@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline/promises'
 import { spawnProcess } from '@orca/process-host'
 import { z } from 'zod'
-import { AcpJsonRpcPeer } from '../main/acp/acp-json-rpc-peer'
-import { AcpRpcError } from '../main/acp/acp-errors'
+import { AcpJsonRpcPeer } from '../main/acp/transport/acp-json-rpc-peer'
+import { AcpRpcError } from '../main/acp/transport/acp-errors'
 import type { TaskConnection } from './project-execution-agent'
 
 const readPermissions = new Set([

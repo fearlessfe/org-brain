@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
-import { expect } from './helpers/orca-app'
-import { assistantUiTest } from './helpers/project-assistant-ui-test'
-import { createAssistantWorkspace } from './helpers/project-assistant-real-environment'
+import { expect } from '@stablyai/playwright-test'
+import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
+import { createAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
 
 const test = assistantUiTest('ask-user')
 test.use({ seedTestRepo: false })

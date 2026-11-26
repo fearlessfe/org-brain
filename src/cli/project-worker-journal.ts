@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { getDefaultUserDataPath } from './runtime/metadata'
+import { getDefaultUserDataPath } from './runtime/profile/metadata'
 
 export const hostConnection = z.object({
   hostId: z.string().uuid(),

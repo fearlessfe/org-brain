@@ -1,5 +1,5 @@
 import { createAssistantUserRequests } from './assistant-user-requests'
-import { createBrowserUuid } from '@/lib/browser-uuid'
+import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type {
   ContextPatch,
   ContextProposal,

@@ -1,8 +1,9 @@
-import { selectAssistantSection } from './helpers/project-assistant-navigation'
+import { selectAssistantSection } from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { test, expect } from './helpers/orca-app'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import { withRevokedClientProject } from '../../cloud/apps/project-assistant/test-support/client-membership'
 import {
   realAssistantEnabled,
@@ -10,7 +11,7 @@ import {
   signInToProjectAssistant,
   createAssistantWorkspace,
   openAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(
@@ -45,7 +46,16 @@ test('clears the open project after real membership revocation without signing o
   const identity = await page.evaluate(async (name) => {
     const session = await window.api.projectAssistant.getSession({})
     const projects = await window.api.projectAssistant.listProjects({ limit: 100 })
-    if (session.kind !== 'ok' || session.value.kind !== 'signed-in' || projects.kind !== 'ok') {
+    if (
+      session.kind !== 'ok' ||
+      typeof session.value !== 'object' ||
+      session.value === null ||
+      !('kind' in session.value) ||
+      session.value.kind !== 'signed-in' ||
+      !('subject' in session.value) ||
+      typeof session.value.subject !== 'string' ||
+      projects.kind !== 'ok'
+    ) {
       throw new Error('Missing signed-in project')
     }
     const project = projects.value.items.find((item) => item.name === name)

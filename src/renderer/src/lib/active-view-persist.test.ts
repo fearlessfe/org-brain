@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { UiUpdate } from '../../../shared/rpc-contract/client-ui-params'
-import { buildActiveViewPersistPatch } from './active-view-persist'
+import { UiUpdate } from '../../../shared/rpc-contract/client-ui/client-ui-params'
+import { buildActiveViewPersistPatch } from '../app-shell/startup/active-view-persist'
 
 describe('buildActiveViewPersistPatch', () => {
   it('keeps the project assistant local for mixed-version hosts', () => {

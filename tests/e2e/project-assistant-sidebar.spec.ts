@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { selectAssistantSection } from './helpers/project-assistant-navigation'
-import { test, expect } from './helpers/orca-app'
+import { selectAssistantSection } from './desktop/electron-fixtures/project-assistant-navigation'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   project,
   otherProject,

@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ActiveViewPreference, getActiveViewPreferenceFile } from './active-view-preference'
+import {
+  ActiveViewPreference,
+  getActiveViewPreferenceFile
+} from './persistence/preferences/active-view-preference'
 
 describe('ActiveViewPreference', () => {
   let dir: string

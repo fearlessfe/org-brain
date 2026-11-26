@@ -1,4 +1,4 @@
-import CommentMarkdown from '@/components/sidebar/CommentMarkdown'
+import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
 
 export function AssistantMarkdown({ text, growing = false }: { text: string; growing?: boolean }) {
   return (

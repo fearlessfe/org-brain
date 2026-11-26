@@ -1,5 +1,7 @@
-import { beginAssistantWorkspace } from './helpers/project-assistant-real-environment'
-import { test, expect } from './helpers/orca-app'
+import { once } from 'node:events'
+import { beginAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 
 const developmentConfiguration = {
   PROJECT_ASSISTANT_API_URL: 'http://127.0.0.1:1',
@@ -74,7 +76,6 @@ const accountTest = test.extend({
   // oxlint-disable-next-line no-empty-pattern -- The loopback service is owned by this test fixture.
   orcaAppExtraEnv: async ({}, provideEnv) => {
     const { createServer } = await import('node:http')
-    const { once } = await import('node:events')
     const { setTimeout: delay } = await import('node:timers/promises')
     const user = {
       id: '10000000-0000-4000-8000-000000000001',

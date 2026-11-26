@@ -1,15 +1,19 @@
-import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
+import {
+  beginAssistantPlan,
+  selectAssistantSection
+} from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { withRejectedClientWrite } from '../../cloud/apps/project-assistant/test-support/client-write-fault'
-import { test, expect } from './helpers/orca-app'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   realAssistantEnabled,
   realAssistantEnvironment,
   signInToProjectAssistant,
   createAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(!realAssistantEnabled, 'Requires real project assistant development services')
@@ -46,7 +50,16 @@ for (const scenario of ['round 1', 'round 2', 'round 3', 'rejected save'] as con
       const api = window.api.projectAssistant
       const projects = await api.listProjects({ limit: 100 })
       const session = await api.getSession({})
-      if (projects.kind !== 'ok' || session.kind !== 'ok' || session.value.kind !== 'signed-in') {
+      if (
+        projects.kind !== 'ok' ||
+        session.kind !== 'ok' ||
+        typeof session.value !== 'object' ||
+        session.value === null ||
+        !('kind' in session.value) ||
+        session.value.kind !== 'signed-in' ||
+        !('subject' in session.value) ||
+        typeof session.value.subject !== 'string'
+      ) {
         throw new Error('Cannot inspect signed-in project')
       }
       const project = projects.value.items.find((item) => item.name === name)

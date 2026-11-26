@@ -31,11 +31,11 @@ if (!apiKey || !model) {
 async function run() {
   const { ConversationSchema, ContextVersionSchema, MessageSchema, SnapshotSchema } =
     await import('@orca-cloud/project-assistant-contract')
-  const { createMastraModelPort } = await import('../dist/conversation-agent/mastra-model.js')
-  const { authorMessage } = await import('../dist/conversation-agent/model-request.js')
+  const { createMastraModelPort } = await import('../src/conversation-agent/mastra-model.js')
+  const { authorMessage } = await import('../src/conversation-agent/model-request.js')
   const { parseModelConfiguration } =
-    await import('../dist/conversation-agent/model-configuration.js')
-  const { loadRuntimeComponents } = await import('../dist/backend-runtime-configuration.js')
+    await import('../src/conversation-agent/model-configuration.js')
+  const { loadRuntimeComponents } = await import('../src/backend-runtime-configuration.js')
   const { limits } = loadRuntimeComponents(process.env)
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const subject = randomUUID()

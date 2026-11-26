@@ -1,16 +1,17 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import type { AgentLaunchResult } from '../../src/shared/agent-launch-intent'
-import { expect, test } from './helpers/orca-app'
+import type { AgentLaunchResult } from '../../src/shared/agent-launch/contracts/agent-launch-intent'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   callPairedRuntime,
   waitForPairedClientWorktree
-} from './helpers/paired-client-host-session'
+} from './desktop/electron-fixtures/paired-client-host-session'
 import {
   createRuntimeDesktopPairingOffer,
   launchPairedElectronClient
-} from './helpers/paired-electron-client'
-import { waitForActiveWorktree } from './helpers/store'
+} from './remote/paired-runtime/client-hosts/paired-electron-client'
+import { waitForActiveWorktree } from './desktop/renderer-probes/store'
 
 test.skip(process.platform === 'win32', 'The fake Codex executable uses a POSIX launcher.')
 
@@ -181,7 +182,7 @@ for (const via of ['Codex tool', 'Orca CLI']) {
         }
       )
       expect(result.outcome.kind).toBe('structured')
-      await page.getByRole('button', { name: /Working Codex Chat Close tab Codex Chat/ }).click()
+      await page.getByRole('button', { name: /Ask for a deployment credential Close tab/ }).click()
       const dialog = page.getByRole('dialog', { name: 'Agent requested a credential' })
       await expect(dialog).toContainText('credential-request-server')
       await expect(dialog).toContainText('Authenticate the deployment test')

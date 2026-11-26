@@ -1,4 +1,4 @@
-import { getAppEnvironment } from '../../../../shared/app-environment'
+import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import type {
   NativeChatSecretReceipt,
   NativeChatSecretViewResult,
@@ -30,7 +30,7 @@ import {
 import { defineMethod, type RpcContext } from '../core'
 
 function pairedRuntimeClient(ctx: RpcContext): boolean {
-  return ctx.clientKind === 'runtime' && ctx.caller?.kind === 'paired-device'
+  return ctx.clientKind === 'runtime' && ctx.caller?.kind === 'paired-device' && !ctx.caller.agent
 }
 
 function secretRequestClient(ctx: RpcContext): boolean {

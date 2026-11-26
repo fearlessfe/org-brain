@@ -8,9 +8,9 @@ import { resolveChatCredential } from '../native-chat/native-chat-git-account'
 import { requestNativeChatSecret } from '../native-chat/native-chat-secret-requests'
 import { liveSecretRequestSession } from '../native-chat/native-chat-secret-session'
 import { requestNativeChatSecretUse } from '../native-chat/native-chat-secret-use-request'
-import type { CodexAppServerServerRequest } from './codex-app-server-connection-types'
-import { CODEX_DYNAMIC_TOOL_CALL_METHOD } from './codex-server-request-disposition'
-import type { CodexSession } from './codex-structured-session-state'
+import type { CodexAppServerServerRequest } from './app-server/codex-app-server-connection-types'
+import { CODEX_DYNAMIC_TOOL_CALL_METHOD } from './structured/prompts/codex-server-request-disposition'
+import type { CodexSession } from './structured/session-lifecycle/codex-structured-session-state'
 
 export const CODEX_SECURE_INPUT_TOOL = {
   type: 'function',
@@ -43,19 +43,26 @@ const ToolCall = z.object({
   arguments: z.unknown()
 })
 
-const pending = new WeakMap<
+type SecretSession = Pick<
   CodexSession,
+  'activeTurnIds' | 'abortedTurnIds' | 'threadId' | 'ended' | 'orcaClose' | 'fence'
+> & {
+  connection: Pick<CodexSession['connection'], 'closed' | 'respond'>
+}
+
+const pending = new WeakMap<
+  SecretSession,
   { turnId: string; requestId: number | string; controller: AbortController }
 >()
 
-export function cancelCodexSecureInput(session: CodexSession, turnId?: string): void {
+export function cancelCodexSecureInput(session: SecretSession, turnId?: string): void {
   const request = pending.get(session)
   if (request && (turnId === undefined || request.turnId === turnId)) {
     request.controller.abort()
   }
 }
 
-export function observeCodexSecureInputResolution(session: CodexSession, params: unknown): void {
+export function observeCodexSecureInputResolution(session: SecretSession, params: unknown): void {
   const request = pending.get(session)
   if (
     request &&
@@ -73,7 +80,7 @@ export function observeCodexSecureInputResolution(session: CodexSession, params:
 
 export function handleCodexSecureInput(
   sessionId: string,
-  session: CodexSession,
+  session: SecretSession,
   request: CodexAppServerServerRequest
 ): boolean {
   const params = request.params

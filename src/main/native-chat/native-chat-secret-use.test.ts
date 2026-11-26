@@ -3,12 +3,12 @@ import { chmod, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { restrictWindowsPathSync } from '../../shared/secure-path-windows-acl'
-import { createFakeWindowsSecurity } from '../../shared/windows-security-addon.test-fixture'
+import { restrictWindowsPathSync } from '../../shared/secure-storage/secure-path-windows-acl'
+import { createFakeWindowsSecurity } from '../../shared/secure-storage/windows-security-addon.test-fixture'
 import {
   resetWindowsSecurityLoadForTests,
   setWindowsSecurityForTests
-} from '../../shared/windows-security-addon'
+} from '../../shared/secure-storage/windows-security-addon'
 import { nativeChatSecretDirectory, saveNativeChatSecretFile } from './native-chat-secret-file'
 import {
   resolveNativeChatSecretCommand,

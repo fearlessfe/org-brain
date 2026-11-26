@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createUIStore, makePersistedUI } from './ui-slice-test-harness'
-import { setWorktreeNavViewActivator } from './worktree-nav-history'
+import { createUIStore, makePersistedUI } from './ui/ui-slice-test-harness'
+import { setWorktreeNavViewActivator } from './ui/workspace-navigation-history'
 
 afterEach(() => setWorktreeNavViewActivator(null))
 

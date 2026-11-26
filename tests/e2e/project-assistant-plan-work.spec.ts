@@ -1,8 +1,11 @@
 import { writeFile } from 'node:fs/promises'
-import { expect } from './helpers/orca-app'
-import { assistantUiTest } from './helpers/project-assistant-ui-test'
-import { createAssistantWorkspace } from './helpers/project-assistant-real-environment'
-import { beginAssistantPlan, selectAssistantSection } from './helpers/project-assistant-navigation'
+import { expect } from '@stablyai/playwright-test'
+import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
+import { createAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
+import {
+  beginAssistantPlan,
+  selectAssistantSection
+} from './desktop/electron-fixtures/project-assistant-navigation'
 const test = assistantUiTest('plan-work')
 test.use({ seedTestRepo: false })
 test.skip(

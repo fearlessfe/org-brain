@@ -1,11 +1,11 @@
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
-import { isTrustedBrowserRenderer } from '../ipc/browser-renderer-trust'
+import { isTrustedBrowserRenderer } from '../ipc/browser/browser-renderer-trust'
 import { parseClientConfig } from '../project-assistant/client-config'
 import { createProjectAssistantCredentialStore } from '../project-assistant/credential-store'
 import { registerProjectAssistantIpc } from '../project-assistant/ipc-handlers'
 import { createProjectAssistantClient } from '../project-assistant/project-assistant-client'
-import { logStartupMilestone } from './startup-diagnostics'
+import { logStartupMilestone } from './diagnostics/startup-diagnostics'
 
 const EnvironmentSchema = z.object({
   PROJECT_ASSISTANT_API_URL: z.string().min(1),

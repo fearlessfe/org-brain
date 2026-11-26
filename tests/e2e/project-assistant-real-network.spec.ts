@@ -1,13 +1,14 @@
-import { selectAssistantSection } from './helpers/project-assistant-navigation'
+import { selectAssistantSection } from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
-import { test, expect } from './helpers/orca-app'
-import { launchAssistantThroughNetworkProxy } from './helpers/project-assistant-network'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
+import { launchAssistantThroughNetworkProxy } from './desktop/electron-fixtures/project-assistant-network'
 import {
   realAssistantEnabled,
   realAssistantEnvironment,
   signInToProjectAssistant,
   createAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(

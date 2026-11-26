@@ -9,14 +9,17 @@ import {
   type NativeChatSecretUseDetails,
   type NativeChatSecretUseStatus
 } from '../../shared/native-chat-secret'
-import { loadWindowsSecurity } from '../../shared/windows-security-addon'
-import { findSecureDaclViolation } from '../../shared/windows-secure-dacl'
-import { pickAllowedEnv, RUNTIME_ENV_ALLOWLIST } from '../ai-vault/session-scanner-service-env'
-import { isENOENT } from '../ipc/filesystem-path-containment'
+import { loadWindowsSecurity } from '../../shared/secure-storage/windows-security-addon'
+import { findSecureDaclViolation } from '../../shared/secure-storage/windows-secure-dacl'
+import {
+  pickAllowedEnv,
+  RUNTIME_ENV_ALLOWLIST
+} from '../ai-vault/scan-service/session-scanner-service-env'
+import { isENOENT } from '../filesystem/local-file-io/filesystem-path-containment'
 import {
   LOCAL_READ_OPEN_FLAGS,
   readLocalFileBounded
-} from '../ipc/filesystem/local-regular-file-read'
+} from '../filesystem/local-file-io/local-regular-file-read'
 import { nativeChatSecretDirectory } from './native-chat-secret-file'
 
 const SECRET_OPEN_FLAGS = LOCAL_READ_OPEN_FLAGS | (constants.O_NOFOLLOW ?? 0)

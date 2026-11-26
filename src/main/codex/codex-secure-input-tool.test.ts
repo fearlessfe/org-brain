@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
-import { agentSessionLeaseFixture } from '../../shared/agent-session-record.test-fixture'
+import { agentSessionLeaseFixture } from '../../shared/agent-session/lifecycle/records/agent-session-record.test-fixture'
 import {
   readNativeChatSecretRequest,
   submitNativeChatSecretRequest
 } from '../native-chat/native-chat-secret-requests'
 import { liveSecretRequestSession } from '../native-chat/native-chat-secret-session'
-import { acquired, fakeCodex, THREAD_ID } from './codex-structured-session-adapter-fixture'
-import type { CodexStructuredSessionEvent } from './codex-structured-session-state'
+import {
+  handleCodexSecureInput,
+  observeCodexSecureInputResolution,
+  cancelCodexSecureInput
+} from './codex-secure-input-tool'
 
+const THREAD_ID = 'thread-abc'
 vi.mock('../native-chat/native-chat-secret-session', () => ({
   liveSecretRequestSession: vi.fn()
 }))
@@ -16,20 +20,27 @@ const sessionId = 'session-1'
 const turnId = 'current-turn'
 const details = { credentialName: 'deploy.pem', reason: 'Authenticate deployment' }
 
-async function startChat(fence = 7) {
+function startChat(hostFence = 7) {
   vi.mocked(liveSecretRequestSession).mockReturnValue(
-    agentSessionLeaseFixture({ sessionId, runtimeFence: fence })
+    agentSessionLeaseFixture({ sessionId, runtimeFence: hostFence })
   )
-  const codex = fakeCodex()
-  const events: CodexStructuredSessionEvent[] = []
-  const adapter = await acquired(codex, {}, events)
-  const connection = codex.connections[0]
-  connection.handlers.onNotification?.('turn/started', {
+  const replies: { id: number | string; result: unknown }[] = []
+  const connection = {
+    closed: false,
+    respond: (id: number | string, result: unknown) => {
+      replies.push({ id, result })
+    },
+    replies
+  }
+  const session = {
     threadId: THREAD_ID,
-    turn: { id: turnId }
-  })
+    ended: false,
+    fence: 7,
+    activeTurnIds: new Set([turnId]),
+    connection
+  }
   const call = (args: { threadId?: string; arguments?: unknown } = {}) =>
-    connection.handlers.onServerRequest?.({
+    handleCodexSecureInput(sessionId, session, {
       id: 17,
       method: 'item/tool/call',
       params: {
@@ -42,18 +53,17 @@ async function startChat(fence = 7) {
         ...args
       }
     })
-  return { adapter, call, connection, events }
+  return { session, call, connection }
 }
 
 describe('Codex secure input tool', () => {
   it('waits for the requested upload and returns only status and credential name', async () => {
-    const { adapter, call, connection, events } = await startChat()
+    const { session, call, connection } = startChat()
     try {
-      call()
+      expect(call()).toBe(true)
       const request = readNativeChatSecretRequest(sessionId)
       expect(request).toMatchObject(details)
       expect(connection.replies).toHaveLength(0)
-      expect(events.some((event) => event.type === 'server-request')).toBe(false)
       if (!request) {
         throw new Error('Secure request was not published')
       }
@@ -79,14 +89,14 @@ describe('Codex secure input tool', () => {
         }
       ])
     } finally {
-      await adapter.closeSession(sessionId)
+      cancelCodexSecureInput(session)
     }
   })
 
   it('rejects foreign threads, stale hosts, and a tool call that includes a value', async () => {
-    const { adapter, call, connection, events } = await startChat(8)
+    const { session, call, connection } = startChat(8)
     try {
-      call()
+      expect(call()).toBe(true)
       vi.mocked(liveSecretRequestSession).mockReturnValue(agentSessionLeaseFixture())
       call({ threadId: 'another-thread' })
       call({ arguments: { ...details, value: 'do-not-journal-this' } })
@@ -94,18 +104,17 @@ describe('Codex secure input tool', () => {
       expect(readNativeChatSecretRequest(sessionId)).toBeNull()
       expect(connection.replies).toHaveLength(3)
       expect(JSON.stringify(connection.replies)).not.toContain('do-not-journal-this')
-      expect(events.some((event) => event.type === 'server-request')).toBe(false)
     } finally {
-      await adapter.closeSession(sessionId)
+      cancelCodexSecureInput(session)
     }
   })
 
   it('withdraws the form when the provider withdraws the request or ends the turn', async () => {
-    const { adapter, call, connection } = await startChat()
+    const { session, call, connection } = startChat()
     try {
-      call()
+      expect(call()).toBe(true)
       expect(readNativeChatSecretRequest(sessionId)).not.toBeNull()
-      connection.handlers.onNotification?.('serverRequest/resolved', {
+      observeCodexSecureInputResolution(session, {
         threadId: THREAD_ID,
         requestId: 17
       })
@@ -113,17 +122,14 @@ describe('Codex secure input tool', () => {
       expect(readNativeChatSecretRequest(sessionId)).toBeNull()
       expect(connection.replies).toHaveLength(0)
 
-      call()
+      expect(call()).toBe(true)
       expect(readNativeChatSecretRequest(sessionId)).not.toBeNull()
-      connection.handlers.onNotification?.('turn/completed', {
-        threadId: THREAD_ID,
-        turn: { id: turnId, status: 'interrupted' }
-      })
+      cancelCodexSecureInput(session, turnId)
       await Promise.resolve()
       expect(readNativeChatSecretRequest(sessionId)).toBeNull()
       expect(connection.replies[0]?.result).toMatchObject({ success: false })
     } finally {
-      await adapter.closeSession(sessionId)
+      cancelCodexSecureInput(session)
     }
   })
 })

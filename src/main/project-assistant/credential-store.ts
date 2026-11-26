@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { guardedSafeStorage } from '../host/safe-storage-availability'
-import { writeDurableSecureJsonFile } from '../../shared/secure-file'
+import { writeDurableSecureJsonFile } from '../../shared/secure-storage/secure-file'
 import { StoredSessionSchema, PendingAuthSchema, type CredentialStore } from './client-protocol'
 
 const EnvelopeSchema = z

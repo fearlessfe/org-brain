@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import {
   restrictWindowsPathSync,
   writeRestrictedWindowsFile
-} from '../../shared/secure-path-windows-acl'
-import { loadWindowsSecurity } from '../../shared/windows-security-addon'
+} from '../../shared/secure-storage/secure-path-windows-acl'
+import { loadWindowsSecurity } from '../../shared/secure-storage/windows-security-addon'
 import type { NativeChatSecretUploadResult } from '../../shared/native-chat-secret'
 
 export function nativeChatSecretDirectory(userDataPath: string): string {

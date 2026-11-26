@@ -1,5 +1,5 @@
 import type { ConversationId, OperationInput, PlanId } from '@orca-cloud/project-assistant-contract'
-import { createBrowserUuid } from '@/lib/browser-uuid'
+import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type { AssistantRuntime } from './assistant-runtime'
 
 export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () => Promise<void>) {

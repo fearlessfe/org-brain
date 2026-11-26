@@ -10,13 +10,13 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { translate } from '@/i18n/i18n'
-import { isWebClientLocation } from '@/lib/web-client-location'
-import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type {
   NativeChatSecretRequest,
   NativeChatSecretViewResult
 } from '../../../../shared/native-chat-secret'
-import type { RuntimeClientTarget } from '../../../../shared/runtime-client-target'
+import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 
 import { NativeChatGitAccountLabel } from './NativeChatGitAccountLabel'
 

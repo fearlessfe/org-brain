@@ -1,5 +1,5 @@
 import { translate } from '@/i18n/i18n'
-import { NativeChatCopyButton } from './NativeChatCopyButton'
+import { NativeChatCopyButton } from './messages/actions/NativeChatCopyButton'
 
 type UploadError = 'filename' | 'value' | 'exists' | 'failed' | 'unknown'
 

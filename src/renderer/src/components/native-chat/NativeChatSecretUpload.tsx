@@ -15,9 +15,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
-import { isWebClientLocation } from '@/lib/web-client-location'
-import { getRuntimeEnvironmentRevision } from '@/runtime/runtime-environment-revision'
-import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { useAppStore } from '@/store'
 import {
   isNativeChatSecretFilename,
@@ -27,11 +27,11 @@ import {
   type NativeChatSecretRequest,
   type NativeChatSecretUploadResult
 } from '../../../../shared/native-chat-secret'
-import type { RuntimeStatus } from '../../../../shared/runtime-types'
-import { parseRemoteRuntimePtyId } from '../../../../shared/remote-runtime-pty-id'
+import type { RuntimeStatus } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
+import { parseRemoteRuntimePtyId } from '../../../../shared/remote-runtime/remote-runtime-pty-id'
 import { NativeChatGitAccountLabel } from './NativeChatGitAccountLabel'
 import { SecretUploadFeedback, type SecretUploadState } from './NativeChatSecretUploadFeedback'
-import { selectNativeChatRuntimeEnvironmentId } from './native-chat-runtime-owner'
+import { selectNativeChatRuntimeEnvironmentId } from './pane/ownership/native-chat-runtime-owner'
 
 export function NativeChatSecretUpload({
   terminalTabId,

@@ -1,13 +1,14 @@
-import { openAssistantAccount } from './helpers/project-assistant-navigation'
+import { openAssistantAccount } from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { test, expect } from './helpers/orca-app'
-import { createRestartSession } from './helpers/orca-restart'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
+import { createRestartSession } from './desktop/electron-fixtures/orca-restart'
 import {
   realAssistantEnabled,
   realAssistantEnvironment,
   createAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false })
 test.skip(

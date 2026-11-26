@@ -41,7 +41,7 @@ vi.mock('../project-assistant/ipc-handlers', () => ({
     return mocks.disposeIpc
   }
 }))
-vi.mock('./startup-diagnostics', () => ({ logStartupMilestone: mocks.diagnostics }))
+vi.mock('./diagnostics/startup-diagnostics', () => ({ logStartupMilestone: mocks.diagnostics }))
 
 const variables = [
   'PROJECT_ASSISTANT_API_URL',

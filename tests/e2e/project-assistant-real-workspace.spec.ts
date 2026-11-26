@@ -1,9 +1,10 @@
 import {
   openAssistantWorkspaceDetails,
   selectAssistantSection
-} from './helpers/project-assistant-navigation'
+} from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
-import { test, expect } from './helpers/orca-app'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   beginAssistantWorkspace,
   realAssistantEnabled,
@@ -11,7 +12,7 @@ import {
   signInToProjectAssistant,
   createAssistantWorkspace,
   openAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(

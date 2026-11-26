@@ -1,18 +1,19 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { toWebTerminalSurfaceTabId } from '../../src/shared/terminal-surface-id'
-import { showActivePaneAsNativeChat } from './helpers/native-chat-view'
-import { expect, test } from './helpers/orca-app'
+import { toWebTerminalSurfaceTabId } from '../../src/shared/workspace-layout/terminal-surface-id'
+import { showActivePaneAsNativeChat } from './agents/session-fixtures/native-chat-view'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   callPairedRuntime,
   waitForPairedClientWorktree
-} from './helpers/paired-client-host-session'
+} from './desktop/electron-fixtures/paired-client-host-session'
 import {
   createRuntimeDesktopPairingOffer,
   launchPairedElectronClient
-} from './helpers/paired-electron-client'
-import { waitForActiveWorktree } from './helpers/store'
-import { waitForActivePanePtyId } from './helpers/terminal'
+} from './remote/paired-runtime/client-hosts/paired-electron-client'
+import { waitForActiveWorktree } from './desktop/renderer-probes/store'
+import { waitForActivePanePtyId } from './terminal/input/terminal'
 
 test('uploads a pasted secret through a paired chat without adding it to the draft', async ({
   electronApp,

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { test, expect } from './helpers/orca-app'
+import { expect } from '@stablyai/playwright-test'
+import { test } from './desktop/electron-fixtures/orca-app'
 import {
   realAssistantEnabled,
   realAssistantEnvironment,
   signInToProjectAssistant,
   createAssistantWorkspace
-} from './helpers/project-assistant-real-environment'
+} from './desktop/electron-fixtures/project-assistant-real-environment'
 
 test.use({ seedTestRepo: false, orcaAppExtraEnv: realAssistantEnvironment })
 test.skip(!realAssistantEnabled, 'Requires an isolated Auth and project assistant backend')

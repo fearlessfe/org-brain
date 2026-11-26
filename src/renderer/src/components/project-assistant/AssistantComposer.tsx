@@ -1,4 +1,4 @@
-import { createBrowserUuid } from '@/lib/browser-uuid'
+import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { ArrowUp, Plus, Square } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { TurnMode } from '@orca-cloud/project-assistant-contract'

@@ -10,14 +10,14 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { translate } from '@/i18n/i18n'
-import { isWebClientLocation } from '@/lib/web-client-location'
-import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import {
   NATIVE_CHAT_SECRET_COMMAND_TIMEOUT_MS,
   type NativeChatSecretUseApproval,
   type NativeChatSecretUseRequest
 } from '../../../../shared/native-chat-secret'
-import type { RuntimeClientTarget } from '../../../../shared/runtime-client-target'
+import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 
 type UseState = 'ready' | 'approving' | 'unknown' | 'insecure-page' | NativeChatSecretUseApproval
 

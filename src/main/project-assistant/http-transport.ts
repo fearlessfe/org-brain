@@ -1,4 +1,4 @@
-import { readFetchResponseTextWithinLimit } from '../../shared/fetch-response-body'
+import { readFetchResponseTextWithinLimit } from '../../shared/network/fetch-response-body'
 import { AssistantClientError, clientError, parseApiError } from './client-protocol'
 import type { ClientConfig } from './client-config'
 import {

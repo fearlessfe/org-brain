@@ -9,10 +9,10 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { API_PREFIX, OperationSchemas } from '@orca-cloud/project-assistant-contract'
-import { startServer } from '../dist/server.js'
+import { startServer } from '../src/server.js'
 import { loadConfig } from '../dist/config.js'
-import { applyMigrations } from '../dist/postgres/apply-migrations.js'
-import { migrations } from '../dist/postgres/migrations.js'
+import { applyMigrations } from '../src/postgres/apply-migrations.js'
+import { migrations } from '../src/postgres/migrations.js'
 import { createAuthTestClient } from './real-auth-client.mjs'
 
 const required = [
