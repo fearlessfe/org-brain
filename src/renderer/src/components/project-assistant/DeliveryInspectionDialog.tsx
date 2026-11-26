@@ -66,9 +66,19 @@ export function DeliveryInspectionDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (busy) {
+          return
+        }
         setOpen(next)
         if (next) {
           setTried(false)
+          store.clearError()
+          setChecks((current) =>
+            current.length === criteria.length &&
+            current.every((item, index) => item.criterion === criteria[index])
+              ? current
+              : criteria.map((criterion) => ({ criterion, passed: false, note: '' }))
+          )
           if (!delivery) {
             void loadDelivery()
           }

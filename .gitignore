@@ -119,6 +119,7 @@ validation-screenshots/
 # Local scratch notes and PR evidence screenshots (not part of the product).
 /notes/
 /pr-evidence/
+/.audit/
 
 test-results/
 playwright-report/

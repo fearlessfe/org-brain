@@ -58,10 +58,12 @@ export function holdSidebarBotsHeightForSearch(inside: Element): () => void {
 
 /** Holds the Projects list under a dragged Bots section; its min height makes Bots shrink first in flex layout. */
 export function SidebarProjectsListSlot({
+  ref,
   botsShown,
   collapsed = false,
   children
 }: {
+  ref?: React.Ref<HTMLDivElement>
   botsShown: boolean
   /** Hidden, not unmounted, so the list keeps its scroll and open dialogs. */
   collapsed?: boolean
@@ -69,6 +71,7 @@ export function SidebarProjectsListSlot({
 }): React.JSX.Element {
   return (
     <div
+      ref={ref}
       data-sidebar-projects-list=""
       className={cn(
         'flex min-h-0 flex-1 flex-col',

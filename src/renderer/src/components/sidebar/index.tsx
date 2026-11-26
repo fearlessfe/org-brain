@@ -217,10 +217,10 @@ function Sidebar({
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } })
   )
-  const botsShown = sidebarBody !== 'agents' && botsEnabled
+  const botsShown = botsEnabled && (contextWorkspaceActive || sidebarBody !== 'agents')
   // Projects folds only when Bots is shown, so turning bots off always brings the list back.
   const projectsCollapsed = useAppStore(
-    (s) => botsShown && s.collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
+    (s) => !contextWorkspaceActive && botsShown && s.collapsedGroups.has(PROJECTS_SECTION_GROUP_KEY)
   )
   const sidebarRef = React.useCallback(
     (node: HTMLDivElement | null) => {
@@ -240,7 +240,9 @@ function Sidebar({
       <SidebarBotsSection onOpenBot={closeWorkspaceBoard} reorderable />
     </SidebarBotsSplit>
   ) : null
-  const projectsSection = (
+  const projectsSection = contextWorkspaceActive ? (
+    <ProjectAssistantNavigation key="assistant" botsShown={botsShown} />
+  ) : (
     <React.Fragment key="projects">
       <SidebarHeader
         activityBadgeTarget={setAgentBadgeTarget}
@@ -330,23 +332,22 @@ function Sidebar({
               >
                 <SidebarContentViewport>
                   <SidebarNav />
-                  {contextWorkspaceActive ? <ProjectAssistantNavigation /> : workspaceSections}
+                  {workspaceSections}
                 </SidebarContentViewport>
                 <SidebarSectionDragOverlay sidebarStyle={leftSidebarStyle} />
               </DndContext>
 
               {/* mt-auto keeps the toolbar at the bottom when both sections are folded and nothing grows. */}
-              {contextWorkspaceActive ? null : (
-                <div className="relative mt-auto shrink-0">
-                  <SetupScriptPromptCard />
+              <div className="relative mt-auto shrink-0">
+                {contextWorkspaceActive ? null : <SetupScriptPromptCard />}
 
-                  <SidebarToolbar
-                    workspaceBoardOpen={workspaceBoardOpen}
-                    workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen}
-                    onWorkspaceBoardToggle={toggleWorkspaceBoard}
-                  />
-                </div>
-              )}
+                <SidebarToolbar
+                  showProjectControls={!contextWorkspaceActive}
+                  workspaceBoardOpen={workspaceBoardOpen}
+                  workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen}
+                  onWorkspaceBoardToggle={toggleWorkspaceBoard}
+                />
+              </div>
             </>
           )}
 

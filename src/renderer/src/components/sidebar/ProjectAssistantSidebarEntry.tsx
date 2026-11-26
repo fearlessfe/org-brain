@@ -1,24 +1,31 @@
 import { MessageSquareText } from 'lucide-react'
 import { useAppStore } from '@/store'
-import { translate } from '@/i18n/i18n'
-import { Button } from '@/components/ui/button'
+import { useTranslate } from '@/i18n/use-translate'
+import { cn } from '@/lib/class-names'
+import {
+  sidebarPageButtonClassName,
+  SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME
+} from './chrome/sidebar-nav-controls'
 
 export function ProjectAssistantSidebarEntry() {
+  const t = useTranslate()
   const openProjectAssistantPage = useAppStore((state) => state.openProjectAssistantPage)
   const active = useAppStore((state) => state.activeView === 'project-assistant')
   if (!window.api.projectAssistant) {
     return null
   }
   return (
-    <Button
-      variant={active ? 'secondary' : 'ghost'}
-      size="sm"
-      className="w-full justify-start"
+    <button
+      type="button"
+      className={sidebarPageButtonClassName(active)}
       aria-current={active ? 'page' : undefined}
       onClick={openProjectAssistantPage}
     >
-      <MessageSquareText />
-      {translate('projectAssistant.title', 'Workspaces')}
-    </Button>
+      <MessageSquareText
+        className={cn('size-4 shrink-0', !active && SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME)}
+        strokeWidth={active ? 2.25 : 1.75}
+      />
+      {t('projectAssistant.title', 'Workspaces')}
+    </button>
   )
 }

@@ -75,6 +75,7 @@ export function SidebarBotsSection({
   const toggleCollapsedGroup = useAppStore((s) => s.toggleCollapsedGroup)
   const activeWorkspaceId = useAppStore((s) =>
     s.activeView === 'tasks' ||
+    s.activeView === 'project-assistant' ||
     s.activeView === 'activity' ||
     selectActiveBotGroupRoomId(s) !== null
       ? null
