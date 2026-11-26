@@ -1,18 +1,19 @@
 import { NativeChatSecretUpload } from '../../NativeChatSecretUpload'
 import type { NativeChatComposerProps } from '../native-chat-composer-types'
 
-export function composerSecretUpload({
+export function useComposerSecretUpload({
   showSecretUpload,
   inputOwnedByCard,
   terminalTabId,
   targetPtyId,
   structuredTransport
-}: NativeChatComposerProps) {
+}: NativeChatComposerProps): React.JSX.Element | null {
+  const structuredEnvironmentId = structuredTransport?.runtimeEnvironmentId
   return showSecretUpload && !inputOwnedByCard ? (
     <NativeChatSecretUpload
       terminalTabId={terminalTabId}
       targetPtyId={targetPtyId}
-      structuredEnvironmentId={structuredTransport?.runtimeEnvironmentId}
+      structuredEnvironmentId={structuredEnvironmentId}
     />
   ) : null
 }

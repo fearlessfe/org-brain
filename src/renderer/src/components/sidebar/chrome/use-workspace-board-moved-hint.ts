@@ -51,7 +51,9 @@ export function useWorkspaceBoardMovedHint(): WorkspaceBoardMovedHint {
   const persistedUIReady = useAppStore((state) => state.persistedUIReady)
   const boardUsedBeforeLaunch = useAppStore((state) => state.workspaceBoardUsedBeforeLaunch)
   const windowFocused = useOrcaWindowForegroundFocused(phase === 'idle')
-  const listVisible = !useAppStore(selectRailPageHidesWorkspaceList)
+  const listVisible = useAppStore(
+    (state) => !selectRailPageHidesWorkspaceList(state) && state.activeView !== 'project-assistant'
+  )
 
   React.useEffect(() => {
     phaseRef.current = phase
@@ -130,7 +132,10 @@ export function useWorkspaceBoardMovedHint(): WorkspaceBoardMovedHint {
   // Unmounting while visible (the sidebar closed) counts as seen. Mount-only so a phase change never writes.
   React.useEffect(
     () => () => {
-      if (phaseRef.current === 'showing') {
+      if (
+        phaseRef.current === 'showing' &&
+        useAppStore.getState().activeView !== 'project-assistant'
+      ) {
         writeHintSeen()
       }
     },

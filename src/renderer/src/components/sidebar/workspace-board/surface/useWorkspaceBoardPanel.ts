@@ -51,6 +51,9 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   workspaceBoardDragPreviewOpenRef.current = workspaceBoardDragPreviewOpen
 
   const openWorkspaceBoard = useCallback(() => {
+    if (useAppStore.getState().activeView === 'project-assistant') {
+      return
+    }
     if (workspaceBoardOpenRef.current) {
       if (workspaceBoardDragPreviewOpenRef.current) {
         workspaceBoardDragPreviewOpenRef.current = false

@@ -98,7 +98,7 @@ const SidebarToolbar = React.memo(function SidebarToolbar({
               <Button
                 ref={boardButtonRef}
                 variant={
-                  workspaceBoardOpen || workspaceBoardDragPreviewOpen ? 'secondary' : 'ghost-muted'
+                  workspaceBoardOpen || workspaceBoardDragPreviewOpen ? 'secondary' : 'ghost'
                 }
                 size="icon-xs"
                 type="button"
@@ -110,6 +110,7 @@ const SidebarToolbar = React.memo(function SidebarToolbar({
                 data-workspace-board-trigger=""
                 data-workspace-board-preview={workspaceBoardDragPreviewOpen ? 'true' : undefined}
                 onClick={handleWorkspaceBoardClick}
+                className="text-muted-foreground"
                 // Spread only while showing: an undefined value would override Radix's own describedby.
                 {...(movedHint.showing ? { 'aria-describedby': movedHintId } : {})}
               >
