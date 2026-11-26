@@ -10,7 +10,10 @@ const FrameSchema = z.object({
   ref: z.string().nullable().optional(),
   payload: z.unknown()
 })
-const ReplySchema = z.object({ status: z.enum(['ok', 'error']) })
+const ReplySchema = z.object({
+  status: z.enum(['ok', 'error']),
+  response: z.object({ reason: z.string().optional() }).optional()
+})
 const BroadcastSchema = z.object({
   type: z.literal('broadcast'),
   event: z.literal('project-change'),
@@ -110,7 +113,16 @@ export function openPrivateProjectChannel(input: {
           return
         }
         if (frame.event === 'phx_reply' && frame.ref === '1' && !joined) {
-          if (ReplySchema.parse(frame.payload).status !== 'ok') {
+          const reply = ReplySchema.parse(frame.payload)
+          if (reply.status === 'error') {
+            const reason = reply.response?.reason
+            if (
+              reason?.startsWith('MissingPartition:') ||
+              reason?.startsWith('InitializingProjectConnection:')
+            ) {
+              unavailable()
+              return
+            }
             reject(clientError('unauthenticated', 'Private project channel denied'))
             socket.terminate()
             return
@@ -154,7 +166,9 @@ export function openPrivateProjectChannel(input: {
       clearInterval(heartbeat)
       input.signal.removeEventListener('abort', close)
       unavailable()
-      input.wake()
+      if (joined) {
+        input.wake()
+      }
     })
   })
 }

@@ -125,15 +125,35 @@ describe('project assistant private notifications', () => {
     }
   )
 
+  it('waits for a cold private channel before replaying changes', async () => {
+    const f = await fixture({
+      joinError: (attempt) =>
+        attempt === 1
+          ? 'MissingPartition: Realtime was unable to find the expected messages partition'
+          : undefined,
+      read: (_after, response) => json(response, { items: [change(1)], hasMore: false })
+    })
+    const seen: Result<ProjectChange>[] = []
+    const result = await f.watch(watchInput(), (event) => seen.push(event))
+    expect(result.kind).toBe('ok')
+    if (result.kind === 'ok') {
+      result.value.unsubscribe()
+    }
+    expect(f.joins).toHaveLength(2)
+    expect(f.cursors).toEqual([0])
+    expect(seen).toEqual([{ kind: 'ok', value: change(1) }])
+  })
+
   it('does not read project data when a private channel join is denied', async () => {
     const f = await fixture({
-      denied: true,
+      joinError: () => 'Unauthorized: You do not have permissions to read from this Channel topic',
       read: (_after, response) => json(response, { items: [], hasMore: false })
     })
     expect(await f.watch(watchInput(), () => {})).toMatchObject({
       kind: 'error',
       error: { code: 'unauthenticated' }
     })
+    expect(f.joins).toHaveLength(1)
     expect(f.cursors).toEqual([])
   })
 

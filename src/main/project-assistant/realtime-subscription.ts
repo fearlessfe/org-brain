@@ -110,40 +110,41 @@ export function createProjectWatcher(input: {
           }
         })
       }
+      async function synchronize() {
+        for (let retries = 0; ; retries++) {
+          try {
+            if (!channel?.isOpen()) {
+              channel = await connect()
+            }
+            await replay()
+            return
+          } catch (error) {
+            if (
+              signal.aborted ||
+              (error instanceof AssistantClientError && !error.error.retryable)
+            ) {
+              throw error
+            }
+            if (retries >= 3) {
+              throw clientError('service-unavailable', 'Project notifications disconnected', true)
+            }
+            await delay(250 * (retries + 1), undefined, { signal })
+          }
+        }
+      }
       try {
-        channel = await connect()
-        await replay()
+        await synchronize()
       } catch (error) {
         local.abort()
         channel?.close()
         throw error
       }
       async function consume() {
-        let retries = 0
         while (!signal.aborted) {
           await wait()
           dirty = false
-          if (signal.aborted) {
-            return
-          }
-          try {
-            if (!channel?.isOpen()) {
-              channel = await connect()
-            }
-            await replay()
-            retries = 0
-          } catch (error) {
-            if (signal.aborted) {
-              return
-            }
-            if (error instanceof AssistantClientError && !error.error.retryable) {
-              throw error
-            }
-            if (++retries > 3) {
-              throw clientError('service-unavailable', 'Project notifications disconnected', true)
-            }
-            await delay(250 * retries, undefined, { signal })
-            dirty = true
+          if (!signal.aborted) {
+            await synchronize()
           }
         }
       }

@@ -18,7 +18,7 @@ const FrameSchema = z.object({
 })
 export async function realtimeFixture(input: {
   read(after: number, response: ServerResponse): void | Promise<void>
-  denied?: boolean
+  joinError?(attempt: number): string | undefined
 }) {
   const cursors: number[] = []
   const joins: unknown[] = []
@@ -49,12 +49,15 @@ export async function realtimeFixture(input: {
       const frame = FrameSchema.parse(JSON.parse(data.toString()))
       if (frame.event === 'phx_join') {
         joins.push(frame.payload)
+        const reason = input.joinError?.(joins.length)
         socket.send(
           JSON.stringify({
             topic: frame.topic,
             event: 'phx_reply',
             ref: frame.ref,
-            payload: { status: input.denied ? 'error' : 'ok', response: {} }
+            payload: reason
+              ? { status: 'error', response: { reason } }
+              : { status: 'ok', response: {} }
           })
         )
       } else if (frame.event === 'heartbeat') {
