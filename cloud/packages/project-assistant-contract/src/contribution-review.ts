@@ -6,11 +6,19 @@ import {
   ProjectIdSchema,
   RequestIdSchema,
   SubjectSchema,
+  type Subject,
   TimestampSchema,
   VersionSchema
 } from './identity.js'
 
 const scope = z.object({ projectId: ProjectIdSchema, planId: PlanIdSchema }).strict()
+export type MemberTarget = { subject: Subject } | { email: string }
+export const MEMBER_LABELS_HEADER = 'x-orca-member-labels'
+export const MemberEmailSchema = z.string().trim().email().max(254)
+const roomShare = z.object({
+  projectId: ProjectIdSchema,
+  conversationId: ConversationIdSchema
+})
 const reason = z.string().trim().min(1).max(4000)
 const score = z.enum(['needs-improvement', 'meets', 'exceeds', 'insufficient'])
 const dimension = z.enum(['risk', 'decision', 'delivery', 'inspection'])
@@ -21,6 +29,7 @@ const source = z.discriminatedUnion('kind', [
 const reviewId = z.string().uuid()
 const action = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('add-member'), subject: SubjectSchema }).strict(),
+  z.object({ kind: z.literal('add-member-by-email'), email: MemberEmailSchema }).strict(),
   z.object({ kind: z.literal('revoke-member'), subject: SubjectSchema }).strict(),
   z
     .object({ kind: z.literal('assign'), executor: SubjectSchema, reviewer: SubjectSchema })
@@ -84,14 +93,10 @@ const review = z
 
 export const ContributionReviewOperations = {
   shareProjectRoom: {
-    input: z
-      .object({
-        projectId: ProjectIdSchema,
-        conversationId: ConversationIdSchema,
-        subject: SubjectSchema,
-        requestId: RequestIdSchema
-      })
-      .strict(),
+    input: z.union([
+      roomShare.extend({ subject: SubjectSchema, requestId: RequestIdSchema }).strict(),
+      roomShare.extend({ email: MemberEmailSchema, requestId: RequestIdSchema }).strict()
+    ]),
     output: z.object({ ok: z.literal(true) }).strict()
   },
   getContributionReview: {
@@ -104,6 +109,7 @@ export const ContributionReviewOperations = {
         evidenceRoomId: ConversationIdSchema.optional(),
         automatedSubmissions: z.array(VersionSchema.min(1)),
         members: z.array(SubjectSchema),
+        memberLabels: z.record(z.string().uuid(), z.string().min(1).max(512)).optional(),
         owner: SubjectSchema,
         executor: SubjectSchema,
         reviewer: SubjectSchema,

@@ -3562,7 +3562,8 @@
     },
     "teamWork": {
       "accountCopied": "Account ID copied.",
-      "accountHelp": "The member can copy their ID from Account.",
+      "memberAddress": "Email or account ID",
+      "memberAddressHelp": "Enter the email of an existing account, or copy its ID from Account.",
       "accountId": "Account ID",
       "activityReference": "Activity",
       "addMember": "Add member",

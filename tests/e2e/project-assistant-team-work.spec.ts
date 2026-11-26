@@ -18,9 +18,23 @@ test.skip(
   !process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL,
   'Requires an isolated PostgreSQL test database'
 )
-const executor = '91d6e148-9f57-4dd9-98fa-1fa82afb6efd'
 const reviewer = '029b5f24-c3d5-4b5b-9cc8-c18be7b23f5e'
 const title = 'Team delivery'
+async function captureWindow(page: Page, path: string) {
+  await page.evaluate(async () => {
+    const transitions = document
+      .getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    await Promise.allSettled(transitions.map((animation) => animation.finished))
+  })
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await writeFile(path, Buffer.from(screenshot.data, 'base64'))
+  } finally {
+    await cdp.detach()
+  }
+}
 async function signIn(page: Page, name: string) {
   const account = page.getByRole('region', { name: 'Workspace account' })
   await account.getByLabel('Email', { exact: true }).fill(`${name}@example.test`)
@@ -33,6 +47,10 @@ async function switchUser(page: Page, name: string) {
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await signIn(page, name)
   await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText('Release team')
+  await expect(page.getByRole('button', { name: 'General', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
 }
 async function openPlan(page: Page) {
   await selectAssistantSection(page, 'Plans')
@@ -43,6 +61,7 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
   electronApp
 }, info) => {
   const page = await electronApp.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 800 })
   page.setDefaultTimeout(15_000)
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   await signIn(page, 'question')
@@ -52,8 +71,8 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
     .locator('details')
     .filter({ has: page.locator('summary', { hasText: 'Share this room' }) })
   await sharing.locator('summary').click()
-  for (const subject of [executor, reviewer]) {
-    await sharing.getByLabel('Account ID', { exact: true }).fill(subject)
+  for (const subject of ['executor@example.test', reviewer]) {
+    await sharing.getByLabel('Email or account ID', { exact: true }).fill(subject)
     await sharing.getByRole('button', { name: 'Add member' }).click()
     await expect(sharing.getByRole('status')).toHaveText('Member added.')
   }
@@ -67,14 +86,16 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
   const tab = await openPlan(page)
   await tab.locator('summary', { hasText: 'Plan members and roles' }).click()
   for (const [role, subject] of [
-    ['Task executor', executor],
-    ['Acceptance reviewer', reviewer]
+    ['Task executor', 'executor@example.test'],
+    ['Acceptance reviewer', 'reviewer@example.test']
   ]) {
     await tab.getByRole('combobox', { name: role, exact: true }).click()
     await page.getByRole('option', { name: subject, exact: true }).click()
   }
   await tab.getByRole('button', { name: 'Save assignments' }).click()
-  await expect(tab.getByText(`Task executor · ${executor}`, { exact: true })).toBeVisible()
+  await expect(
+    tab.getByText('Task executor · executor@example.test', { exact: true })
+  ).toBeVisible()
   await tab.getByLabel('Reason', { exact: true }).fill('Approved for delivery')
   await tab.getByLabel('Acceptance criteria (one per line)').fill('History survives retry')
   await tab.getByRole('button', { name: 'Approve plan', exact: true }).click()
@@ -104,17 +125,24 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
     expect(response.status).toBe(200)
     return response.json()
   }
+  const capabilities = { agents: ['codex', 'kimi'], checkedAt: new Date().toISOString() }
+  await host({ kind: 'poll', capabilities })
   await switchUser(page, 'executor')
   await openPlan(page)
   await tab.getByRole('button', { name: 'Start work' }).click()
-  await tab.getByRole('combobox', { name: 'Agent', exact: true }).click()
+  await tab.getByRole('button', { name: 'Dispatch task', exact: true }).click()
+  const dispatch = page.getByRole('dialog', { name: 'Dispatch task' })
+  await dispatch.getByRole('combobox', { name: 'Agent', exact: true }).click()
+  await expect(page.getByRole('option', { name: 'Claude Code' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Kimi Code' }).click()
-  await tab.getByRole('button', { name: 'Dispatch task' }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await captureWindow(page, info.outputPath('dispatch.png'))
+  await dispatch.getByRole('button', { name: 'Dispatch task', exact: true }).click()
   const runs = tab.getByRole('region', { name: 'Execution runs' })
   await expect(runs.getByText('Kimi Code · Test runner · Queued')).toBeVisible()
   const { job } = z
     .object({ job: z.object({ runId: z.string(), agent: z.literal('kimi') }) })
-    .parse(await host({ kind: 'poll' }))
+    .parse(await host({ kind: 'poll', capabilities }))
   await host({ kind: 'observe', runId: job.runId, verdict: 'live' })
   await runs.getByRole('button', { name: 'Refresh runs' }).click()
   await expect(runs.getByText('Kimi Code · Test runner · Running')).toBeVisible()
@@ -128,9 +156,13 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
   await expect(runs.getByText('Deliverable · fixture-output.md')).toBeVisible()
   await switchUser(page, 'reviewer')
   await openPlan(page)
-  await tab.getByRole('checkbox', { name: 'Passed' }).check()
-  await tab.getByLabel('Finding for this criterion').fill('Verified history after retry')
-  await tab.getByRole('button', { name: 'Record acceptance' }).click()
+  await tab.getByRole('button', { name: 'Review delivery' }).click()
+  const acceptance = page.getByRole('dialog', { name: 'Review delivery' })
+  await expect(acceptance).toContainText('fixture-output.md')
+  await acceptance.getByRole('checkbox', { name: 'Passed' }).check()
+  await acceptance.getByLabel('Finding for this criterion').fill('Verified history after retry')
+  await captureWindow(page, info.outputPath('acceptance.png'))
+  await acceptance.getByRole('button', { name: 'Accept delivery' }).click()
   await expect(tab.getByText(/Accepted · v1/)).toBeVisible()
   await switchUser(page, 'question')
   await openPlan(page)
@@ -166,19 +198,13 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
   await expect(
     tab.getByText(/Decision making · Peer review · Meets expectations × 1/)
   ).toBeVisible()
-  const cdp = await page.context().newCDPSession(page)
-  try {
-    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-    await writeFile(info.outputPath('team-review.png'), Buffer.from(screenshot.data, 'base64'))
-  } finally {
-    await cdp.detach()
-  }
+  await captureWindow(page, info.outputPath('team-review.png'))
   await switchUser(page, 'question')
   await openPlan(page)
   await tab.locator('summary', { hasText: 'Plan members and roles' }).click()
   const reviewerMember = tab
     .getByRole('listitem')
-    .filter({ has: page.getByText(reviewer, { exact: true }) })
+    .filter({ has: page.getByText('reviewer@example.test', { exact: true }) })
   await reviewerMember.getByRole('button', { name: 'Revoke project access' }).click()
   await expect(reviewerMember).toHaveCount(0)
   await openAssistantAccount(page)

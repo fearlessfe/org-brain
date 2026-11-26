@@ -1,8 +1,18 @@
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createBackendHttpFixture, fixtureToken } from './backend-http-fixture.js'
 
-const fixture = await createBackendHttpFixture()
+const owner = randomUUID()
+const users = [
+  { id: owner, email: 'question@example.test' },
+  { id: '91d6e148-9f57-4dd9-98fa-1fa82afb6efd', email: 'executor@example.test' },
+  { id: '029b5f24-c3d5-4b5b-9cc8-c18be7b23f5e', email: 'reviewer@example.test' }
+]
+const fixture = await createBackendHttpFixture({
+  owner,
+  directoryUsers: process.argv[2] === 'team-work' ? users : undefined
+})
 if (process.argv[2] === 'ask-user') {
   fixture.setModelTool('ask_user', {
     questions: [
@@ -16,15 +26,11 @@ if (process.argv[2] === 'ask-user') {
   })
 }
 
-const users = [
-  { id: fixture.subject, email: 'question@example.test' },
-  { id: '91d6e148-9f57-4dd9-98fa-1fa82afb6efd', email: 'executor@example.test' },
-  { id: '029b5f24-c3d5-4b5b-9cc8-c18be7b23f5e', email: 'reviewer@example.test' }
-]
 const accounts = await Promise.all(
   users.map(async (user) => ({
     user: { ...user, is_anonymous: false },
-    token: user.id === fixture.subject ? fixture.token : await fixtureToken(fixture.secret, user.id),
+    token:
+      user.id === fixture.subject ? fixture.token : await fixtureToken(fixture.secret, user.id),
     refresh: `test-refresh-${user.id}`
   }))
 )
@@ -36,7 +42,9 @@ const auth = createServer(async (request, response) => {
   const command = body ? JSON.parse(body) : {}
   const access = request.headers.authorization?.replace(/^Bearer /, '')
   const selected = accounts.find(({ user, token, refresh }) =>
-    command.email ? user.email === command.email : token === access || refresh === command.refresh_token
+    command.email
+      ? user.email === command.email
+      : token === access || refresh === command.refresh_token
   )
   response.setHeader('Content-Type', 'application/json')
   if (!selected) {
@@ -44,13 +52,15 @@ const auth = createServer(async (request, response) => {
     return
   }
   const { user, token, refresh } = selected
-  const result = request.url?.startsWith('/auth/v1/user') ? user : {
-    access_token: token,
-    refresh_token: refresh,
-    expires_in: 3600,
-    token_type: 'bearer',
-    user
-  }
+  const result = request.url?.startsWith('/auth/v1/user')
+    ? user
+    : {
+        access_token: token,
+        refresh_token: refresh,
+        expires_in: 3600,
+        token_type: 'bearer',
+        user
+      }
   response.end(JSON.stringify(result))
 })
 auth.listen(0, '127.0.0.1')

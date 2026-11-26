@@ -8,14 +8,27 @@ import {
 } from './identity.js'
 
 const id = z.string().uuid()
-const agent = z.enum(['codex', 'claude', 'kimi'])
-const host = z.object({ id, label: z.string(), lastSeen: TimestampSchema.nullable() }).strict()
+export const ExecutionAgentSchema = z.enum(['codex', 'claude', 'kimi'])
+export const HostCapabilitiesSchema = z
+  .object({
+    agents: z.array(ExecutionAgentSchema).max(ExecutionAgentSchema.options.length),
+    checkedAt: TimestampSchema
+  })
+  .strict()
+const host = z
+  .object({
+    id,
+    label: z.string(),
+    lastSeen: TimestampSchema.nullable(),
+    capabilities: HostCapabilitiesSchema.nullable().optional()
+  })
+  .strict()
 const run = z
   .object({
     runId: id,
     attempt: VersionSchema.min(1),
     hostId: id,
-    agent,
+    agent: ExecutionAgentSchema,
     phase: z.enum(['queued', 'claimed', 'running', 'submitted', 'failed']),
     verdict: z.enum(['live', 'unverifiable', 'exited']),
     artifact: z.string().nullable(),
@@ -36,16 +49,19 @@ export const ProjectExecutionOperations = {
     output: z.object({ revoked: z.literal(true) }).strict()
   },
   listExecutionHosts: {
-    input: z.object({ projectId: ProjectIdSchema }).strict(),
-    output: z.object({ hosts: z.array(host) }).strict()
+    input: z
+      .object({ projectId: ProjectIdSchema, includeCapabilities: z.literal(true).optional() })
+      .strict(),
+    output: z.object({ hosts: z.array(host), canReassign: z.literal(true).optional() }).strict()
   },
   dispatchPlanExecution: {
     input: z
       .object({
         planId: PlanIdSchema,
         expectedRevision: VersionSchema.min(1),
+        replaceRunId: id.optional(),
         hostId: id,
-        agent,
+        agent: ExecutionAgentSchema,
         requestId: RequestIdSchema
       })
       .strict(),

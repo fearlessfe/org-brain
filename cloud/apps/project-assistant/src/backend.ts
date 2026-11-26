@@ -220,7 +220,7 @@ export function createProjectAssistantBackend(options: {
   })
   return {
     execution: createProjectExecution({ pool, issuer: config.identity.issuer }),
-    contributions: createContributionDomain(pool),
+    contributions: createContributionDomain(pool, verifier.directory),
     executionContext,
     domain,
     verifier,

@@ -1,4 +1,9 @@
-import type { ConversationId, OperationInput, PlanId } from '@orca-cloud/project-assistant-contract'
+import type {
+  MemberTarget,
+  ConversationId,
+  OperationInput,
+  PlanId
+} from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type { AssistantRuntime } from './assistant-runtime'
 
@@ -49,7 +54,12 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     }
     await read(
       'executionHosts',
-      () => bridge.listExecutionHosts({ projectId }),
+      async () => {
+        const result = await bridge.listExecutionHosts({ projectId, includeCapabilities: true })
+        return result.kind === 'error' && result.error.code === 'invalid-input'
+          ? bridge.listExecutionHosts({ projectId })
+          : result
+      },
       (executionHosts) => set({ executionHosts })
     )
   }
@@ -212,7 +222,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
       (reviewMessages) => set({ reviewMessages })
     )
   }
-  async function shareRoom(subject: string) {
+  async function shareRoom(target: MemberTarget) {
     const { projectId, conversationId } = get()
     if (!projectId || !conversationId) {
       return false
@@ -223,7 +233,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
         bridge.shareProjectRoom({
           projectId,
           conversationId,
-          subject,
+          ...target,
           requestId: createBrowserUuid()
         }),
       () => {},

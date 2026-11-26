@@ -5,7 +5,8 @@ import type {
   WorkAction
 } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { DeliveryInspectionDialog } from './DeliveryInspectionDialog'
+import { PublishedDeliverablePicker } from './PublishedDeliverablePicker'
 import { WorkTextField as Field, WorkChoice as Choice } from './PlanWorkFields'
 import { planWorkLabel } from './plan-work-labels'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
@@ -184,6 +185,7 @@ function WorkForm({
           <p>{planWorkLabel('connectInstructions')}</p>
           {copiedRevision === data.revision && <p role="status">{planWorkLabel('copied')}</p>}
           <Field title={planWorkLabel('artifact')} value={artifact} set={setArtifact} />
+          <PublishedDeliverablePicker value={artifact} change={setArtifact} disabled={disabled} />
           <Field title={planWorkLabel('evidence')} value={evidence} set={setEvidence} />
           <Button
             size="sm"
@@ -200,9 +202,13 @@ function WorkForm({
         </>
       )}
       {current && reviewer && data.stage === 'submitted' && data.submission !== null && (
-        <Inspection
+        <DeliveryInspectionDialog
           key={data.submission}
+          version={version}
           criteria={data.criteria}
+          events={data.events}
+          state={state}
+          store={store}
           submission={data.submission}
           act={act}
           disabled={disabled}
@@ -298,55 +304,5 @@ function WorkForm({
         </Button>
       )}
     </section>
-  )
-}
-function Inspection({
-  criteria,
-  submission,
-  act,
-  disabled
-}: {
-  criteria: string[]
-  submission: number
-  act: (a: WorkAction) => Promise<boolean>
-  disabled: boolean
-}) {
-  const [checks, setChecks] = useState(() =>
-    criteria.map((criterion) => ({ criterion, passed: false, note: '' }))
-  )
-  return (
-    <div className="space-y-3">
-      <p>{planWorkLabel('checks')}</p>
-      {criteria.map((c, i) => (
-        <div key={c} className="space-y-2">
-          <p>
-            {i + 1}. {c}
-          </p>
-          <label className="flex items-center gap-2">
-            <Checkbox
-              checked={checks[i].passed}
-              onCheckedChange={(v) =>
-                setChecks((list) =>
-                  list.map((x, j) => (i === j ? { ...x, passed: v === true } : x))
-                )
-              }
-            />
-            {planWorkLabel('pass')}
-          </label>
-          <Field
-            title={planWorkLabel('result')}
-            value={checks[i].note}
-            set={(note) => setChecks((list) => list.map((x, j) => (i === j ? { ...x, note } : x)))}
-          />
-        </div>
-      ))}
-      <Button
-        size="sm"
-        disabled={disabled || checks.some((c) => !c.note.trim())}
-        onClick={() => void act({ kind: 'inspect', submission, checks })}
-      >
-        {planWorkLabel('inspect')}
-      </Button>
-    </div>
   )
 }

@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { open, rm, writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
+import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import type { z } from 'zod'
 import { taskPrompt, executionMcpArgs } from './project-execution-agent'
 import { deliverableSchema, supervisorInput, writeJournal } from './project-worker-journal'
@@ -64,7 +65,7 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
               prompt
             ]
       const child = spawnProcess({
-        program: job.agent,
+        program: await resolveCliCommandAsync(job.agent),
         args,
         cwd,
         env: { ...process.env, ORCA_TASK_CONTEXT_TOKEN: job.contextToken },

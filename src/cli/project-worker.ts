@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { spawnProcess } from '@orca/process-host'
 import { z } from 'zod'
+import { resolveExecutableCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import { readExecutionConnection } from './project-execution-agent'
 import {
   hostConnection,
@@ -18,6 +19,15 @@ import {
 } from './project-worker-journal'
 
 class HostRejected extends Error {}
+class LegacyHostProtocol extends Error {}
+async function probeHostAgents() {
+  const agents = await Promise.all(
+    jobSchema.shape.agent.options.map(async (agent) =>
+      (await resolveExecutableCommandAsync(agent)) ? agent : null
+    )
+  )
+  return { agents: agents.filter((agent) => agent !== null), checkedAt: new Date().toISOString() }
+}
 async function post(
   connection: z.infer<typeof workerConnection>,
   body: Record<string, unknown>,
@@ -30,6 +40,9 @@ async function post(
     body: JSON.stringify({ ...body, workerId: connection.workerId }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
   })
+  if (res.status === 400 && body.capabilities) {
+    throw new LegacyHostProtocol()
+  }
   if ([400, 401, 403, 404, 410].includes(res.status)) {
     throw new HostRejected(
       'Host authorization is unavailable. Check the project and use --force to pair a new connection.'
@@ -68,12 +81,20 @@ export async function runProjectWorker(cwd: string, replace = false) {
   process.once('SIGINT', interrupt)
   process.once('SIGTERM', interrupt)
   let contact = true
+  let legacy = false
+  let capabilities: Awaited<ReturnType<typeof probeHostAgents>> | undefined
   try {
     while (!stop.signal.aborted) {
       try {
+        if (
+          !legacy &&
+          (!capabilities || Date.now() - Date.parse(capabilities.checkedAt) >= 60_000)
+        ) {
+          capabilities = await probeHostAgents()
+        }
         const { job } = z
           .object({ job: jobSchema.nullable() })
-          .parse(await post(connection, { kind: 'poll' }, stop.signal))
+          .parse(await post(connection, { kind: 'poll', capabilities }, stop.signal))
         if (!contact) {
           process.stderr.write('Execution host reconnected.\n')
         }
@@ -111,6 +132,11 @@ export async function runProjectWorker(cwd: string, replace = false) {
       } catch (error) {
         if (stop.signal.aborted) {
           break
+        }
+        if (error instanceof LegacyHostProtocol) {
+          capabilities = undefined
+          legacy = true
+          continue
         }
         if (error instanceof HostRejected) {
           throw error

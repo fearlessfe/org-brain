@@ -30,6 +30,7 @@ const ClaimsSchema = z.object({
 
 export type IdentityConfig = z.infer<typeof ConfigSchema>
 export interface IdentityVerifier {
+  directory?: ReturnType<typeof createAccountDirectory>
   verifyAccessToken(token: string): Promise<Result<Identity>>
 }
 
@@ -70,7 +71,8 @@ export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityV
     if (!directory) return true
     let lookup = pending.get(subject)
     if (!lookup) {
-      lookup = directory(subject, new AbortController().signal)
+      lookup = directory
+        .get(subject, new AbortController().signal)
         .then((account) => account.status === 'active')
         .finally(() => pending.delete(subject))
       pending.set(subject, lookup)
@@ -78,6 +80,7 @@ export function createSupabaseIdentityVerifier(input: IdentityConfig): IdentityV
     return lookup
   }
   return {
+    directory,
     async verifyAccessToken(token) {
       if (token.length > 8192 || !token) return unauthenticated()
       try {

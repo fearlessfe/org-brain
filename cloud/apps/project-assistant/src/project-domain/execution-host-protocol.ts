@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto'
 import {
+  HostCapabilitiesSchema,
+  ExecutionAgentSchema,
   IdentitySchema,
   PlanIdSchema,
   ProjectIdSchema,
@@ -17,7 +19,9 @@ import { activeAttempt, executionAccess, hostDigest } from './execution-access.j
 const id = z.string().uuid()
 const worker = z.object({ workerId: id }).strict()
 const hostAction = z.discriminatedUnion('kind', [
-  worker.extend({ kind: z.literal('poll') }).strict(),
+  worker
+    .extend({ kind: z.literal('poll'), capabilities: HostCapabilitiesSchema.optional() })
+    .strict(),
   worker
     .extend({ kind: z.literal('observe'), runId: id, verdict: z.enum(['live', 'unverifiable']) })
     .strict(),
@@ -37,7 +41,7 @@ const runRow = z.object({
   id,
   plan_id: PlanIdSchema,
   attempt: z.number(),
-  agent: z.enum(['codex', 'claude', 'kimi']),
+  agent: ExecutionAgentSchema,
   actor: id,
   phase: z.string(),
   context_digest: z.string().nullable(),
@@ -72,9 +76,15 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
         const project = await requireProject({ client, identity: owner, projectId, write: true })
         if (project.owner !== owner.subject) fail('not-found')
         const bind = await client.query(
-          `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp()
+          `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
+      capabilities=CASE WHEN $3 THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
-          [digest, action.workerId]
+          [
+            digest,
+            action.workerId,
+            action.kind === 'poll',
+            action.kind === 'poll' ? (action.capabilities ?? null) : null
+          ]
         )
         if (!bind.rowCount) fail('not-found')
         if (action.kind === 'poll') {

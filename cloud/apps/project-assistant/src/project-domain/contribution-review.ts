@@ -2,11 +2,13 @@ import {
   ContributionReviewOperations as ops,
   type ContributionAction,
   type Identity,
+  type MemberTarget,
   type OperationInput,
   type PlanId,
   type ProjectId,
   type Subject
 } from '@orca-cloud/project-assistant-contract'
+import type { AccountDirectory } from '../identity/account-directory.js'
 import type { Pool, PoolClient } from 'pg'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
@@ -144,18 +146,32 @@ async function expireExecutorAccess(
     [projectId, subject, planId ?? null]
   )
 }
+async function resolveInvite(target: MemberTarget, directory?: AccountDirectory) {
+  if ('subject' in target) return target.subject
+  if (!directory) fail('unsupported-capability')
+  const subject = await directory.findByEmail(target.email)
+  if (!subject) fail('not-found')
+  return subject
+}
 async function prepareWrite(
   client: PoolClient,
   identity: Identity,
   access: Access,
-  action: ContributionAction
+  action: ContributionAction,
+  directory?: AccountDirectory
 ) {
   if (action.kind === 'rate') return ratingWrite(client, identity, access, action)
   if (action.kind === 'dispute' || action.kind === 'resolve')
     return revisionWrite(client, identity, access, action)
   if (identity.subject !== access.owner) fail('not-found')
-  if (action.kind === 'add-member')
-    return () => grantRoomMember(client, access.projectId, access.roomId, action.subject)
+  if (action.kind === 'add-member' || action.kind === 'add-member-by-email')
+    return async () =>
+      grantRoomMember(
+        client,
+        access.projectId,
+        access.roomId,
+        await resolveInvite(action, directory)
+      )
   if (action.kind === 'revoke-member') {
     if (action.subject === access.owner) fail('invalid-input')
     return async () => {
@@ -186,7 +202,7 @@ async function prepareWrite(
   }
 }
 
-export function createContributionDomain(pool: Pool) {
+export function createContributionDomain(pool: Pool, directory?: AccountDirectory) {
   function transact<T>(run: (client: PoolClient) => Promise<T>) {
     return domainResult(() => domainTransaction(pool, run))
   }
@@ -210,7 +226,12 @@ export function createContributionDomain(pool: Pool) {
           response: ops.shareProjectRoom.output,
           authorizeReplay: async () => {},
           execute: async () => {
-            await grantRoomMember(client, project.id, input.conversationId, input.subject)
+            await grantRoomMember(
+              client,
+              project.id,
+              input.conversationId,
+              await resolveInvite(input, directory)
+            )
             await recordProjectChange({ client, projectId: project.id, kind: 'conversation' })
             return { ok: true }
           }
@@ -253,7 +274,7 @@ export function createContributionDomain(pool: Pool) {
       transact(async (client) => {
         const input = parseCommand(ops.updateContributionReview.input, raw)
         const access = await scopeOf(client, identity, input, true)
-        const write = await prepareWrite(client, identity, access, input.action)
+        const write = await prepareWrite(client, identity, access, input.action, directory)
         return withOperationReceipt({
           client,
           subject: identity.subject,

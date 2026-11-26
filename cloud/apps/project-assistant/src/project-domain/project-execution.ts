@@ -64,11 +64,14 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
         const input = ops.listExecutionHosts.input.parse(raw)
         await requireProject({ client, identity, projectId: input.projectId })
         const result = await client.query(
-          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? ',capabilities' : ''}
         FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() ORDER BY label,id`,
           [input.projectId]
         )
-        return ops.listExecutionHosts.output.parse({ hosts: result.rows })
+        return ops.listExecutionHosts.output.parse({
+          hosts: result.rows,
+          ...(input.includeCapabilities && { canReassign: true })
+        })
       }),
     dispatchPlanExecution: ({ identity, input: raw }: Input<'dispatchPlanExecution'>) =>
       tx(async (client) => {
@@ -87,8 +90,10 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
             if (!work || work.revision !== input.expectedRevision)
               fail('version-conflict', work?.revision)
             const host = await client.query(
-              'SELECT 1 FROM project_assistant.execution_hosts WHERE id=$1 AND project_id=$2 AND NOT revoked AND expires_at>clock_timestamp()',
-              [input.hostId, project.id]
+              `SELECT capabilities IS NULL OR (capabilities->'agents') ? $3 AS supported
+                 FROM project_assistant.execution_hosts
+                 WHERE id=$1 AND project_id=$2 AND NOT revoked AND expires_at>clock_timestamp()`,
+              [input.hostId, project.id, input.agent]
             )
             if (!host.rowCount) fail('not-found')
             const old = (
@@ -97,11 +102,24 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
                 [input.planId, work.attempt]
               )
             ).rows[0]
-            if (old) {
+            if (input.replaceRunId) {
+              if (old?.id !== input.replaceRunId) fail('version-conflict', work.revision)
+              const ended = await client.query(
+                `UPDATE project_assistant.execution_runs r SET phase='failed',verdict='unverifiable',
+                   evidence='Reassigned by the executor',context_digest=NULL
+                 FROM project_assistant.execution_hosts h WHERE r.id=$1 AND r.host_id=h.id
+                   AND (r.phase='queued' OR (r.phase IN ('claimed','running') AND
+                     (r.verdict='unverifiable' OR h.revoked OR h.expires_at<=clock_timestamp()
+                      OR r.last_observed<clock_timestamp()-interval '30 seconds')))`,
+                [input.replaceRunId]
+              )
+              if (!ended.rowCount) fail('version-conflict', work.revision)
+            } else if (old) {
               if (old.host_id !== input.hostId || old.agent !== input.agent)
                 fail('version-conflict', work.revision)
               return { runId: z.string().uuid().parse(old.id) }
             }
+            if (!host.rows[0]?.supported) fail('unsupported-capability')
             const runId = randomUUID()
             await client.query(
               `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase)

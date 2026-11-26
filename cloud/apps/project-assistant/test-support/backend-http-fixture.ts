@@ -44,7 +44,13 @@ export async function fixtureToken(secret: string, subject: string) {
     .sign(new TextEncoder().encode(secret))
 }
 
-export async function createBackendHttpFixture() {
+export async function createBackendHttpFixture(
+  options: {
+    owner?: string
+    directoryUsers?: { id: string; email: string }[]
+  } = {}
+) {
+  const directoryKey = randomBytes(32).toString('hex')
   const database = await createTestDatabase()
   const memory = await createOfficialMemoryHttpFixture()
   const requests: Array<{ path: string; body: unknown; raw: string }> = []
@@ -57,6 +63,34 @@ export async function createBackendHttpFixture() {
   let workerFailed = false
   let mode: 'complete' | 'length' | 'hang' = 'complete'
   const upstream = createServer(async (request, response) => {
+    if (
+      options.directoryUsers &&
+      request.method === 'GET' &&
+      request.url?.startsWith('/auth/v1/admin/users')
+    ) {
+      if (
+        request.headers.authorization !== `Bearer ${directoryKey}` ||
+        request.headers.apikey !== directoryKey
+      ) {
+        response.writeHead(403).end('{}')
+        return
+      }
+      const url = new URL(request.url, 'http://localhost')
+      const users = options.directoryUsers.map((user) => ({
+        ...user,
+        email_confirmed_at: '2020-01-01T00:00:00Z'
+      }))
+      if (url.pathname === '/auth/v1/admin/users') {
+        const filter = url.searchParams.get('filter')
+        response.end(
+          JSON.stringify({ users: users.filter((user) => filter && user.email.includes(filter)) })
+        )
+      } else {
+        const user = users.find((user) => url.pathname === '/auth/v1/admin/users/' + user.id)
+        response.writeHead(user ? 200 : 404).end(JSON.stringify(user ?? {}))
+      }
+      return
+    }
     const chunks: Buffer[] = []
     for await (const chunk of request)
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
@@ -122,7 +156,7 @@ export async function createBackendHttpFixture() {
   if (!address || typeof address === 'string') throw new Error('Expected fixture listener')
   const upstreamUrl = `http://127.0.0.1:${address.port}`
   const secret = randomBytes(32).toString('hex'),
-    subject = randomUUID()
+    subject = options.owner ?? randomUUID()
   let base = ''
   const transport: typeof fetch = (input, init) => {
     const url = new URL(String(input))
@@ -137,6 +171,10 @@ export async function createBackendHttpFixture() {
   })
   const environment = {
     ...fixtureEnvironment(database.runtimeUrl, secret),
+    ...(options.directoryUsers && {
+      PROJECT_ASSISTANT_AUTH_DIRECTORY_URL: upstreamUrl + '/auth/v1',
+      PROJECT_ASSISTANT_AUTH_DIRECTORY_API_KEY: directoryKey
+    }),
     PROJECT_ASSISTANT_ANTHROPIC_API_KEY: 'fixture-key',
     PROJECT_ASSISTANT_MODEL: MODEL,
     PROJECT_ASSISTANT_ANTHROPIC_BASE_URL: 'https://model.fixture.invalid/v1',

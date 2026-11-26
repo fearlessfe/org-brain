@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  MEMBER_LABELS_HEADER,
   OperationSchemas,
   type ProjectAssistantBridge,
   type Result
@@ -47,6 +48,7 @@ export function createProjectAssistantClient(input: {
             kind: 'api',
             path: `${API_PREFIX}/operations/${name}`,
             body,
+            ...(name === 'getContributionReview' && { headers: { [MEMBER_LABELS_HEADER]: '1' } }),
             token: session.accessToken,
             signal: ticket.signal
           })

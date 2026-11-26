@@ -14,7 +14,7 @@ export function authenticatedOperationRoutes(authBoundary: MiddlewareHandler<Aut
   function route<Input, Output>(
     operation: keyof typeof OperationSchemas,
     schema: ZodType<Input>,
-    run: (args: { identity: Identity; input: Input }) => Promise<Result<Output>>
+    run: (args: { identity: Identity; input: Input }, request: Request) => Promise<Result<Output>>
   ) {
     app.post(`${API_PREFIX}/operations/${operation}`, authBoundary, async (c) => {
       const body: unknown = await c.req.json().catch(() => undefined)
@@ -25,7 +25,7 @@ export function authenticatedOperationRoutes(authBoundary: MiddlewareHandler<Aut
           400
         )
       }
-      const result = await run({ identity: c.get('identity'), input: parsed.data })
+      const result = await run({ identity: c.get('identity'), input: parsed.data }, c.req.raw)
       return result.kind === 'ok'
         ? c.json(result.value)
         : c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])

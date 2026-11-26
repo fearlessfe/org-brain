@@ -116,6 +116,15 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             (await f.call('getPlanExecution', { planId: plan.id })).body
           ).runs
         expect(await runs()).toMatchObject([{ phase: 'running', verdict: 'live' }])
+        expect(
+          (
+            await f.call('dispatchPlanExecution', {
+              ...dispatch,
+              requestId: randomUUID(),
+              replaceRunId: runId
+            })
+          ).status
+        ).toBe(409)
         await f.database.pool.query(
           "UPDATE project_assistant.execution_runs SET last_observed=clock_timestamp()-interval '1 minute' WHERE id=$1",
           [runId]
@@ -228,6 +237,42 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(409)
         expect(await (await hostCall({ kind: 'poll' })).json()).toEqual({ job: null })
 
+        const capabilities = { agents: ['codex'], checkedAt: '2026-11-26T01:00:00.000Z' }
+        await hostCall({ kind: 'poll', capabilities })
+        expect((await f.call('listExecutionHosts', { projectId: project.id })).body).toEqual({
+          hosts: [{ id: host.hostId, label: 'Test host', lastSeen: expect.any(String) }]
+        })
+        expect(
+          (await f.call('listExecutionHosts', { projectId: project.id, includeCapabilities: true }))
+            .body
+        ).toMatchObject({ canReassign: true, hosts: [{ capabilities }] })
+        const reassign = {
+          ...dispatch,
+          expectedRevision: revision,
+          replaceRunId: oldJob.runId,
+          requestId: randomUUID()
+        }
+        expect((await f.call('dispatchPlanExecution', { ...reassign, agent: 'kimi' })).status).toBe(
+          501
+        )
+        const [reassigned, replay] = await Promise.all([
+          f.call('dispatchPlanExecution', reassign),
+          f.call('dispatchPlanExecution', reassign)
+        ])
+        expect(reassigned.status).toBe(200)
+        expect(replay).toEqual(reassigned)
+        expect(
+          (await f.call('dispatchPlanExecution', { ...reassign, requestId: randomUUID() })).status
+        ).toBe(409)
+        expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(409)
+        const newRun = OperationSchemas.dispatchPlanExecution.output.parse(reassigned.body)
+        expect((await (await hostCall({ kind: 'poll', capabilities })).json()).job.runId).toBe(
+          newRun.runId
+        )
+        expect(
+          (await hostCall({ kind: 'fail', runId: newRun.runId, evidence: 'Attempt ended' })).status
+        ).toBe(200)
+
         await f.call('submitTurn', {
           requestId: randomUUID(),
           conversationId: room.id,
@@ -275,6 +320,25 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             .status
         ).toBe(200)
         expect((await hostCall({ kind: 'poll' })).status).toBe(404)
+        const replacementHost = OperationSchemas.pairExecutionHost.output.parse(
+          (await f.call('pairExecutionHost', { projectId: project.id, label: 'Replacement host' }))
+            .body
+        )
+        const resumed = await f.call('dispatchPlanExecution', {
+          planId: another.id,
+          expectedRevision: actions.length,
+          agent: 'codex',
+          hostId: replacementHost.hostId,
+          replaceRunId: queued.runId,
+          requestId: randomUUID()
+        })
+        expect(resumed.status).toBe(200)
+        expect((await f.call('getPlanExecution', { planId: another.id })).body).toMatchObject({
+          runs: [
+            { hostId: replacementHost.hostId, phase: 'queued' },
+            { runId: queued.runId, phase: 'failed', verdict: 'unverifiable' }
+          ]
+        })
       } finally {
         await f.close()
       }

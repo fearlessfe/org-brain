@@ -16,6 +16,7 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
   electronApp
 }, info) => {
   const page = await electronApp.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
   const account = page.getByRole('region', { name: 'Workspace account' })
   await account.getByLabel('Email', { exact: true }).fill('question@example.test')
@@ -79,18 +80,28 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
     })
     await copy.click()
     await expect(tab.getByRole('status')).toContainText('Connection copied')
-    await tab.getByLabel('Deliverable or link').fill(approved ? 'v2' : 'v1')
+    await tab
+      .getByLabel('Deliverable or link')
+      .fill(approved ? 'https://example.test/releases/v2/report' : 'v1')
     await tab
       .getByLabel('Verification evidence')
       .fill(approved ? 'Expiry regression test' : 'Happy path test')
     await tab.getByRole('button', { name: 'Submit deliverable' }).click()
+    await tab.getByRole('button', { name: 'Review delivery' }).click()
+    const acceptance = page.getByRole('dialog', { name: 'Review delivery' })
+    await expect(acceptance).toContainText(approved ? 'Expiry regression test' : 'Happy path test')
     if (approved) {
-      await tab.getByRole('checkbox', { name: 'Passed' }).check()
+      await expect(
+        acceptance.getByRole('link', { name: 'https://example.test/releases/v2/report' })
+      ).toHaveAttribute('href', 'https://example.test/releases/v2/report')
+      await acceptance.getByRole('checkbox', { name: 'Passed' }).check()
     }
-    await tab
+    await acceptance
       .getByLabel('Finding for this criterion')
       .fill(approved ? 'Expiry enforced' : 'Expired code accepted')
-    await tab.getByRole('button', { name: 'Record acceptance' }).click()
+    await acceptance
+      .getByRole('button', { name: approved ? 'Accept delivery' : 'Request rework' })
+      .click()
   }
   await expect(tab.getByText(/Accepted · v1/)).toBeVisible()
   await expect(tab.getByText('Expired code accepted', { exact: false })).toBeVisible()

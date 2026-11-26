@@ -1,7 +1,9 @@
 import { useId, useState } from 'react'
 import {
   SubjectSchema,
+  MemberEmailSchema,
   type Subject,
+  type MemberTarget,
   type OperationOutput
 } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
@@ -17,26 +19,32 @@ export function MemberInput({
   submit
 }: {
   disabled: boolean
-  submit: (subject: string) => Promise<boolean>
+  submit: (target: MemberTarget) => Promise<boolean>
 }) {
   const id = useId()
   const [text, setText] = useState('')
   const [added, setAdded] = useState(false)
   const subject = SubjectSchema.safeParse(text.trim())
+  const email = MemberEmailSchema.safeParse(text)
+  const target = subject.success
+    ? { subject: subject.data }
+    : email.success
+      ? { email: email.data }
+      : null
   return (
     <form
       className="space-y-2"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (subject.success && (await submit(subject.data))) {
+        if (target && (await submit(target))) {
           setText('')
           setAdded(true)
         }
       }}
     >
       <div className="space-y-1">
-        <Label htmlFor={id}>{teamWorkLabel('accountId')}</Label>
-        <p className="text-xs text-muted-foreground">{teamWorkLabel('accountHelp')}</p>
+        <Label htmlFor={id}>{teamWorkLabel('memberAddress')}</Label>
+        <p className="text-xs text-muted-foreground">{teamWorkLabel('memberAddressHelp')}</p>
         <Input
           id={id}
           value={text}
@@ -45,11 +53,11 @@ export function MemberInput({
             setAdded(false)
           }}
           required
-          maxLength={36}
-          aria-invalid={!!text && !subject.success}
+          maxLength={254}
+          aria-invalid={!!text && !target}
         />
       </div>
-      <Button size="sm" variant="outline" type="submit" disabled={disabled || !subject.success}>
+      <Button size="sm" variant="outline" type="submit" disabled={disabled || !target}>
         {teamWorkLabel('addMember')}
       </Button>
       {added && <p role="status">{teamWorkLabel('memberAdded')}</p>}
@@ -58,9 +66,13 @@ export function MemberInput({
 }
 export function actorLabel(actor: string, state: AssistantState) {
   const session = state.session.kind === 'ready' ? state.session.value : null
+  const names =
+    state.contributionReview.kind === 'ready'
+      ? state.contributionReview.value.memberLabels
+      : undefined
   return session?.kind === 'signed-in' && actor === session.subject
     ? `${session.email} (${teamWorkLabel('you')})`
-    : actor
+    : (names?.[actor] ?? actor)
 }
 export function TeamMembership({
   state,
@@ -96,7 +108,14 @@ export function TeamMembership({
         {owner && state.selectedProject?.status === 'active' && (
           <MemberInput
             disabled={disabled}
-            submit={(subject) => store.mutatePlan(planId, { kind: 'add-member', subject })}
+            submit={(target) =>
+              store.mutatePlan(
+                planId,
+                'subject' in target
+                  ? { kind: 'add-member', ...target }
+                  : { kind: 'add-member-by-email', ...target }
+              )
+            }
           />
         )}
         <ul>

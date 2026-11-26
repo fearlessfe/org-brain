@@ -2,6 +2,7 @@ import { useIntlLocale } from '@/i18n/use-translate'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantSourceButton } from './AssistantContext'
+import { DeliverableText } from './PlanDeliverable'
 import { planWorkLabel } from './plan-work-labels'
 
 export function PlanWorkActivity({
@@ -35,10 +36,12 @@ export function PlanWorkActivity({
       )}
       {a.kind === 'submit' && (
         <>
-          <p>
-            #{event.revision} · {a.artifact}
+          <p className="whitespace-pre-wrap break-words">
+            #{event.revision} · <DeliverableText text={a.artifact} />
           </p>
-          <p>{a.evidence}</p>
+          <p className="whitespace-pre-wrap break-words">
+            <DeliverableText text={a.evidence} />
+          </p>
         </>
       )}
       {a.kind === 'inspect' && (

@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline/promises'
 import { spawnProcess } from '@orca/process-host'
+import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import { z } from 'zod'
 import { AcpJsonRpcPeer } from '../main/acp/transport/acp-json-rpc-peer'
 import { AcpRpcError } from '../main/acp/transport/acp-errors'
@@ -18,7 +19,7 @@ export async function runKimiTask(
   unattended?: { onText: (text: string) => void; onStarted: () => void }
 ) {
   const child = spawnProcess({
-    program: 'kimi',
+    program: await resolveCliCommandAsync('kimi'),
     args: ['acp'],
     cwd,
     stdio: 'pipe'

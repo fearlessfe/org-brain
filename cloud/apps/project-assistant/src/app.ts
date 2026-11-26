@@ -55,7 +55,14 @@ export function createApp(backend?: ProjectAssistantBackend) {
     app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
     app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))
     app.route('/', executionHostRoutes(backend.execution))
-    app.route('/', createContributionRoutes({ domain: backend.contributions, authBoundary }))
+    app.route(
+      '/',
+      createContributionRoutes({
+        domain: backend.contributions,
+        directory: backend.verifier.directory,
+        authBoundary
+      })
+    )
     app.route(
       '/',
       createPlanRoutes({ domain: backend.plans, execution: backend.execution, authBoundary })

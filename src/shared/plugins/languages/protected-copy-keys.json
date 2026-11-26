@@ -1529,6 +1529,23 @@
     "profileState.writeFailure.okButton",
     "profileState.writeFailure.safeDetail",
     "profileState.writeFailure.title",
+    "projectAssistant.acceptDelivery",
+    "projectAssistant.agentAvailabilityUnknown",
+    "projectAssistant.agentCheckTime",
+    "projectAssistant.conflict",
+    "projectAssistant.currentVersion",
+    "projectAssistant.deliveryRevision",
+    "projectAssistant.deliveryUnavailable",
+    "projectAssistant.dispatchPlanVersion",
+    "projectAssistant.endRunAndReassign",
+    "projectAssistant.loading",
+    "projectAssistant.noInstalledAgents",
+    "projectAssistant.reassignRunNotice",
+    "projectAssistant.reassignTask",
+    "projectAssistant.reload",
+    "projectAssistant.requestRework",
+    "projectAssistant.reviewDelivery",
+    "projectAssistant.unavailable",
     "quitAndStopAllSessions.cancel",
     "quitAndStopAllSessions.confirm",
     "quitAndStopAllSessions.detail",
@@ -1846,6 +1863,8 @@
     "worktree.setupTrust.runOnce"
   ],
   "prefixes": [
-    "bots.access."
+    "bots.access.",
+    "projectAssistant.planWork.",
+    "projectAssistant.teamWork."
   ]
 }
