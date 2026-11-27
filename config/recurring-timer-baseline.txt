@@ -4,6 +4,7 @@
 # This is a RATCHET: counts may only go DOWN.
 # Prune after removing intervals: pnpm check:recurring-timer-ratchet --prune
 1 src/cli/orchestration/messages/check-keepalive.ts
+1 src/cli/project-worker-supervisor.ts # why: 3 s liveness heartbeat file for active worker job, cleared when the job finishes
 1 src/cli/runtime/serve/updates/mac-app-update-bundle.ts
 1 src/cli/runtime/serve/supervision/serve-supervised-service.ts
 1 src/main/agent-hooks/server/server-opencode-binder.ts
@@ -48,6 +49,7 @@
 1 src/main/plugins/catalog/plugin-kill-list-service.ts
 1 src/main/plugins/installation/plugin-git-repository.ts
 1 src/main/plugins/development/plugin-service-housekeeping.ts
+1 src/main/project-assistant/realtime-channel.ts # why: 25 s Phoenix WebSocket protocol heartbeat while private channel is open, cleared on close
 1 src/main/rate-limits/service/service-polling.ts
 1 src/main/remote-policies/release-asset-policy-live-update.ts
 1 src/main/runtime/agent-state-rules/agent-state-rules-live-update.ts

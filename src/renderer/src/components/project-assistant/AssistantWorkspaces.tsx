@@ -1,3 +1,4 @@
+import { CheckoutDefaultsEditor } from './ExecutionCheckoutFields'
 import { ChevronDown, Plus } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useId, useRef, useState } from 'react'
@@ -15,7 +16,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { AssistantRooms } from './AssistantRooms'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
@@ -27,6 +28,7 @@ export function AssistantWorkspaces({
   store: ProjectAssistantStore
   state: AssistantState
 }) {
+  const t = useTranslate()
   const id = useId()
   const [creating, setCreating] = useState<'workspace' | 'room' | null>(null)
   const [roomProjectId, setRoomProjectId] = useState(state.projectId)
@@ -42,8 +44,8 @@ export function AssistantWorkspaces({
   const nameInput = useRef<HTMLInputElement>(null)
   const busy = state.pending !== null
   const selected = state.selectedProject
-  const newRoomLabel = translate('projectAssistant.newRoom', 'New room')
-  const newWorkspaceLabel = translate('projectAssistant.newWorkspace', 'New workspace')
+  const newRoomLabel = t('projectAssistant.newRoom', 'New room')
+  const newWorkspaceLabel = t('projectAssistant.newWorkspace', 'New workspace')
   const beginCreating = (kind: 'workspace' | 'room') => {
     setName('')
     setCreating(kind)
@@ -56,7 +58,7 @@ export function AssistantWorkspaces({
   return (
     <aside
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scrollbar-sleek p-3"
-      aria-label={translate('projectAssistant.title', 'Workspaces')}
+      aria-label={t('projectAssistant.title', 'Workspaces')}
     >
       <div className="flex items-center gap-2">
         <DropdownMenu>
@@ -65,12 +67,11 @@ export function AssistantWorkspaces({
               variant="ghost"
               size="sm"
               className="min-w-0 flex-1 justify-between"
-              aria-label={translate('projectAssistant.switchWorkspace', 'Switch workspace')}
+              aria-label={t('projectAssistant.switchWorkspace', 'Switch workspace')}
               aria-describedby={`${id}-workspace`}
             >
               <span id={`${id}-workspace`} className="truncate">
-                {selected?.name ??
-                  translate('projectAssistant.selectWorkspace', 'Select workspace')}
+                {selected?.name ?? t('projectAssistant.selectWorkspace', 'Select workspace')}
               </span>
               <ChevronDown className="size-4 text-muted-foreground" />
             </Button>
@@ -110,7 +111,7 @@ export function AssistantWorkspaces({
                       <span className="truncate">{project.name}</span>
                       {project.status === 'archived' && (
                         <span className="text-muted-foreground">
-                          {translate('projectAssistant.archived', 'Archived')}
+                          {t('projectAssistant.archived', 'Archived')}
                         </span>
                       )}
                     </DropdownMenuRadioItem>
@@ -122,7 +123,7 @@ export function AssistantWorkspaces({
                       void store.loadProjects(true)
                     }}
                   >
-                    {translate('projectAssistant.loadMore', 'Load more')}
+                    {t('projectAssistant.loadMore', 'Load more')}
                   </DropdownMenuItem>
                 )}
               </>
@@ -171,8 +172,8 @@ export function AssistantWorkspaces({
           <div className="space-y-2">
             <Label htmlFor={`${id}-name`}>
               {creating === 'workspace'
-                ? translate('projectAssistant.workspaceName', 'Workspace name')
-                : translate('projectAssistant.roomName', 'Room name')}
+                ? t('projectAssistant.workspaceName', 'Workspace name')
+                : t('projectAssistant.roomName', 'Room name')}
             </Label>
             <Input
               ref={nameInput}
@@ -186,10 +187,10 @@ export function AssistantWorkspaces({
           </div>
           <div className="flex gap-2">
             <Button type="submit" disabled={busy || !name.trim()}>
-              {translate('projectAssistant.create', 'Create')}
+              {t('projectAssistant.create', 'Create')}
             </Button>
             <Button variant="ghost" type="button" disabled={busy} onClick={closeForm}>
-              {translate('projectAssistant.cancel', 'Cancel')}
+              {t('projectAssistant.cancel', 'Cancel')}
             </Button>
           </div>
         </form>
@@ -204,10 +205,7 @@ export function AssistantWorkspaces({
           page.items.length === 0 &&
           !creating && (
             <AssistantEmpty>
-              {translate(
-                'projectAssistant.noWorkspaces',
-                'Create a workspace to start a conversation.'
-              )}
+              {t('projectAssistant.noWorkspaces', 'Create a workspace to start a conversation.')}
             </AssistantEmpty>
           )
         }
@@ -216,7 +214,7 @@ export function AssistantWorkspaces({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              {translate('projectAssistant.conversations', 'Conversations')}
+              {t('projectAssistant.conversations', 'Conversations')}
             </span>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -254,6 +252,7 @@ export function AssistantWorkspaceHeader({
   store: ProjectAssistantStore
   busy: boolean
 }) {
+  const t = useTranslate()
   const id = useId()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(project.name)
@@ -272,7 +271,7 @@ export function AssistantWorkspaceHeader({
                 setEditing(!editing)
               }}
             >
-              {translate('projectAssistant.rename', 'Rename')}
+              {t('projectAssistant.rename', 'Rename')}
             </Button>
             <Button
               variant="outline"
@@ -285,18 +284,28 @@ export function AssistantWorkspaceHeader({
               }}
             >
               {project.status === 'active'
-                ? translate('projectAssistant.archive', 'Archive workspace')
-                : translate('projectAssistant.restoreWorkspace', 'Restore workspace')}
+                ? t('projectAssistant.archive', 'Archive workspace')
+                : t('projectAssistant.restoreWorkspace', 'Restore workspace')}
             </Button>
           </>
         )}
       </div>
+      {owner && project.checkout !== undefined && project.status === 'active' && (
+        <CheckoutDefaultsEditor
+          key={project.id + JSON.stringify(project.checkout)}
+          saved={project.checkout ?? null}
+          effective={project.checkout ?? {}}
+          title={t('projectAssistant.workspaceCheckout', 'Workspace repository and base branch')}
+          busy={busy}
+          save={(checkout) => store.updateProject(project, { kind: 'checkout', checkout })}
+        />
+      )}
       {project.description && (
         <p className="text-sm text-muted-foreground">{project.description}</p>
       )}
       {project.status === 'archived' && (
         <p role="status" className="text-sm text-muted-foreground">
-          {translate(
+          {t(
             'projectAssistant.readOnly',
             'This workspace is archived. Restore it to make changes.'
           )}
@@ -313,9 +322,7 @@ export function AssistantWorkspaceHeader({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor={id}>
-              {translate('projectAssistant.workspaceName', 'Workspace name')}
-            </Label>
+            <Label htmlFor={id}>{t('projectAssistant.workspaceName', 'Workspace name')}</Label>
             <Input
               id={id}
               required
@@ -325,10 +332,10 @@ export function AssistantWorkspaceHeader({
             />
           </div>
           <Button type="submit" disabled={busy || !name.trim()}>
-            {translate('projectAssistant.save', 'Save')}
+            {t('projectAssistant.save', 'Save')}
           </Button>
           <Button variant="ghost" type="button" onClick={() => setEditing(false)}>
-            {translate('projectAssistant.cancel', 'Cancel')}
+            {t('projectAssistant.cancel', 'Cancel')}
           </Button>
         </form>
       )}

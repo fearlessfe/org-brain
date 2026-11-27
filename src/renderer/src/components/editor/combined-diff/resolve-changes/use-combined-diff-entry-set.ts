@@ -111,7 +111,7 @@ export function useCombinedDiffEntrySet({
         compareVersion: file.branchCompare?.compareVersion ?? null,
         commitVersion: file.commitCompare?.compareVersion ?? null,
         compare:
-          isBranchMode && branchCompare
+          (isBranchMode || isAllMode) && branchCompare
             ? {
                 baseOid: branchCompare.baseOid,
                 headOid: branchCompare.headOid,
@@ -142,6 +142,7 @@ export function useCombinedDiffEntrySet({
       file.combinedAreaFilter,
       file.commitCompare?.compareVersion,
       file.diffSource,
+      isAllMode,
       isBranchMode,
       isCommitMode
     ]

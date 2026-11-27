@@ -53,6 +53,40 @@ export const WorkActionSchema = z.discriminatedUnion('kind', [
     })
     .strict()
 ])
+const gitOid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+export const DeliveryReviewUrlSchema = z
+  .string()
+  .max(2048)
+  .url()
+  .refine((value) => {
+    try {
+      const url = new URL(value)
+      return (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        /\/(?:pull|pulls|pull-requests|pullrequest|merge_requests)\/[1-9]\d*\/?$/i.test(
+          url.pathname
+        )
+      )
+    } catch {
+      return false
+    }
+  })
+export const GitDeliverySchema = z
+  .object({
+    worktreePath: z.string().min(1).max(4096),
+    baseSha: gitOid,
+    headSha: gitOid,
+    branch: z.string().min(1).max(1024).nullable(),
+    hasUncommittedChanges: z.boolean(),
+    reviewUrl: DeliveryReviewUrlSchema.optional()
+  })
+  .strict()
+export type GitDelivery = z.infer<typeof GitDeliverySchema>
+
 const workEvent = z
   .object({
     revision: VersionSchema.min(1),
@@ -60,6 +94,7 @@ const workEvent = z
     actor: SubjectSchema,
     at: TimestampSchema,
     executionContextVersion: VersionSchema.nullable(),
+    gitDelivery: GitDeliverySchema.nullish(),
     action: WorkActionSchema
   })
   .strict()
@@ -90,7 +125,12 @@ export const PlanWorkOperations = {
       .strict()
   },
   getPlanWork: {
-    input: focus.extend({ before: VersionSchema.min(1).optional() }).strict(),
+    input: focus
+      .extend({
+        before: VersionSchema.min(1).optional(),
+        includeGitDelivery: z.literal(true).optional()
+      })
+      .strict(),
     output: workPage
   },
   updatePlanWork: {

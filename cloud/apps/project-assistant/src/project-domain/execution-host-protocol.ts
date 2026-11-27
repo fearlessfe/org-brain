@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import {
+  ReworkStartSchema,
+  GitDeliverySchema,
   HostCapabilitiesSchema,
   ExecutionAgentSchema,
   IdentitySchema,
@@ -28,6 +31,7 @@ const hostAction = z.discriminatedUnion('kind', [
   worker
     .extend({
       kind: z.literal('complete'),
+      gitDelivery: GitDeliverySchema.optional(),
       runId: id,
       artifact: z.string().trim().min(1).max(4000),
       evidence: z.string().trim().min(1).max(4000)
@@ -46,6 +50,8 @@ const runRow = z.object({
   phase: z.string(),
   context_digest: z.string().nullable(),
   verdict: z.string(),
+  rework_start: ReworkStartSchema.nullable(),
+  git_delivery: GitDeliverySchema.nullable(),
   artifact: z.string().nullable(),
   evidence: z.string().nullable()
 })
@@ -99,6 +105,14 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           )
           if (!rows.rows[0]) return { job: null }
           const r = runRow.parse(rows.rows[0])
+          if (r.rework_start && !action.capabilities?.rework) {
+            await client.query(
+              "UPDATE project_assistant.execution_runs SET phase='failed', verdict='unverifiable', evidence='This host requires an updated Orca worker to resume the task.', context_digest=NULL WHERE id=$1",
+              [r.id]
+            )
+            await notify(client, projectId)
+            return { job: null }
+          }
           const actor = IdentitySchema.parse({ ...owner, subject: r.actor })
           try {
             await executionAccess(client, actor, r.plan_id, true)
@@ -123,7 +137,15 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             )
             await notify(client, projectId)
           }
-          return { job: { runId: r.id, agent: r.agent, contextToken } }
+          return {
+            job: {
+              runId: r.id,
+              agent: r.agent,
+              contextToken,
+              supportsGitDelivery: true,
+              ...(r.rework_start && { start: r.rework_start })
+            }
+          }
         }
         const row = (
           await client.query(
@@ -140,7 +162,8 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             (action.kind === 'complete' &&
               r.phase === 'submitted' &&
               r.artifact === action.artifact &&
-              r.evidence === action.evidence) ||
+              r.evidence === action.evidence &&
+              isDeepStrictEqual(r.git_delivery, action.gitDelivery ?? null)) ||
             (action.kind === 'fail' && r.phase === 'failed' && r.evidence === action.evidence)
           )
             return { ack: true }
@@ -184,8 +207,8 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           })
         })
         await client.query(
-          "UPDATE project_assistant.execution_runs SET phase='submitted',verdict='exited',artifact=$2,evidence=$3,submission_revision=$4,last_observed=clock_timestamp(),context_digest=NULL WHERE id=$1",
-          [r.id, action.artifact, action.evidence, result.revision]
+          "UPDATE project_assistant.execution_runs SET phase='submitted',verdict='exited',artifact=$2,evidence=$3,submission_revision=$4,git_delivery=$5,last_observed=clock_timestamp(),context_digest=NULL WHERE id=$1",
+          [r.id, action.artifact, action.evidence, result.revision, action.gitDelivery ?? null]
         )
         return { ack: true }
       })

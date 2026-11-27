@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import {
+  ExecutionCheckoutSchema,
+  type ExecutionCheckout,
   ExecutionAgentSchema,
   type OperationOutput,
   type PlanVersion
@@ -19,6 +21,7 @@ import {
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError } from './AssistantFeedback'
+import { ExecutionCheckoutFields } from './ExecutionCheckoutFields'
 import { WorkChoice } from './PlanWorkFields'
 import { teamWorkLabel } from './team-work-labels'
 
@@ -32,6 +35,7 @@ export function PlanDispatchDialog({
   store,
   version,
   revision,
+  configuration,
   hosts,
   run
 }: {
@@ -39,6 +43,7 @@ export function PlanDispatchDialog({
   store: ProjectAssistantStore
   version: PlanVersion
   revision: number
+  configuration?: OperationOutput<'getPlanExecution'>['configuration']
   hosts: Hosts
   run?: Run
 }) {
@@ -46,12 +51,24 @@ export function PlanDispatchDialog({
   const [open, setOpen] = useState(false)
   const [hostId, setHostId] = useState('')
   const [agent, setAgent] = useState<Agent>()
+  const [checkout, setCheckout] = useState<ExecutionCheckout>({})
+  const [start, setStart] = useState<'' | 'fresh' | 'worktree' | 'commit'>('fresh')
+  const previous = configuration?.previous
   const locale = useIntlLocale()
   const plan =
     state.plans.kind === 'ready'
       ? state.plans.value.items.find((item) => item.id === version.planId)
       : null
   const host = hosts.hosts.find((item) => item.id === hostId)
+  const canResume = !!(
+    previous?.canResume &&
+    host?.id === previous.hostId &&
+    host?.capabilities?.rework &&
+    !run
+  )
+  const canRestore = !!(previous?.headSha && host?.capabilities?.rework && !run)
+  const eligibleStart =
+    start === 'worktree' ? canResume : start === 'commit' ? canRestore : start === 'fresh'
   const available = host?.capabilities?.agents ?? ExecutionAgentSchema.options
   const selectedAgent =
     agent === undefined ? available[0] : available.find((item) => item === agent)
@@ -70,10 +87,24 @@ export function PlanDispatchDialog({
           return
         }
         if (next) {
+          const previousHost =
+            previous?.canResume &&
+            !run &&
+            hosts.hosts.find(
+              (item) =>
+                item.id === previous.hostId &&
+                item.capabilities?.rework &&
+                item.capabilities.agents.length
+            )
           const first =
-            hosts.hosts.find((item) => !item.capabilities || item.capabilities.agents.length > 0) ??
+            (previousHost ||
+              hosts.hosts.find(
+                (item) => !item.capabilities || item.capabilities.agents.length > 0
+              )) ??
             hosts.hosts[0]
           setHostId(first?.id ?? '')
+          setCheckout(configuration?.effective ?? {})
+          setStart(previousHost ? 'worktree' : previous && !run ? '' : 'fresh')
           setAgent(undefined)
           store.clearError()
           void store.loadExecutionHosts()
@@ -85,7 +116,12 @@ export function PlanDispatchDialog({
         <Button
           size="sm"
           variant="outline"
-          disabled={busy || !hosts.hosts.length || (!!run && !replaceable)}
+          disabled={
+            busy ||
+            (configuration && configuration.revision !== revision) ||
+            !hosts.hosts.length ||
+            (!!run && !replaceable)
+          }
         >
           {title}
         </Button>
@@ -115,6 +151,15 @@ export function PlanDispatchDialog({
           options={hosts.hosts.map((item) => ({ value: item.id, label: item.label }))}
           change={(value) => {
             setHostId(value)
+            if (previous && !run) {
+              setStart(
+                value === previous.hostId &&
+                  previous.canResume &&
+                  hosts.hosts.find((h) => h.id === value)?.capabilities?.rework
+                  ? 'worktree'
+                  : ''
+              )
+            }
             setAgent(undefined)
           }}
         />
@@ -125,6 +170,94 @@ export function PlanDispatchDialog({
           options={available.map((value) => ({ value, label: executionAgentNames[value] }))}
           change={(value) => setAgent(available.find((item) => item === value))}
         />
+        {configuration && (
+          <>
+            {previous && !run && (
+              <WorkChoice
+                title={t('projectAssistant.reworkFrom', 'Start this round from')}
+                value={start}
+                disabled={busy}
+                change={(value) => {
+                  if (value === 'fresh' || value === 'worktree' || value === 'commit') {
+                    setStart(value)
+                  }
+                }}
+                options={[
+                  ...(canResume
+                    ? [
+                        {
+                          value: 'worktree',
+                          label: t(
+                            'projectAssistant.continueWorktree',
+                            'Continue previous worktree · {{branch}}',
+                            { branch: previous.branch }
+                          )
+                        }
+                      ]
+                    : []),
+                  ...(canRestore
+                    ? [
+                        {
+                          value: 'commit',
+                          label: t(
+                            'projectAssistant.restoreCommit',
+                            'Restore commit {{sha}} (committed files only)',
+                            { sha: previous.headSha?.slice(0, 12) }
+                          )
+                        }
+                      ]
+                    : []),
+                  {
+                    value: 'fresh',
+                    label: t('projectAssistant.startFresh', 'Start from the base branch')
+                  }
+                ]}
+              />
+            )}
+            {previous && !run && !canResume && (
+              <p className="text-xs text-muted-foreground">
+                {!previous.headSha
+                  ? t(
+                      'projectAssistant.missingGitDelivery',
+                      'The previous host reported no Git delivery. Choose how to start this round.'
+                    )
+                  : t(
+                      'projectAssistant.reworkHostHint',
+                      'Uncommitted files stay in the previous worktree on {{host}}.',
+                      {
+                        host:
+                          hosts.hosts.find((h) => h.id === previous.hostId)?.label ??
+                          previous.hostId
+                      }
+                    )}
+              </p>
+            )}
+            {start === 'fresh' && (
+              <p className="text-xs text-muted-foreground">
+                {
+                  {
+                    plan: t('projectAssistant.planCheckoutSource', 'Defaults from this plan'),
+                    workspace: t(
+                      'projectAssistant.workspaceCheckoutSource',
+                      'Defaults from this workspace'
+                    ),
+                    conversation: t(
+                      'projectAssistant.conversationCheckoutSource',
+                      'Prefilled from the plan conversation'
+                    ),
+                    host: t('projectAssistant.hostCheckoutSource', 'Defaults from the paired host')
+                  }[configuration.source]
+                }
+              </p>
+            )}
+            <ExecutionCheckoutFields
+              value={previous && start !== 'fresh' ? previous.checkout : checkout}
+              change={setCheckout}
+              candidates={configuration.candidates}
+              disabled={busy || start !== 'fresh'}
+            />
+          </>
+        )}
         {host && (
           <p className="text-xs text-muted-foreground">
             {host.capabilities
@@ -146,9 +279,16 @@ export function PlanDispatchDialog({
         <DialogFooter>
           <DialogCancel variant="ghost" />
           <Button
-            disabled={busy || !host || !selectedAgent || (!!run && !replaceable)}
+            disabled={
+              busy ||
+              !eligibleStart ||
+              (start === 'fresh' && !ExecutionCheckoutSchema.safeParse(checkout).success) ||
+              !host ||
+              !selectedAgent ||
+              (!!run && !replaceable)
+            }
             onClick={async () => {
-              if (!host || !selectedAgent) {
+              if (!host || !selectedAgent || !start || !eligibleStart) {
                 return
               }
               if (
@@ -157,6 +297,10 @@ export function PlanDispatchDialog({
                   expectedRevision: revision,
                   hostId: host.id,
                   agent: selectedAgent,
+                  ...(configuration && {
+                    start,
+                    ...(start === 'fresh' ? { checkout } : { previousRunId: previous?.runId })
+                  }),
                   ...(run && { replaceRunId: run.runId })
                 })
               ) {

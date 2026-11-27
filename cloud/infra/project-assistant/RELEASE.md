@@ -46,9 +46,9 @@ ORCA_BACKGROUND_LAUNCH=1 node cloud/infra/project-assistant/release-preflight.mj
 
 预检导入可信候选编译产物的现有配置解析器及迁移注册表，复用生产规则，不另写配置校验。它不导入 `index.js` 或 `migrate.js`，不调用数据库、启动服务、SSH 或部署命令。编译产物自身必须来自已审核的发行目录。
 
-检查包括：开发监听地址为 loopback、业务及模型/记忆/发布器配置齐全、迁移 URL 不进入运行配置、两个数据库 URL 指向同一目标而角色不同、SQL 与注册 checksum 一致、迁移历史未改写。备份必须非空、权限私有且在 24 小时内，恢复证明必须在备份之后并匹配其 SHA-256。升级时校验旧注册表是新注册表前缀；首次发布不能检查现场台账，需部署负责人核实为空。
+检查包括：开发监听地址为 loopback、业务及模型/记忆/发布器配置齐全、迁移 URL 不进入运行配置、两个数据库 URL 指向同一目标而角色不同、SQL 与注册 checksum 一致、迁移历史未改写，并输出候选版本要求的全部业务表/视图及相对上一版新增需授权的对象（`runtimeGrants`）。备份必须非空、权限私有且在 24 小时内，恢复证明必须在备份之后并匹配其 SHA-256。升级时校验旧注册表是新注册表前缀；首次发布不能检查现场台账，需部署负责人核实为空。
 
-成功输出事件 `project_assistant_release_prepared`，含迁移版本、checksum、预算、备份摘要与回退方式。失败输出固定 `project_assistant_release_preflight_failed` 并退出 1，不输出底层错误、配置内容或路径。成功不证明现场角色权限、当前台账、真实模型、语义记忆或 Realtime 策略可用。恢复证明是操作记录，脚本不能代替恢复演练。
+默认离线模式不连接数据库，成功输出事件 `project_assistant_release_prepared`（`runtimeGrants.verified: false`）。完成迁移与 `grant:runtime` 后，可附加 `--verify-runtime-grants` 以 runtime 连接核验现场迁移台账及全部候选表、视图和序列的最小权限（成功输出 `scope: "runtime-grants-verified-preflight"` 与 `runtimeGrants.verified: true`）。失败输出固定 `project_assistant_release_preflight_failed` 并退出 1，不输出底层错误、配置内容或路径。恢复证明是操作记录，脚本不能代替恢复演练，也不证明真实模型、语义记忆或 Realtime 策略可用。
 
 ## 在发布窗口执行
 
@@ -56,16 +56,17 @@ ORCA_BACKGROUND_LAUNCH=1 node cloud/infra/project-assistant/release-preflight.mj
 
 1. 核对现场版本、发行 SHA、数据库目标、已应用迁移及备份证明。旧服务的正式迁移注册必须与现场台账相符。
 2. 停止接收业务写入，等待当前 turn 停止并释放领取。若无法确认 worker 已停止，保持不可写并排查，不以 SSH 断连判定退出。停止服务通过其现有 SIGTERM 生命周期，不停止共享数据库或容器。
-3. 在候选的 `cloud/` 使用只包含 migration URL 的受控进程环境执行现有显式迁移命令。不要在运行服务环境中放 migration/admin 凭据。
-4. 核验迁移版本、名称、checksum 及 runtime 最小权限。按服务 README 授予业务 schema 使用和业务表读写权限，迁移台账只授予 SELECT。不得授予 owner、BYPASSRLS、superuser 或管理角色。
+3. 在候选的 `cloud/` 使用只包含 migration URL 的受控进程环境执行现有显式迁移命令，并立即使用幂等授权入口同步全部新旧表、视图和序列的 runtime 权限。不要在运行服务环境中放 migration/admin 凭据。
+4. 运行带 `--verify-runtime-grants` 的 `release-preflight.mjs`，核验迁移版本、名称、checksum 及候选全部表/视图/序列的 runtime 最小权限。不得授予 owner、BYPASSRLS、superuser、DELETE 或管理角色。
 5. 使用候选目录和 runtime 配置启动业务服务，监听 `127.0.0.1:4319`。先配置 SSH 隧道，保持现有基础设施 loopback 端口；按官方链路说明连接私有 Core/Hub/Proxy，并保留基础设施访问边界。
 6. 检查真实受保护业务动作、跨账号拒绝、背景保存、生成与停止、方案版本和通知补读。`/healthz` 仅证明进程存活。单独部署并验证 Realtime 私有频道授权，业务 SQL 不包含这项策略。
 7. 完成单人主流程和隔离故障验证后开放写入。记录确切提交、配置摘要、迁移记录、恢复与业务结果。未验证项目明确记录未执行。
 
-显式迁移入口在候选目录 `cloud/`：
+显式迁移与幂等 runtime 授权入口在候选目录 `cloud/`：
 
 ```sh
 ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant migrate
+ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant grant:runtime
 ```
 
 该命令会先构建。runtime 和 migration URL 均通过受控环境注入，不写在命令参数中。长期进程管理及打包镜像配置等待集成负责人选择，不能把本文件当作已部署的 systemd 或容器服务。

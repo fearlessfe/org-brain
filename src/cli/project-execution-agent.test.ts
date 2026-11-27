@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { prepareExecutionTask } from './project-execution-agent'
-import { executionWorktree } from './project-execution-worktree'
+import {
+  canonicalCloneKey,
+  executionHead,
+  executionWorktree,
+  readGitDelivery
+} from './project-execution-worktree'
 
 it('includes the returned artifact and failed checks in a bounded retry prompt', async () => {
   vi.stubGlobal('fetch', async () =>
@@ -77,6 +82,49 @@ it('creates an isolated task worktree from a paired subdirectory branch and reje
 
     const worktree = await executionWorktree(subdir, { branch: 'release/edge' }, checkouts)
     expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('edge\n')
+
+    const baseSha = await executionHead(worktree)
+    for (let index = 0; index < 80; index += 1) {
+      await writeFile(
+        join(worktree, `untracked-${String(index).padStart(3, '0')}-${'x'.repeat(60)}.txt`),
+        '1\n'
+      )
+    }
+    const delivery = await readGitDelivery(worktree, baseSha)
+    expect(delivery).toMatchObject({
+      worktreePath: worktree,
+      baseSha,
+      headSha: baseSha,
+      hasUncommittedChanges: true
+    })
+    await writeFile(join(worktree, 'README.md'), 'unfinished revision\n')
+    const resumed = await executionWorktree(subdir, { branch: 'release/edge' }, checkouts, {
+      kind: 'worktree',
+      delivery
+    })
+    expect(resumed).toBe(worktree)
+    expect(await readFile(join(resumed, 'README.md'), 'utf8')).toBe('unfinished revision\n')
+    expect(await readFile(join(resumed, `untracked-000-${'x'.repeat(60)}.txt`), 'utf8')).toBe('1\n')
+    const restored = await executionWorktree(subdir, {}, checkouts, {
+      kind: 'commit',
+      sha: baseSha
+    })
+    expect(restored).not.toBe(worktree)
+    expect(await readFile(join(restored, 'README.md'), 'utf8')).toBe('edge\n')
+    await expect(
+      executionWorktree(subdir, {}, checkouts, {
+        kind: 'worktree',
+        delivery: { ...delivery, branch: 'other' }
+      })
+    ).rejects.toThrow('previous task worktree')
+    expect(delivery.branch).toMatch(/^orca\/task-/)
+
+    expect(canonicalCloneKey('ssh://git@GitHub.com:22/Team/Repo.git')).toBe(
+      canonicalCloneKey('https://github.com/team/repo/')
+    )
+    expect(canonicalCloneKey('git@gitlab.example.test:group/sub/project.git')).toBe(
+      canonicalCloneKey('https://gitlab.example.test/Group/Sub/Project')
+    )
 
     await expect(
       executionWorktree(

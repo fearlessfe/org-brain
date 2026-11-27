@@ -16,6 +16,22 @@ async function readPrivateFile(path) {
   return readFile(path, 'utf8')
 }
 
+function extractSchemaRelations(entries) {
+  const tables = new Set()
+  const views = new Set()
+  const pattern =
+    /\b(CREATE|DROP)\s+(?:OR\s+REPLACE\s+)?(TABLE|VIEW)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?project_assistant\.([a-z_][a-z0-9_]*)\b/gi
+  for (const entry of entries) {
+    const cleaned = entry.sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
+    for (const match of cleaned.matchAll(pattern)) {
+      const target = match[2].toUpperCase() === 'TABLE' ? tables : views
+      if (match[1].toUpperCase() === 'CREATE') target.add(match[3].toLowerCase())
+      else target.delete(match[3].toLowerCase())
+    }
+  }
+  return { tables: [...tables], views: [...views] }
+}
+
 async function loadArtifact(root) {
   await Promise.all(
     ['index.js', 'postgres/migrate.js'].map(async (name) => {
@@ -36,7 +52,19 @@ async function loadArtifact(root) {
       reject('migration-registry-invalid')
     return { version: migration.version, name: migration.name, checksum: migration.checksum }
   })
-  return { config, registry }
+  return { config, registry, relations: extractSchemaRelations(migrations) }
+}
+
+async function verifyCandidateRuntimeGrants(root, databaseUrl) {
+  try {
+    const { openRuntimeDatabase } = await import(
+      pathToFileURL(join(root, 'dist/postgres/runtime-database.js')).href
+    )
+    const pool = await openRuntimeDatabase(databaseUrl)
+    await pool.end()
+  } catch {
+    reject('runtime-grants-invalid')
+  }
 }
 
 function sameMigration(left, right) {
@@ -97,11 +125,12 @@ async function verifyBackup(backupPath, evidencePath, previousVersion, now) {
 }
 
 export async function prepareRelease(options, now = Date.now()) {
-  const candidate = await loadArtifact(resolve(options.candidate))
+  const candidateRoot = resolve(options.candidate)
+  const candidate = await loadArtifact(candidateRoot)
   if (Boolean(options.previous) === Boolean(options.initialRelease))
     reject('previous-release-required')
   const previous = options.initialRelease
-    ? { registry: [] }
+    ? { registry: [], relations: { tables: [], views: [] } }
     : await loadArtifact(resolve(options.previous))
   if (
     previous.registry.length > candidate.registry.length ||
@@ -130,9 +159,23 @@ export async function prepareRelease(options, now = Date.now()) {
     previous.registry.at(-1)?.version ?? 0,
     now
   )
+  if (options.verifyRuntimeGrants) {
+    const verify =
+      options.verifyRuntimeDatabase ??
+      ((databaseUrl) => verifyCandidateRuntimeGrants(candidateRoot, databaseUrl))
+    try {
+      await verify(config.backend.databaseUrl)
+    } catch {
+      reject('runtime-grants-invalid')
+    }
+  }
+  const previousTables = new Set(previous.relations.tables)
+  const previousViews = new Set(previous.relations.views)
   return {
     event: 'project_assistant_release_prepared',
-    scope: 'offline-development-preflight',
+    scope: options.verifyRuntimeGrants
+      ? 'runtime-grants-verified-preflight'
+      : 'offline-development-preflight',
     previousSchemaVersion: previous.registry.at(-1)?.version ?? 0,
     candidateSchemaVersion: candidate.registry.at(-1).version,
     rollback: options.initialRelease
@@ -142,6 +185,13 @@ export async function prepareRelease(options, now = Date.now()) {
         : 'restore-backup-before-previous-binary',
     backupSha256,
     migrations: candidate.registry,
+    runtimeGrants: {
+      verified: Boolean(options.verifyRuntimeGrants),
+      requiredTables: candidate.relations.tables,
+      requiredViews: candidate.relations.views,
+      addedTables: candidate.relations.tables.filter((name) => !previousTables.has(name)),
+      addedViews: candidate.relations.views.filter((name) => !previousViews.has(name))
+    },
     limits: config.backend.limits,
     deploymentExecuted: false,
     externalServicesVerified: false
@@ -155,7 +205,10 @@ export async function runCli(args = process.argv.slice(2)) {
       options: Object.fromEntries(
         ['candidate', 'previous', 'runtime-env', 'migration-env', 'backup', 'restore-evidence']
           .map((name) => [name, { type: 'string' }])
-          .concat([['initial-release', { type: 'boolean' }]])
+          .concat([
+            ['initial-release', { type: 'boolean' }],
+            ['verify-runtime-grants', { type: 'boolean' }]
+          ])
       )
     })
     if (
@@ -168,6 +221,7 @@ export async function runCli(args = process.argv.slice(2)) {
       candidate: values.candidate,
       previous: values.previous,
       initialRelease: values['initial-release'],
+      verifyRuntimeGrants: values['verify-runtime-grants'],
       runtimeEnv: values['runtime-env'],
       migrationEnv: values['migration-env'],
       backup: values.backup,

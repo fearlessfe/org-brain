@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ExecutionCheckoutSchema } from './execution.js'
 import {
   ConversationIdSchema,
   PlanIdSchema,
@@ -14,6 +15,7 @@ export const ProjectSchema = z
     id: ProjectIdSchema,
     owner: SubjectSchema,
     name: TitleSchema,
+    checkout: ExecutionCheckoutSchema.nullish(),
     description: z.string().max(4000),
     status: z.enum(['active', 'archived']),
     revision: VersionSchema.min(1),

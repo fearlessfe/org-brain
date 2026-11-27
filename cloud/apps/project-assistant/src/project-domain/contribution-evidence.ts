@@ -1,5 +1,6 @@
 import {
   ContributionReviewOperations,
+  ContributionDraftSchema,
   SubjectSchema,
   type ContributionAction,
   type Identity,
@@ -106,4 +107,35 @@ export async function contributionAuthor(
           : []
   if (!allowed.includes(row.kind)) fail('invalid-input')
   return SubjectSchema.parse(row.actor)
+}
+
+export async function pendingDrafts(
+  client: PoolClient,
+  access: { planId: PlanId; roomId: string; owner: Subject; reviewer: Subject },
+  subject: Subject,
+  filter: { version?: number; ids?: string[] }
+) {
+  if (subject !== access.owner && subject !== access.reviewer) return []
+  const result = await client.query(
+    `SELECT DISTINCT ON (d.message_id,d.work_revision,d.dimension)
+       d.id, e.version::float8, d.subject,d.dimension,d.grade,d.quote,
+       CASE WHEN d.message_id IS NULL THEN jsonb_build_object('kind','work','revision',d.work_revision)
+       ELSE jsonb_build_object('kind','message','messageId',d.message_id) END AS source
+     FROM project_assistant.contribution_drafts d
+     JOIN project_assistant.plan_work_events e ON e.plan_id=d.plan_id AND e.revision=d.milestone
+     JOIN project_assistant.plan_versions v ON v.plan_id=e.plan_id AND v.version=e.version
+     ${roomOfPlanVersion}
+     JOIN project_assistant.visible_room_members reader ON reader.conversation_id=t.conversation_id AND reader.subject=$2
+     JOIN project_assistant.visible_room_members author ON author.conversation_id=t.conversation_id AND author.subject=d.subject
+     JOIN project_assistant.visible_room_members member ON member.conversation_id=$3 AND member.subject=d.subject
+     WHERE d.plan_id=$1 AND NOT d.confirmed AND ($4::bigint IS NULL OR e.version=$4)
+       AND ($5::uuid[] IS NULL OR d.id=ANY($5)) AND NOT EXISTS (
+         SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=d.message_id)
+       AND NOT EXISTS (SELECT 1 FROM project_assistant.contribution_reviews r
+         WHERE r.plan_id=d.plan_id AND (r.message_id=d.message_id OR r.work_revision=d.work_revision)
+         AND r.dimension=d.dimension AND (r.subject=r.evaluator)=(d.subject=$2))
+     ORDER BY d.message_id,d.work_revision,d.dimension,d.milestone DESC LIMIT 50`,
+    [access.planId, subject, access.roomId, filter.version ?? null, filter.ids ?? null]
+  )
+  return ContributionDraftSchema.array().parse(result.rows)
 }

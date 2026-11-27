@@ -175,5 +175,23 @@ export const migrations: readonly Migration[] = [
     name: 'execution-checkout',
     checksum: 'c605f5c9e74188646fea0f9f6f885a5b2e37a0068a681140c7985a3cee1c6b16',
     sql: readFileSync(new URL('./sql/028-execution-checkout.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 29,
+    name: 'execution-git-delivery',
+    checksum: 'ef14201810c66885ee80925539261f02771c0d31abce1435e5d41f6d66f77a7c',
+    sql: readFileSync(new URL('./sql/029-execution-git-delivery.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 30,
+    name: 'contribution-drafts',
+    checksum: 'bc5f712f5ca1f6825f9db0bd1640ac84f6551f470b77b08958eefbfda5866758',
+    sql: readFileSync(new URL('./sql/030-contribution-drafts.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 31,
+    name: 'dispatch-checkout',
+    checksum: '1650f2fecc9c9c52ec2a8438bb1fab101b00041341bf4e72625625c6344d90da',
+    sql: readFileSync(new URL('./sql/031-dispatch-checkout.sql', import.meta.url), 'utf8')
   }
 ]

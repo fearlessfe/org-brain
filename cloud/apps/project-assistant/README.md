@@ -54,9 +54,10 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 | `PROJECT_ASSISTANT_AUTH_ISSUER`            | 无          | 与自有 Auth 的 issuer 完全相同                             |
 | `PROJECT_ASSISTANT_AUTH_AUDIENCE`          | 无          | `authenticated`                                            |
 | `PROJECT_ASSISTANT_AUTH_JWT_SECRET`        | 无          | 仅服务端使用的 HS256 密钥，至少 32 字符                    |
-| `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` | 无          | 仅显式迁移命令读取的独立 migration 角色 URL                |
+| `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` | 无          | 仅显式迁移与授权命令读取的独立 migration 角色 URL          |
+| `PROJECT_ASSISTANT_RUNTIME_ROLE`           | 无          | 仅 `grant:runtime` 读取的目标 runtime 数据库角色名         |
 
-业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色权限与正式迁移 001–028 的版本、名称、checksum 完全一致；旧库、缺权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
+业务数据库与三项 Auth 配置全部缺省时保持 health-only 模式；只配置一部分或填空值会启动失败，不静默回退。配置错误不包含输入值，启动/迁移失败日志只包含固定事件名。业务启动只连接 runtime 数据库，检查角色最小权限、正式迁移 001–030 的版本/名称/checksum 以及全部已声明业务表、视图和序列的读写权限完全一致；旧库、升级漏跑 GRANT、超额权限或台账不符明确拒绝启动，不读取 migration URL、不自动迁移。`SIGTERM`/`SIGINT` 先 abort generation/memory/publisher，再停止 HTTP 接收新连接；五秒后关闭残留 HTTP/SSE，等待所有后台 Promise 结束，最后释放 pool。重复 stop 共享同一个关闭过程。后台循环意外失败记录固定事件和 worker 名称，并关闭其余 worker 与 HTTP；Node 入口设置非零退出码，不能留下看似正常的无后台服务。
 
 | 路由                                                                                                   | 含义                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,17 +81,26 @@ PostgreSQL 测试的 `PROJECT_ASSISTANT_TEST_DATABASE_URL` 必须指向名为 `p
 
 ## 显式迁移与最小运行权限
 
-正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–028 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
+正式注册表 `src/postgres/migrations.ts` 记录正式迁移 001–030 及各自 SHA-256；SQL 保存在 `src/postgres/sql/`，幂等运行角色授权保存在 `src/postgres/grant-runtime.sql`（构建同时复制到 `dist/postgres/grant-runtime.sql`），未改写既有历史。迁移执行器校验版本连续性、SQL 内容及已应用台账，使用数据库级互斥和逐版本事务，不会重复应用或悄悄接受改写过的历史。
 
-先由部署负责人在独立数据库中准备 migration 角色和 runtime 角色。migration 角色拥有业务 schema/表；runtime 必须不是 superuser、BYPASSRLS、CREATEROLE、CREATEDB 角色，也不能直接或经成员关系拥有业务 schema/数据库。启动检查发现权限不符或 schema 尚未初始化时拒绝启动。业务授权由服务端事务实现，业务 schema 不直接暴露给客户端；此处不宣称实现 RLS。
+先由部署负责人在独立数据库中准备 migration 角色和 runtime 角色。migration 角色拥有业务 schema/表；runtime 必须不是 superuser、BYPASSRLS、CREATEROLE、CREATEDB 角色，也不能直接或经成员关系拥有业务 schema/数据库。启动检查发现权限不符、任意迁移表/视图/序列缺授权或 schema 尚未初始化时拒绝启动。业务授权由服务端事务实现，业务 schema 不直接暴露给客户端；此处不宣称实现 RLS。
 
-在受控环境中注入 `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` 后显式执行：
+PostgreSQL 不会把后续迁移新建的表、视图和序列自动授权给非 owner 的 runtime 角色。每次初始化或版本升级时，在受控环境中注入 `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL` 与 `PROJECT_ASSISTANT_RUNTIME_ROLE` 后依次执行：
 
 ```sh
 ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant migrate
+ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant grant:runtime
 ```
 
-迁移命令只接受专用 URL，没有 runtime URL 回退。执行后由部署负责人向 runtime 角色授予 `project_assistant` schema 的 USAGE、业务表 SELECT/INSERT/UPDATE 和序列 USAGE；另授予 `public.project_assistant_migrations` 的 **SELECT** 以完成只读版本检查，不授予其 INSERT/UPDATE/DELETE、DDL 或角色管理权限。凭据只存在受控环境，不写在命令行、源码或报告中。启动服务使用 runtime URL 与 Auth 配置；不要为了省略显式迁移步骤而把 migration/admin 账号作为运行账号。
+也可直接以 migration 角色执行幂等 SQL：
+
+```sh
+psql "$PROJECT_ASSISTANT_MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -c "SET project_assistant.runtime_role = '<runtime_role>'" \
+  -f cloud/apps/project-assistant/dist/postgres/grant-runtime.sql
+```
+
+迁移与授权命令只接受专用 migration URL，没有 runtime URL 回退。`grant-runtime.sql` 先校验目标角色满足最小权限边界，再幂等收敛权限：授予 `project_assistant` schema 的 USAGE、全部业务表/视图 SELECT/INSERT/UPDATE 和序列 USAGE，另授予 `public.project_assistant_migrations` 的 **SELECT** 以完成只读版本检查，并撤销 DELETE/TRUNCATE/DDL 或写台账权限。凭据只存在受控环境，不写在命令行、源码或报告中。启动服务使用 runtime URL 与 Auth 配置；不要为了省略显式迁移与授权步骤而把 migration/admin 账号作为运行账号。
 
 早期鉴权集成证据见 [integration-backend.md](../../docs/project-assistant-evidence/integration-backend.md)；当前正式组合与后台验证见 [integration-runtime.md](../../docs/project-assistant-evidence/integration-runtime.md)。共享库的迁移和部署仍由 P13 单一负责人安排。
 

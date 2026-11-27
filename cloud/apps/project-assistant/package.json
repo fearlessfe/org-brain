@@ -22,6 +22,8 @@
     "pretest:real-model": "pnpm run build",
     "migrate": "node dist/postgres/migrate.js",
     "premigrate": "pnpm run build",
+    "grant:runtime": "node dist/postgres/grant-runtime.js",
+    "pregrant:runtime": "pnpm run build",
     "pretest:postgres": "pnpm --filter @orca-cloud/project-assistant-contract build",
     "test:real-business": "node scripts/real-business.mjs",
     "pretest:real-business": "pnpm run build",

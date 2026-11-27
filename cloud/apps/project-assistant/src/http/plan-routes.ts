@@ -45,6 +45,11 @@ export function createPlanRoutes(options: {
     OperationSchemas.getPlanExecution.input,
     options.execution.getPlanExecution
   )
+  route(
+    'setPlanCheckout',
+    OperationSchemas.setPlanCheckout.input,
+    options.execution.setPlanCheckout
+  )
   route('getPlanWork', OperationSchemas.getPlanWork.input, options.domain.getPlanWork)
   route('updatePlanWork', OperationSchemas.updatePlanWork.input, options.domain.updatePlanWork)
   route('listPlans', OperationSchemas.listPlans.input, options.domain.listPlans)

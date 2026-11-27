@@ -27,7 +27,31 @@ const source = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('work'), revision: VersionSchema.min(1) }).strict()
 ])
 const reviewId = z.string().uuid()
+export const ContributionSuggestionSchema = z
+  .object({
+    index: z.number().int().nonnegative(),
+    dimension,
+    grade: score,
+    quote: z.string().trim().min(1).max(600)
+  })
+  .strict()
+export const ContributionDraftSchema = ContributionSuggestionSchema.omit({ index: true }).extend({
+  id: reviewId,
+  subject: SubjectSchema,
+  version: VersionSchema.min(1),
+  source
+})
+export type ContributionDraft = z.infer<typeof ContributionDraftSchema>
 const action = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('confirm-drafts'),
+      selections: z
+        .array(z.object({ id: reviewId, grade: score }).strict())
+        .min(1)
+        .max(50)
+    })
+    .strict(),
   z.object({ kind: z.literal('add-member'), subject: SubjectSchema }).strict(),
   z.object({ kind: z.literal('add-member-by-email'), email: MemberEmailSchema }).strict(),
   z.object({ kind: z.literal('revoke-member'), subject: SubjectSchema }).strict(),
@@ -101,7 +125,11 @@ export const ContributionReviewOperations = {
   },
   getContributionReview: {
     input: scope
-      .extend({ before: VersionSchema.min(1).optional(), version: VersionSchema.min(1).optional() })
+      .extend({
+        includeDrafts: z.literal(true).optional(),
+        before: VersionSchema.min(1).optional(),
+        version: VersionSchema.min(1).optional()
+      })
       .strict(),
     output: z
       .object({
@@ -114,6 +142,8 @@ export const ContributionReviewOperations = {
         executor: SubjectSchema,
         reviewer: SubjectSchema,
         reviews: z.array(review),
+        draftStatus: z.enum(['preparing', 'retrying']).optional(),
+        drafts: z.array(ContributionDraftSchema).optional(),
         nextBefore: VersionSchema.nullable(),
         summary: z.array(
           z

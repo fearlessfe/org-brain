@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import {
+  ReworkStartSchema,
+  GitDeliverySchema,
+  type ReworkStart,
+  type GitDelivery
+} from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 import { getDefaultUserDataPath } from './runtime/profile/metadata'
 
@@ -13,6 +19,8 @@ export const workerConnection = hostConnection.extend({ workerId: z.string().uui
 export const jobSchema = z.object({
   runId: z.string().uuid(),
   agent: z.enum(['codex', 'claude', 'kimi']),
+  start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
+  supportsGitDelivery: z.literal(true).optional(),
   contextToken: z.string().regex(/^[a-f0-9]{64}$/)
 })
 export const deliverableSchema = z
@@ -22,7 +30,12 @@ export const deliverableSchema = z
   })
   .strict()
 export const receiptSchema = z.discriminatedUnion('kind', [
-  deliverableSchema.extend({ kind: z.literal('complete') }),
+  deliverableSchema.extend({
+    kind: z.literal('complete'),
+    gitDelivery: z
+      .custom<GitDelivery>((value) => GitDeliverySchema.safeParse(value).success)
+      .optional()
+  }),
   z.object({ kind: z.literal('fail'), evidence: z.string().min(1).max(4000) })
 ])
 export const supervisorInput = z.object({

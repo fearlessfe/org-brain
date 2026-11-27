@@ -166,11 +166,33 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           kind: 'complete',
           runId,
           artifact: 'report.md',
-          evidence: 'Compared reference output'
+          evidence: 'Compared reference output',
+          gitDelivery: {
+            worktreePath: '/task/worktree',
+            branch: 'orca/task-report',
+            baseSha: 'a'.repeat(40),
+            headSha: 'b'.repeat(40),
+            hasUncommittedChanges: true,
+            reviewUrl: 'https://git.example.test/team/project/-/merge_requests/7'
+          }
         }
         expect((await hostCall(result)).status).toBe(200)
         expect((await hostCall(result)).status).toBe(200)
         expect((await hostCall({ ...result, evidence: 'Mutated' })).status).toBe(409)
+        expect(
+          (
+            await hostCall({
+              ...result,
+              gitDelivery: { ...result.gitDelivery, headSha: 'c'.repeat(40) }
+            })
+          ).status
+        ).toBe(409)
+        const rich = OperationSchemas.getPlanWork.output.parse(
+          (await f.call('getPlanWork', { planId: plan.id, includeGitDelivery: true })).body
+        )
+        expect(
+          rich.events.find((event) => event.revision === rich.submission)?.gitDelivery
+        ).toEqual(result.gitDelivery)
         expect(await runs()).toMatchObject([
           { phase: 'submitted', verdict: 'exited', artifact: 'report.md' }
         ])
@@ -178,6 +200,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           (await f.call('getPlanWork', { planId: plan.id })).body
         )
         expect(submitted.revision).toBe(++revision)
+        expect(submitted.events[0]).not.toHaveProperty('gitDelivery')
         expect(submitted.stage).toBe('submitted')
         const scope = { projectId: project.id, planId: plan.id }
         const review = OperationSchemas.getContributionReview.output.parse(
@@ -209,15 +232,37 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           ]
         })
         await work({ kind: 'start' })
+        const caps = { agents: ['codex'], checkedAt: new Date().toISOString(), rework: true }
+        await hostCall({ kind: 'poll', capabilities: caps })
+        const preview = OperationSchemas.getPlanExecution.output.parse(
+          (await f.call('getPlanExecution', { planId: plan.id, includeCheckout: true })).body
+        ).configuration
+        expect(preview).toMatchObject({
+          source: 'conversation',
+          effective: { repositoryUrl, branch: 'release/edge' },
+          previous: { runId, hostId: host.hostId, canResume: true }
+        })
+        const setPlan = await f.call('setPlanCheckout', {
+          planId: plan.id,
+          requestId: randomUUID(),
+          expected: null,
+          checkout: { branch: 'main' }
+        })
+        expect(setPlan.status).toBe(200)
         const next = await f.call('dispatchPlanExecution', {
           ...dispatch,
           requestId: randomUUID(),
           expectedRevision: revision
         })
         expect(next.status).toBe(200)
-        const retry = await (await hostCall({ kind: 'poll' })).json()
+        const retry = await (await hostCall({ kind: 'poll', capabilities: caps })).json()
+        expect(retry.job.start).toEqual({ kind: 'worktree', runId })
         expect(retry.job.runId).not.toBe(runId)
         const returnedContext = await (await ctx(retry.job.contextToken)).json()
+        expect(JSON.parse(returnedContext.result.content[0].text).checkout).toEqual({
+          repositoryUrl,
+          branch: 'release/edge'
+        })
         expect(JSON.parse(returnedContext.result.content[0].text).rework).toEqual({
           submission: submitted.revision,
           artifact: result.artifact,
@@ -252,7 +297,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           executorToken
         )
         expect(replacement.status).toBe(200)
-        const oldJob = (await (await hostCall({ kind: 'poll' })).json()).job
+        const oldJob = (await (await hostCall({ kind: 'poll', capabilities: caps })).json()).job
         expect(
           (await hostCall({ kind: 'observe', runId: oldJob.runId, verdict: 'live' })).status
         ).toBe(200)

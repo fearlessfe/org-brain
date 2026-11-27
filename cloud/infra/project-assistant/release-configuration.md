@@ -9,7 +9,7 @@
 | 发行目录       | 完整 Git SHA、cloud lockfile SHA-256、Node 24 实测版本、pnpm 10.34.6、contract 及服务构建产物 |
 | 基础服务       | 复用现有 Compose 固定 digest，保留卷；记录现场 digest，不更新或重建                           |
 | 模型           | 显式固定 `PROJECT_ASSISTANT_MODEL`；GLM 已验证的是 `glm-5.3`，真实完整业务仍需验收            |
-| 运行与迁移角色 | 同一数据库，不同角色；runtime 权限由服务启动检查，离线预检只核对 URL 与角色分离               |
+| 运行与迁移角色 | 同一数据库，不同角色；离线预检核对 URL/角色分离并列出需授权表与视图，`--verify-runtime-grants` 及服务启动核验全量表/视图/序列最小权限 |
 | 恢复           | 同一备份 SHA-256、完成时间、迁移版本及真实业务读回结果                                        |
 
 ## runtime 私有配置

@@ -47,6 +47,7 @@ export async function fixtureToken(secret: string, subject: string) {
 export async function createBackendHttpFixture(
   options: {
     owner?: string
+    contributionSuggestions?: unknown[]
     checkoutMention?: (text: string) => ExecutionCheckout | undefined
     directoryUsers?: { id: string; email: string }[]
   } = {}
@@ -117,10 +118,19 @@ export async function createBackendHttpFixture(
           .parse(body)
         const fragment = parsed.messages[0]?.content[0]?.text
         if (!fragment) throw new Error('Missing extraction input')
-        const source = z
-          .object({ context: ContextVersionSchema, newMessage: MessageSchema })
-          .parse(JSON.parse(fragment))
-        const result = await extract(source)
+        const input: unknown = JSON.parse(fragment)
+        let output: unknown
+        if (Array.isArray(input)) {
+          output = { suggestions: options.contributionSuggestions ?? [] }
+        } else {
+          const source = z
+            .object({ context: ContextVersionSchema, newMessage: MessageSchema })
+            .parse(input)
+          output = {
+            result: await extract(source),
+            checkout: options.checkoutMention?.(source.newMessage.text)
+          }
+        }
         response.setHeader('Content-Type', 'application/json')
         response.end(
           JSON.stringify({
@@ -131,10 +141,7 @@ export async function createBackendHttpFixture(
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({
-                  result,
-                  checkout: options.checkoutMention?.(source.newMessage.text)
-                })
+                text: JSON.stringify(output)
               }
             ],
             stop_reason: 'end_turn',

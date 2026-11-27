@@ -4,15 +4,13 @@ import { openAppHttpLinkFromAnchor } from '@/lib/browser/navigation/app-http-lin
 
 export function DeliverableText({ text }: { text: string }) {
   const links = extractTerminalHttpLinks(text)
-  let offset = 0
   return (
     <>
-      {links.map(({ url, startIndex, endIndex }) => {
-        const prefix = text.slice(offset, startIndex)
-        offset = endIndex
+      {links.map(({ url, startIndex, endIndex }, index) => {
+        const previousEnd = index === 0 ? 0 : links[index - 1].endIndex
         return (
           <Fragment key={startIndex}>
-            {prefix}
+            {text.slice(previousEnd, startIndex)}
             <a
               className="break-all underline underline-offset-2"
               href={url}
@@ -25,7 +23,7 @@ export function DeliverableText({ text }: { text: string }) {
           </Fragment>
         )
       })}
-      {text.slice(offset)}
+      {text.slice(links.at(-1)?.endIndex ?? 0)}
     </>
   )
 }

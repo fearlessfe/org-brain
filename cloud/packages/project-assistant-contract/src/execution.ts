@@ -1,4 +1,5 @@
 import { z } from 'zod'
+
 import {
   PlanIdSchema,
   ProjectIdSchema,
@@ -7,10 +8,54 @@ import {
   VersionSchema
 } from './identity.js'
 
+export const GitRepositorySchema = z
+  .object({
+    repositoryUrl: z
+      .string()
+      .max(2048)
+      .url()
+      .refine((value) => {
+        if (!URL.canParse(value)) return false
+        const url = new URL(value)
+        return (
+          ((url.protocol === 'https:' && !url.username) ||
+            (url.protocol === 'ssh:' && url.username === 'git')) &&
+          !url.password &&
+          !url.search &&
+          !url.hash &&
+          !url.hostname.startsWith('-') &&
+          url.pathname.length > 1 &&
+          !/[\s\\\p{Cc}]/u.test(value)
+        )
+      }),
+    branch: z
+      .string()
+      .min(1)
+      .max(255)
+      .refine(
+        (value) =>
+          !/^[.\/-]|[.\/]$|\.\.|\/\.|\/\/|@\{|[\s~^:?*\[\\\x00-\x1f\x7f]|\.lock(\/|$)/.test(
+            value
+          ) && value !== '@'
+      )
+  })
+  .strict()
+export const ExecutionCheckoutSchema = GitRepositorySchema.partial()
+export type ExecutionCheckout = z.infer<typeof ExecutionCheckoutSchema>
+export const ReworkStartSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('worktree'), runId: z.string().uuid() }).strict(),
+  z
+    .object({ kind: z.literal('commit'), sha: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/) })
+    .strict()
+])
+
+export type ReworkStart = z.infer<typeof ReworkStartSchema>
+
 const id = z.string().uuid()
 export const ExecutionAgentSchema = z.enum(['codex', 'claude', 'kimi'])
 export const HostCapabilitiesSchema = z
   .object({
+    rework: z.literal(true).optional(),
     agents: z.array(ExecutionAgentSchema).max(ExecutionAgentSchema.options.length),
     checkedAt: TimestampSchema
   })
@@ -50,7 +95,11 @@ export const ProjectExecutionOperations = {
   },
   listExecutionHosts: {
     input: z
-      .object({ projectId: ProjectIdSchema, includeCapabilities: z.literal(true).optional() })
+      .object({
+        projectId: ProjectIdSchema,
+        includeCapabilities: z.literal(true).optional(),
+        includeRework: z.literal(true).optional()
+      })
       .strict(),
     output: z.object({ hosts: z.array(host), canReassign: z.literal(true).optional() }).strict()
   },
@@ -59,6 +108,9 @@ export const ProjectExecutionOperations = {
       .object({
         planId: PlanIdSchema,
         expectedRevision: VersionSchema.min(1),
+        checkout: ExecutionCheckoutSchema.optional(),
+        start: z.enum(['fresh', 'worktree', 'commit']).optional(),
+        previousRunId: id.optional(),
         replaceRunId: id.optional(),
         hostId: id,
         agent: ExecutionAgentSchema,
@@ -67,8 +119,42 @@ export const ProjectExecutionOperations = {
       .strict(),
     output: z.object({ runId: id }).strict()
   },
+  setPlanCheckout: {
+    input: z
+      .object({
+        planId: PlanIdSchema,
+        expected: ExecutionCheckoutSchema.nullable(),
+        checkout: ExecutionCheckoutSchema.nullable(),
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z.object({ saved: z.literal(true) }).strict()
+  },
   getPlanExecution: {
-    input: z.object({ planId: PlanIdSchema }).strict(),
-    output: z.object({ runs: z.array(run) }).strict()
+    input: z.object({ planId: PlanIdSchema, includeCheckout: z.literal(true).optional() }).strict(),
+    output: z
+      .object({
+        runs: z.array(run),
+        configuration: z
+          .object({
+            revision: VersionSchema,
+            plan: ExecutionCheckoutSchema.nullable(),
+            effective: ExecutionCheckoutSchema,
+            source: z.enum(['plan', 'workspace', 'conversation', 'host']),
+            candidates: z.array(ExecutionCheckoutSchema),
+            previous: z
+              .object({
+                runId: id,
+                hostId: id,
+                branch: z.string().nullable(),
+                headSha: z.string().nullable(),
+                checkout: ExecutionCheckoutSchema,
+                canResume: z.boolean()
+              })
+              .nullable()
+          })
+          .optional()
+      })
+      .strict()
   }
 } as const

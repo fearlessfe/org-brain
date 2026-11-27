@@ -11,6 +11,18 @@ const users = [
 ]
 const fixture = await createBackendHttpFixture({
   owner,
+  contributionSuggestions:
+    process.argv[2] === 'plan-work'
+      ? [
+          { index: 0, dimension: 'decision', grade: 'insufficient', quote: 'Provider ready' },
+          {
+            index: 1,
+            dimension: 'delivery',
+            grade: 'insufficient',
+            quote: 'Expiry regression test'
+          }
+        ]
+      : undefined,
   directoryUsers: process.argv[2] === 'team-work' ? users : undefined
 })
 if (process.argv[2] === 'ask-user') {

@@ -1,4 +1,9 @@
-import { useIntlLocale } from '@/i18n/use-translate'
+import { useBoundedHostRows } from '@/components/host-picker/use-bounded-host-rows'
+import { HostListSearchField } from '@/components/host-picker/HostListSearchField'
+import { HostListOverflowNote } from '@/components/host-picker/HostListOverflowNote'
+import { installWindowVisibilityTimeoutPoller } from '@/lib/window-activity/window-visibility-timeout-poller'
+import { CheckoutDefaultsEditor } from './ExecutionCheckoutFields'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { useEffect, useId, useState } from 'react'
 import type { OperationOutput, PlanVersion } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
@@ -21,9 +26,31 @@ type Props = {
   active: boolean
 }
 export function PlanExecution({ state, store, version, work, canDispatch, owner, active }: Props) {
+  const t = useTranslate()
   const hosts = state.executionHosts
   const data = state.planExecution
   const runs = data.kind === 'ready' && data.value.planId === version.planId ? data.value.runs : []
+  const configuration =
+    data.kind === 'ready' && data.value.planId === version.planId
+      ? data.value.configuration
+      : undefined
+  const defaults = configuration && canDispatch && (
+    <CheckoutDefaultsEditor
+      key={
+        version.planId +
+        JSON.stringify(configuration.effective) +
+        JSON.stringify(configuration.plan)
+      }
+      saved={configuration.plan}
+      effective={configuration.effective}
+      candidates={configuration.candidates}
+      title={t('projectAssistant.planCheckout', 'Plan repository and base branch')}
+      busy={state.pending !== null}
+      save={(checkout) =>
+        store.setPlanCheckout({ planId: version.planId, expected: configuration.plan, checkout })
+      }
+    />
+  )
   const latestStart = work.events.find((event) => event.action.kind === 'start')?.revision
   const currentRun = runs.find(
     (run) =>
@@ -38,19 +65,26 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
     }
     void store.loadExecution()
     void store.loadExecutionHosts()
-  }, [store, version.planId, active])
+  }, [store, version.planId, active, work.revision])
   useEffect(() => {
     if (!active || !inFlight) {
-      return
+      return undefined
     }
-    const timer = window.setInterval(() => {
-      void store.loadExecution()
-      void store.loadPlanWork()
-    }, 5000)
-    return () => window.clearInterval(timer)
+    return installWindowVisibilityTimeoutPoller({
+      run: ({ trigger }) => {
+        if (trigger === 'install') {
+          return
+        }
+        return Promise.all([store.loadExecution(), store.loadPlanWork()]).then(() => undefined)
+      },
+      getDelayMs: () => 5000
+    })
   }, [store, inFlight, active])
   if (data.kind === 'error' && ['unsupported-capability', 'not-found'].includes(data.error.code)) {
     return null
+  }
+  if (!work.taskId) {
+    return defaults ?? null
   }
   return (
     <section
@@ -71,6 +105,7 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
           {teamWorkLabel('refresh')}
         </Button>
       </div>
+      {defaults}
       {work.stage === 'in-progress' && canDispatch && (
         <AssistantResource resource={hosts} retry={() => void store.loadExecutionHosts()}>
           {(items) => (
@@ -82,6 +117,7 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                   store={store}
                   version={version}
                   revision={work.revision}
+                  configuration={configuration}
                   hosts={items}
                   run={currentRun}
                 />
@@ -132,6 +168,9 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
 }
 function HostPairing({ state, store }: { state: AssistantState; store: ProjectAssistantStore }) {
   const id = useId()
+  const rows = useBoundedHostRows(
+    state.executionHosts.kind === 'ready' ? state.executionHosts.value.hosts : []
+  )
   const intlLocale = useIntlLocale()
   const [label, setLabel] = useState('')
   const [copied, setCopied] = useState(false)
@@ -171,9 +210,10 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
           </Button>
         </form>
         {copied && <p role="status">{teamWorkLabel('paired')}</p>}
+        {rows.searchable && <HostListSearchField value={rows.query} onChange={rows.setQuery} />}
         {state.executionHosts.kind === 'ready' && (
           <ul>
-            {state.executionHosts.value.hosts.map((h) => (
+            {rows.shown.map((h) => (
               <li className="flex items-center gap-2" key={h.id}>
                 <span>
                   {h.label} ·{' '}
@@ -193,6 +233,7 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
             ))}
           </ul>
         )}
+        <HostListOverflowNote hiddenCount={rows.hiddenCount} />
       </div>
     </details>
   )

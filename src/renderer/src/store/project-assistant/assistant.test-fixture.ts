@@ -179,6 +179,7 @@ export function createAssistantFixture(): AssistantFixture {
     revokeExecutionHost: async () => unsupported(),
     pairExecutionHost: async () => unsupported(),
     dispatchPlanExecution: async () => unsupported(),
+    setPlanCheckout: async () => unsupported(),
     getPlanExecution: async () => unsupported(),
     connectExecutionAgent: async () => unsupported(),
     getPlanWork: async () => unsupported(),

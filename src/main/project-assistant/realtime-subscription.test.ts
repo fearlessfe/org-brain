@@ -228,7 +228,8 @@ describe('project assistant private notifications', () => {
     await expect.poll(() => seen.length).toBe(1)
     expect(seen[0]).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
     const requests = f.cursors.length
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    await expect.poll(() => f.activeSockets()).toBe(0)
+    f.hint(2)
     expect(f.cursors).toHaveLength(requests)
   })
 
@@ -257,8 +258,8 @@ describe('project assistant private notifications', () => {
     const result = await f.client.bridge.watchProject(watchInput(), (event) => seen.push(event))
     expect(result.kind).toBe('ok')
     expect(await f.client.bridge.signOut({})).toMatchObject({ kind: 'ok' })
+    await expect.poll(() => f.activeSockets()).toBe(0)
     f.hint(1)
-    await new Promise((resolve) => setTimeout(resolve, 60))
     expect(seen).toEqual([])
     expect(f.cursors).toEqual([0])
   })

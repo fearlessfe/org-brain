@@ -12,6 +12,7 @@ import { API_PREFIX, OperationSchemas } from '@orca-cloud/project-assistant-cont
 import { startServer } from '../src/server.js'
 import { loadConfig } from '../dist/config.js'
 import { applyMigrations } from '../src/postgres/apply-migrations.js'
+import { grantRuntimeRole } from '../src/postgres/grant-runtime.js'
 import { migrations } from '../src/postgres/migrations.js'
 import { createAuthTestClient } from './real-auth-client.mjs'
 
@@ -81,10 +82,7 @@ try {
   ownerUrl.pathname = `/${databaseName}`
   database = new Pool({ connectionString: ownerUrl.toString(), max: 2 })
   await applyMigrations(database, migrations)
-  await database.query(`GRANT USAGE ON SCHEMA project_assistant TO "${runtimeRole}";
-    GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA project_assistant TO "${runtimeRole}";
-    GRANT USAGE ON ALL SEQUENCES IN SCHEMA project_assistant TO "${runtimeRole}";
-    GRANT SELECT ON public.project_assistant_migrations TO "${runtimeRole}"`)
+  await grantRuntimeRole(database, runtimeRole)
   const runtimeUrl = new URL(ownerUrl)
   runtimeUrl.username = runtimeRole
   runtimeUrl.password = runtimePassword

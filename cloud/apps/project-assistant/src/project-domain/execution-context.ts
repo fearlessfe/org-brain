@@ -25,7 +25,8 @@ import {
   searchCandidates,
   type SearchCandidate
 } from './tencent-search-sources.js'
-import type { ExecutionCheckout } from '../ports/model.js'
+import { checkoutDefaults } from './dispatch-checkout.js'
+import { ExecutionCheckoutSchema } from '@orca-cloud/project-assistant-contract'
 import { requireProject } from './project-access.js'
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -75,35 +76,6 @@ async function activeTask(client: PoolClient, identity: Identity, planId: PlanId
   }
 }
 type Task = Awaited<ReturnType<typeof activeTask>>
-function repositoryIdentity(value: string) {
-  const url = new URL(value)
-  return `${url.host.toLowerCase()}${url.pathname.replace(/\/$/, '').replace(/\.git$/i, '')}`
-}
-async function conversationCheckout(client: PoolClient, task: Task) {
-  const { rows } = await client.query<{ checkout: ExecutionCheckout }>(
-    `SELECT e.checkout FROM project_assistant.messages m
-     JOIN project_assistant.turns t ON t.message_id=m.id
-     JOIN project_assistant.generation_effects e ON e.turn_id=t.id
-     LEFT JOIN project_assistant.context_proposals p ON p.turn_id=t.id
-     WHERE m.conversation_id=$1 AND m.sequence <= $2 AND e.checkout IS NOT NULL
-     AND (e.kind <> 'proposal' OR p.status = 'accepted')
-     AND NOT EXISTS(SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id)
-     ORDER BY m.sequence`,
-    [task.room, task.throughSequence]
-  )
-  let checkout: ExecutionCheckout | undefined
-  for (const { checkout: mention } of rows) {
-    if (
-      mention.repositoryUrl &&
-      checkout?.repositoryUrl &&
-      repositoryIdentity(checkout.repositoryUrl) !== repositoryIdentity(mention.repositoryUrl)
-    )
-      checkout = undefined
-    checkout = { ...checkout, ...mention }
-  }
-  return checkout
-}
-
 async function previousInspection(client: PoolClient, task: Task) {
   if (!task.submission) return null
   const { rows } = await client.query(
@@ -270,11 +242,20 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
         return withGrant(token, async (client, task) => {
           const entries = await visibleEntries(client, task, command)
           if (command.name === 'get_task_context') {
-            const checkout = await conversationCheckout(client, task)
+            const snapshot = (
+              await client.query(
+                'SELECT checkout FROM project_assistant.execution_runs WHERE context_digest=$1',
+                [digest(token)]
+              )
+            ).rows[0]?.checkout
+            const checkout =
+              snapshot == null
+                ? (await checkoutDefaults(client, task.plan.id, task.version)).effective
+                : ExecutionCheckoutSchema.parse(snapshot)
             const rework = await previousInspection(client, task)
             return {
               ...(rework ? { rework } : {}),
-              ...(checkout ? { checkout } : {}),
+              ...(Object.keys(checkout).length ? { checkout } : {}),
               taskId: task.task,
               attempt: task.revision,
               planId: task.plan.id,

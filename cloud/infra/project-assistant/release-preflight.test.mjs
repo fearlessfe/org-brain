@@ -248,3 +248,58 @@ test('non-contiguous registry and schema downgrade are rejected', async (t) => {
   await writeArtifact(next.options.candidate, migrations.slice(0, 1))
   await assert.rejects(prepareRelease(next.options, now), /migration-history-changed/)
 })
+
+test('tracks newly added runtime tables/views and verifies live runtime grants when requested', async (t) => {
+  const v1Sql = 'CREATE TABLE project_assistant.projects (id uuid PRIMARY KEY);'
+  const v2Sql = `
+    CREATE TABLE project_assistant.plan_work (plan_id uuid PRIMARY KEY);
+    CREATE VIEW project_assistant.visible_room_members AS SELECT id FROM project_assistant.projects;
+  `
+  const prevRegistry = [{ version: 1, name: 'v1', sql: v1Sql, checksum: digest(v1Sql) }]
+  const nextRegistry = [
+    ...prevRegistry,
+    { version: 2, name: 'v2', sql: v2Sql, checksum: digest(v2Sql) }
+  ]
+  const { options } = await fixture(t, prevRegistry)
+  await writeArtifact(options.candidate, nextRegistry)
+
+  const offline = await prepareRelease(options, now)
+  assert.deepEqual(offline.runtimeGrants, {
+    verified: false,
+    requiredTables: ['projects', 'plan_work'],
+    requiredViews: ['visible_room_members'],
+    addedTables: ['plan_work'],
+    addedViews: ['visible_room_members']
+  })
+
+  await writeFile(
+    join(options.candidate, 'dist/postgres/runtime-database.js'),
+    'export async function openRuntimeDatabase() { throw new Error("Runtime relation privileges mismatch") }'
+  )
+  await assert.rejects(
+    prepareRelease({ ...options, verifyRuntimeGrants: true }, now),
+    /runtime-grants-invalid/
+  )
+
+  let verifiedUrl = null
+  let closed = false
+  await writeFile(
+    join(options.candidate, 'dist/postgres/runtime-database.js'),
+    'export async function openRuntimeDatabase() { return { async end() {} } }'
+  )
+  const verified = await prepareRelease(
+    {
+      ...options,
+      verifyRuntimeGrants: true,
+      verifyRuntimeDatabase: async (url) => {
+        verifiedUrl = url
+        closed = true
+      }
+    },
+    now
+  )
+  assert.equal(verifiedUrl, 'postgresql://runtime:PRIVATE_PASSWORD@127.0.0.1:5432/postgres')
+  assert.equal(closed, true)
+  assert.equal(verified.scope, 'runtime-grants-verified-preflight')
+  assert.equal(verified.runtimeGrants.verified, true)
+})

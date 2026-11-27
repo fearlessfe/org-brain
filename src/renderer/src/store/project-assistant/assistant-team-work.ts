@@ -1,3 +1,4 @@
+import { listExecutionHosts, getPlanExecution } from './execution-checkout-capabilities'
 import type {
   MemberTarget,
   ConversationId,
@@ -5,6 +6,7 @@ import type {
   PlanId
 } from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import { getPlanWorkWithDelivery } from './assistant-plan-work'
 import type { AssistantRuntime } from './assistant-runtime'
 
 export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () => Promise<void>) {
@@ -25,12 +27,16 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     await read(
       'contributionReview',
       async () => {
-        const result = await bridge.getContributionReview({
+        const input = {
           projectId,
           planId,
           ...(version === 'latest' ? {} : { version }),
           before: page?.nextBefore ?? undefined
-        })
+        }
+        let result = await bridge.getContributionReview({ ...input, includeDrafts: true })
+        if (result.kind === 'error' && result.error.code === 'invalid-input') {
+          result = await bridge.getContributionReview(input)
+        }
         if (result.kind === 'error') {
           return result
         }
@@ -54,12 +60,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     }
     await read(
       'executionHosts',
-      async () => {
-        const result = await bridge.listExecutionHosts({ projectId, includeCapabilities: true })
-        return result.kind === 'error' && result.error.code === 'invalid-input'
-          ? bridge.listExecutionHosts({ projectId })
-          : result
-      },
+      () => listExecutionHosts(bridge, projectId),
       (executionHosts) => set({ executionHosts })
     )
   }
@@ -72,7 +73,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     await read(
       'planExecution',
       async () => {
-        const result = await bridge.getPlanExecution({ planId })
+        const result = await getPlanExecution(bridge, planId)
         if (result.kind === 'error') {
           return result
         }
@@ -248,7 +249,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     await read(
       'workEvidence',
       async () => {
-        const result = await bridge.getPlanWork({ planId, before: revision + 1 })
+        const result = await getPlanWorkWithDelivery(bridge, { planId, before: revision + 1 })
         if (result.kind === 'error') {
           return result
         }
@@ -275,6 +276,17 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     loadExecution,
     pairExecutionHost,
     revokeExecutionHost,
+    async setPlanCheckout(input: Omit<OperationInput<'setPlanCheckout'>, 'requestId'>) {
+      const ok = await mutate(
+        'plan-checkout',
+        () => bridge.setPlanCheckout({ ...input, requestId: createBrowserUuid() }),
+        () => {}
+      )
+      if (get().planSelection?.planId === input.planId) {
+        await loadExecution()
+      }
+      return ok
+    },
     dispatchPlanExecution
   }
 }

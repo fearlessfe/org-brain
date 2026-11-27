@@ -5,6 +5,7 @@ import type {
   WorkAction
 } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
+import { useTranslate } from '@/i18n/use-translate'
 import { DeliveryInspectionDialog } from './DeliveryInspectionDialog'
 import { PublishedDeliverablePicker } from './PublishedDeliverablePicker'
 import { WorkTextField as Field, WorkChoice as Choice } from './PlanWorkFields'
@@ -52,6 +53,7 @@ function WorkForm({
   data,
   active
 }: Props & { data: Work }) {
+  const t = useTranslate()
   const [copiedRevision, setCopiedRevision] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [criteria, setCriteria] = useState('')
@@ -109,7 +111,10 @@ function WorkForm({
     <section className="space-y-3 rounded-md border border-border p-3 text-sm">
       <h3 className="font-medium">{planWorkLabel('heading')}</h3>
       <p>
-        {planWorkLabel(data.stage)} {data.version > 0 && <>· v{data.version}</>}{' '}
+        {planWorkLabel(data.stage)}{' '}
+        {data.version > 0 && (
+          <>· {t('projectAssistant.versionTag', 'v{{version}}', { version: data.version })}</>
+        )}{' '}
         {data.taskId && (
           <>
             · {planWorkLabel('task')} {data.taskId}
@@ -157,7 +162,7 @@ function WorkForm({
         executor &&
         (data.stage === 'ready' || data.stage === 'rework') &&
         button('start')}
-      {current && data.taskId && (owner || executor || reviewer) && (
+      {(current || (!data.taskId && !historical)) && (owner || executor || reviewer) && (
         <PlanExecution
           state={state}
           store={store}

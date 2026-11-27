@@ -1,12 +1,26 @@
 import { once } from 'node:events'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { open, rm, writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
 import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
-import type { z } from 'zod'
 import { prepareExecutionTask, executionMcpArgs } from './project-execution-agent'
-import { ExecutionCheckoutError } from './project-execution-worktree'
-import { deliverableSchema, supervisorInput, writeJournal } from './project-worker-journal'
+import { DeliveryReviewUrlSchema } from '@orca-cloud/project-assistant-contract'
+import { z } from 'zod'
+import {
+  ExecutionCheckoutError,
+  type ExecutionStart,
+  executionHead,
+  readGitDelivery
+} from './project-execution-worktree'
+import {
+  deliverableSchema,
+  supervisorInput,
+  readJournal,
+  receiptSchema,
+  writeJournal
+} from './project-worker-journal'
+
+const agentReportSchema = deliverableSchema.extend({ reviewUrl: z.string().max(2048).optional() })
 
 export async function superviseProjectJob(input: z.infer<typeof supervisorInput>) {
   const { job, journal, cwd, endpoint } = input
@@ -24,8 +38,29 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
   let report = ''
   let failure = 'The agent did not return a valid deliverable and verification report.'
   try {
-    const task = await prepareExecutionTask(connection, cwd)
-    const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. Return the JSON only.`
+    let start: ExecutionStart | undefined
+    if (job.start?.kind === 'worktree') {
+      const receipt = await readJournal(
+        join(dirname(journal), job.start.runId, 'result.json'),
+        receiptSchema
+      )
+      if (receipt?.kind !== 'complete' || !receipt.gitDelivery) {
+        throw new ExecutionCheckoutError(
+          'The previous worktree receipt is missing on this host. Restore the delivered commit or start from the base branch.'
+        )
+      }
+      start = { kind: 'worktree', delivery: receipt.gitDelivery }
+    } else {
+      start = job.start
+    }
+    const task = await prepareExecutionTask(connection, cwd, start)
+    const baseSha =
+      job.supportsGitDelivery && task.cwd !== cwd
+        ? start?.kind === 'worktree'
+          ? start.delivery.baseSha
+          : await executionHead(task.cwd).catch(() => undefined)
+        : undefined
+    const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. ${baseSha ? 'If this work has an existing pull or merge request, include its HTTPS URL in an optional reviewUrl field.' : 'Include any existing review link in the artifact.'} Return the JSON only.`
     if (job.agent === 'kimi') {
       const { runKimiTask } = await import('./project-execution-kimi.js')
       await runKimiTask(task.cwd, connection, prompt, {
@@ -93,14 +128,29 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
         }
       }
     }
-    const payload = deliverableSchema.parse(
+    const reportFields = agentReportSchema.parse(
       JSON.parse(report.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ''))
     )
-    if (JSON.stringify(payload).includes(connection.token)) {
-      throw new Error('Task credential in report')
+    const { artifact, evidence, reviewUrl } = reportFields
+    const url = DeliveryReviewUrlSchema.safeParse(reviewUrl)
+    const gitDelivery = baseSha
+      ? await readGitDelivery(task.cwd, baseSha, url.success ? url.data : undefined).catch(
+          () => undefined
+        )
+      : undefined
+    const payload = {
+      artifact:
+        task.cwd !== cwd && !gitDelivery
+          ? `Worktree: ${task.cwd}\n${artifact}`.slice(0, 4000)
+          : artifact,
+      evidence,
+      gitDelivery
     }
-    if (task.cwd !== cwd) {
-      payload.artifact = `Worktree: ${task.cwd}\n${payload.artifact}`.slice(0, 4000)
+    if (
+      JSON.stringify(reportFields).includes(connection.token) ||
+      JSON.stringify(payload).includes(connection.token)
+    ) {
+      throw new Error('Task credential in report')
     }
     await writeJournal(join(journal, 'result.json'), { kind: 'complete', ...payload }, false)
   } catch (error) {

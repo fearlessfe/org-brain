@@ -18,7 +18,7 @@ export const MaximumPositionSchema = z.object({
   maximum: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 })
 
-export const projectColumns = `p.id, p.owner_subject AS owner, p.name, p.description, p.status,
+export const projectColumns = `p.id, p.owner_subject AS owner, p.name, p.description, p.checkout, p.status,
   p.revision::float8 AS revision, p.context_version::float8 AS "contextVersion",
   to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt", p.position`
 export const conversationColumns = `c.id, c.project_id AS "projectId", c.title,

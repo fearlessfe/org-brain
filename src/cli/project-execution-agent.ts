@@ -1,4 +1,4 @@
-import { executionWorktree } from './project-execution-worktree'
+import { executionWorktree, type ExecutionStart } from './project-execution-worktree'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
@@ -59,7 +59,11 @@ export async function readExecutionConnection<T extends { endpoint: string }>(
   }
 }
 
-export async function prepareExecutionTask(connection: TaskConnection, cwd: string) {
+export async function prepareExecutionTask(
+  connection: TaskConnection,
+  cwd: string,
+  start?: ExecutionStart
+) {
   const response = await fetch(connection.endpoint, {
     method: 'POST',
     redirect: 'error',
@@ -105,7 +109,7 @@ export async function prepareExecutionTask(connection: TaskConnection, cwd: stri
       entries: z.array(z.object({ ref: z.string(), category: z.string(), excerpt: z.string() }))
     })
     .parse(JSON.parse(envelope.result.content[0].text))
-  const workingDirectory = await executionWorktree(cwd, task.checkout)
+  const workingDirectory = await executionWorktree(cwd, task.checkout, undefined, start)
   const prompt = [
     ...(workingDirectory !== cwd
       ? [

@@ -1,38 +1,10 @@
+import { GitRepositorySchema } from '@orca-cloud/project-assistant-contract'
 import { readBoundedJsonResponse } from '../http/bounded-json-response.js'
 import { z } from 'zod'
 import type { OfficialMemoryConfiguration } from './configuration.js'
 
 export const CodeGraphId = z.string().min(1).max(200)
-export const Repository = z
-  .object({
-    repositoryUrl: z
-      .string()
-      .max(2048)
-      .url()
-      .refine((value) => {
-        if (!URL.canParse(value)) return false
-        const url = new URL(value)
-        return (
-          ((url.protocol === 'https:' && !url.username) ||
-            (url.protocol === 'ssh:' && url.username === 'git')) &&
-          !url.password &&
-          !url.search &&
-          !url.hash &&
-          url.pathname.length > 1 &&
-          !/[\s\\]/.test(value)
-        )
-      }),
-    branch: z
-      .string()
-      .min(1)
-      .max(255)
-      .refine(
-        (value) =>
-          !/^[.-]|[.\/]$|\.\.|\/\.|\/\/|@\{|[\s~^:?*\[\\\x00-\x1f\x7f]|\.lock(\/|$)/.test(value) &&
-          value !== '@'
-      )
-  })
-  .strict()
+export const Repository = GitRepositorySchema
 const Graph = z.object({
   code_graph_id: CodeGraphId,
   team_id: z.string(),

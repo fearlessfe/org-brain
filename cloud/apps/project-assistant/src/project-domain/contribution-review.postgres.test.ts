@@ -12,7 +12,14 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'room team, delivery and contribution review',
   () => {
     it('shares a room before planning, separates delivery from acceptance, revises an appealed score, and filters every view after withdrawal', async () => {
-      const f = await createBackendHttpFixture()
+      const f = await createBackendHttpFixture({
+        contributionSuggestions: [
+          { index: 0, dimension: 'decision', grade: 'exceeds', quote: 'Invented approval' },
+          { index: 1, dimension: 'decision', grade: 'insufficient', quote: 'Check code expiry' },
+          { index: 0, dimension: 'inspection', grade: 'meets', quote: 'Verified' },
+          { index: 1, dimension: 'delivery', grade: 'insufficient', quote: 'Expiry test passes' }
+        ]
+      })
       try {
         const contributor = SubjectSchema.parse(randomUUID()),
           reviewer = SubjectSchema.parse(randomUUID()),
@@ -208,6 +215,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           { kind: 'approve', reason: 'Ready', criteria: ['Reject expired codes'] },
           reviewerToken
         )
+        const drafts = async (token = f.token) =>
+          ops.getContributionReview.output.parse(
+            (await f.call('getContributionReview', { ...scope, includeDrafts: true }, token)).body
+          ).drafts ?? []
+        await expect
+          .poll(async () => (await drafts()).map((d) => d.quote))
+          .toEqual(['Check code expiry'])
+        const [discussion] = await drafts()
+        expect(discussion?.subject).toBe(contributor)
+        expect(await drafts(spectatorToken)).toEqual([])
         await work({ kind: 'create-task' }, authorToken)
         await work({ kind: 'start' }, authorToken)
         const link = ops.connectExecutionAgent.output.parse(
@@ -250,18 +267,24 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const checks = [...inspection.checks]
         await work({ ...inspection, checks }, authorToken, false)
         await work({ ...inspection, checks }, reviewerToken)
-        expect(
-          (
-            await write(
-              { ...rating, source: { kind: 'work', revision: delivery }, dimension: 'delivery' },
-              reviewerToken
-            )
-          ).status
-        ).toBe(200)
-        expect(
-          (await write({ ...rating, source: { kind: 'work', revision }, dimension: 'inspection' }))
-            .status
-        ).toBe(200)
+        const deliveryDrafts = async () => (await drafts()).filter((d) => d.source.kind === 'work')
+        await expect
+          .poll(async () => (await deliveryDrafts()).map((d) => d.quote).sort())
+          .toEqual(['Expiry test passes', 'Verified'])
+        expect((await get()).summary.some((s) => s.dimension === 'delivery')).toBe(false)
+        const confirm = {
+          kind: 'confirm-drafts',
+          selections: (await deliveryDrafts()).map((d) => ({ id: d.id, grade: 'meets' as const }))
+        } as const
+        expect((await write(confirm, spectatorToken)).status).toBe(404)
+        const confirmationId = randomUUID()
+        const confirmations = await Promise.all([
+          write(confirm, f.token, confirmationId),
+          write(confirm, f.token, confirmationId)
+        ])
+        expect(confirmations.map((r) => r.status)).toEqual([200, 200])
+        expect((await write(confirm)).status).toBe(409)
+        expect(await deliveryDrafts()).toEqual([])
         await f.database.pool.query(
           'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES ($1)',
           [turn.messageId]
@@ -269,6 +292,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect((await f.call('listContributionHistory', historyInput, authorToken)).status).toBe(
           404
         )
+        expect(await drafts()).toEqual([])
+        if (!discussion) throw new Error('Expected discussion draft')
+        expect(
+          (
+            await write({
+              kind: 'confirm-drafts',
+              selections: [{ id: discussion.id, grade: 'meets' }]
+            })
+          ).status
+        ).toBe(409)
         expect((await get()).summary.map((s) => s.dimension).sort()).toEqual([
           'delivery',
           'inspection'

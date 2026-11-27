@@ -139,6 +139,7 @@ export function createProjectAssistantClient(input: {
       'dispatchPlanExecution',
       OperationSchemas.dispatchPlanExecution
     ),
+    setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
     getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
     pairExecutionHost: connection(
       'pairExecutionHost',

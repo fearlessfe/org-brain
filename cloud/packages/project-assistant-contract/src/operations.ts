@@ -2,6 +2,7 @@ import { ProjectExecutionOperations } from './execution.js'
 import { ContributionReviewOperations } from './contribution-review.js'
 import { PlanWorkOperations } from './plan-work.js'
 import { z } from 'zod'
+import { ExecutionCheckoutSchema } from './execution.js'
 import { MemoryIndexStatusSchema } from './memory-status.js'
 import { UserRequestOperationSchemas } from './user-requests.js'
 import { SecretOperationSchemas } from './cloud-secrets.js'
@@ -63,7 +64,7 @@ export const OperationSchemas = {
   ...SecretOperationSchemas,
   ...UserRequestOperationSchemas,
   listProjects: {
-    input: PageRequestSchema,
+    input: PageRequestSchema.extend({ includeCheckout: z.literal(true).optional() }).strict(),
     output: z
       .object({ items: z.array(ProjectSchema), nextCursor: PageCursorSchema.nullable() })
       .strict()
@@ -83,6 +84,9 @@ export const OperationSchemas = {
       requestId: RequestIdSchema,
       expectedRevision: VersionSchema.min(1),
       change: z.discriminatedUnion('kind', [
+        z
+          .object({ kind: z.literal('checkout'), checkout: ExecutionCheckoutSchema.nullable() })
+          .strict(),
         z.object({ kind: z.literal('rename'), name: TitleSchema }).strict(),
         z.object({ kind: z.literal('archive') }).strict(),
         z.object({ kind: z.literal('restore') }).strict()

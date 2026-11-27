@@ -174,7 +174,7 @@ export function nativeChatOpenedPullRequestKey(pullRequest: NativeChatOpenedPull
   return `${pullRequest.provider}:${repo.toLowerCase()}#${pullRequest.number}`
 }
 
-function parseChangeRequestUrl(url: string): NativeChatOpenedPullRequest | null {
+export function parseChangeRequestUrl(url: string): NativeChatOpenedPullRequest | null {
   const github = parseGitHubIssueOrPRLink(url)
   if (github?.type === 'pr') {
     return { provider: 'github', url, slug: github.slug, number: github.number }

@@ -20,6 +20,7 @@ import { DialogCancel } from '@/components/ui/dialog-parts'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError, AssistantResource } from './AssistantFeedback'
+import { DeliveryWorktreeReview } from './DeliveryWorktreeReview'
 import { DeliverableText } from './PlanDeliverable'
 import { WorkTextField } from './PlanWorkFields'
 import { planWorkLabel } from './plan-work-labels'
@@ -106,6 +107,9 @@ export function DeliveryInspectionDialog({
         </DialogHeader>
         {delivery ? (
           <dl className="space-y-2 rounded-md border border-border p-3 text-sm">
+            {event?.gitDelivery && (
+              <DeliveryWorktreeReview delivery={event.gitDelivery} disabled={disabled} />
+            )}
             <dt className="font-medium">{planWorkLabel('artifact')}</dt>
             <dd className="whitespace-pre-wrap break-words">
               <DeliverableText text={delivery.artifact} />

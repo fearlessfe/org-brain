@@ -139,6 +139,12 @@ export async function persistPlanWorkAction(
       action.kind === 'start' ? input.contextVersion : null
     ]
   )
+  if (action.kind === 'approve' || (action.kind === 'inspect' && next.stage === 'accepted')) {
+    await client.query(
+      'INSERT INTO project_assistant.contribution_draft_jobs(plan_id,revision) VALUES($1,$2)',
+      [planId, next.revision]
+    )
+  }
   await recordProjectChange({ client, projectId: input.projectId, kind: 'plan' })
   return { revision: next.revision }
 }
@@ -163,16 +169,19 @@ export function createPlanWorkDomain(pool: Pool) {
           const { rows } = await client.query(
             `SELECT e.revision,e.version::float8,e.actor,e.execution_context_version::float8 AS "executionContextVersion",
         to_char(e.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,e.action
-        FROM project_assistant.plan_work_events e WHERE e.plan_id=$1 AND ($2::bigint IS NULL OR revision<$2)
+        ${input.includeGitDelivery ? ', r.git_delivery AS "gitDelivery"' : ''}
+        FROM project_assistant.plan_work_events e
+        ${input.includeGitDelivery ? 'LEFT JOIN project_assistant.execution_runs r ON r.plan_id=e.plan_id AND r.submission_revision=e.revision' : ''}
+        WHERE e.plan_id=$1 AND ($2::bigint IS NULL OR e.revision<$2)
         AND EXISTS (SELECT 1 FROM project_assistant.plan_versions v ${roomOfPlanVersion}
           JOIN project_assistant.visible_room_members reader ON reader.conversation_id=t.conversation_id AND reader.subject=$3
           WHERE v.plan_id=e.plan_id AND v.version=e.version)
         AND (e.source_id IS NULL OR e.actor=$3 OR $4)
-        AND (source_id IS NULL OR EXISTS (
+        AND (e.source_id IS NULL OR EXISTS (
           SELECT 1 FROM project_assistant.messages m JOIN project_assistant.visible_room_members p
           ON p.conversation_id=m.conversation_id AND p.subject=$3 WHERE m.id=e.source_id
           AND NOT EXISTS(SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id)))
-        ORDER BY revision DESC LIMIT 51`,
+        ORDER BY e.revision DESC LIMIT 51`,
             [
               plan.id,
               input.before ?? null,

@@ -55,7 +55,9 @@ export async function listProjects(
   const items = rows.slice(0, page.limit)
   const last = items.at(-1)
   return {
-    items: items.map(({ position: _, ...project }) => ProjectSchema.parse(project)),
+    items: items.map(({ position: _, checkout, ...project }) =>
+      ProjectSchema.parse(page.includeCheckout ? { ...project, checkout } : project)
+    ),
     nextCursor:
       rows.length > page.limit && last
         ? nextPageCursor({ ...scope, after: last.position, upper: maximum })
@@ -101,7 +103,7 @@ export async function createProject(
       )
       const first = rows[0]
       if (!first) fail('service-unavailable')
-      const { position: _, ...project } = first
+      const { position: _, checkout: _checkout, ...project } = first
       const result = ProjectSchema.parse(project)
       await recordChange?.({ client, projectId: result.id, kind: 'project' })
       return result
@@ -132,7 +134,10 @@ export async function updateProject(
       const project = await requireProject({ client, identity, projectId: command.projectId })
       if (project.owner !== identity.subject) fail('not-found')
       if (project.revision !== command.expectedRevision) fail('version-conflict', project.revision)
-      if (command.change.kind === 'rename' && project.status === 'archived')
+      if (
+        (command.change.kind === 'rename' || command.change.kind === 'checkout') &&
+        project.status === 'archived'
+      )
         fail('project-archived')
       if (command.change.kind === 'archive')
         await assertProjectCanArchive({ client, projectId: project.id })
@@ -144,15 +149,26 @@ export async function updateProject(
             ? 'active'
             : project.status
       await client.query(
-        'UPDATE project_assistant.projects SET name = $2, status = $3, revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
-        [project.id, name, status]
+        'UPDATE project_assistant.projects SET name = $2, status = $3, checkout = $4, revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
+        [
+          project.id,
+          name,
+          status,
+          command.change.kind === 'checkout' ? command.change.checkout : project.checkout
+        ]
       )
-      const { position: _, ...updated } = await requireProject({
+      const {
+        position: _,
+        checkout,
+        ...updated
+      } = await requireProject({
         client,
         identity,
         projectId: project.id
       })
-      const result = ProjectSchema.parse(updated)
+      const result = ProjectSchema.parse(
+        command.change.kind === 'checkout' ? { ...updated, checkout } : updated
+      )
       await recordChange?.({ client, projectId: result.id, kind: 'project' })
       return result
     }

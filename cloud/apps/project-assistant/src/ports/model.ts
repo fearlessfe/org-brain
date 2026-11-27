@@ -11,7 +11,8 @@ import type {
 } from '@orca-cloud/project-assistant-contract'
 import type { ResponseActivity } from '@orca-cloud/project-assistant-contract'
 
-export type ExecutionCheckout = { repositoryUrl?: string; branch?: string }
+import type { ExecutionCheckout } from '@orca-cloud/project-assistant-contract'
+export type { ExecutionCheckout }
 
 export type Extraction =
   | {

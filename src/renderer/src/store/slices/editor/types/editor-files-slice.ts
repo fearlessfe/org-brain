@@ -9,6 +9,7 @@ import type {
 } from '../../../../../../shared/editor/views/editor-tab-view-types'
 import type {
   GitBranchChangeEntry,
+  GitBranchCompareResult,
   GitBranchCompareSummary,
   GitCommitCompareSummary
 } from '../../../../../../shared/git/diff/git-diff-compare-types'
@@ -209,6 +210,7 @@ export type EditorFilesSlice = {
       uncommittedOnly?: boolean
       /** Uncommitted + branch; falls back to uncommittedOnly when branch compare is not ready. */
       wholeScope?: boolean
+      branchSnapshot?: GitBranchCompareResult
     }
   ) => void
   openConflictFile: (

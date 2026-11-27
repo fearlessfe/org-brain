@@ -222,6 +222,7 @@ export function createProjectAssistantBridge(
       'dispatchPlanExecution',
       OperationSchemas.dispatchPlanExecution
     ),
+    setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
     getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
     getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
     updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),

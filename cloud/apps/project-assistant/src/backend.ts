@@ -1,4 +1,5 @@
 import { createProjectExecution } from './project-domain/project-execution.js'
+import { createContributionDraftWorker } from './project-domain/contribution-draft-worker.js'
 import { createContributionDomain } from './project-domain/contribution-review.js'
 import { createCodeGraphWorker } from './official-memory/code-graph-bindings.js'
 import { memoryPanelUrl } from './official-memory/code-graph-panel.js'
@@ -130,7 +131,12 @@ export function createProjectAssistantBackend(options: {
           retryTurn: () => domainResult(async () => fail('unsupported-capability'))
         }
   const workers: Array<{
-    name: 'generation' | 'publisher' | 'conversation-checkpoints' | 'code-graph-bindings'
+    name:
+      | 'contribution-drafts'
+      | 'generation'
+      | 'publisher'
+      | 'conversation-checkpoints'
+      | 'code-graph-bindings'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
   const runTurn = createBackendGeneration({
@@ -171,6 +177,20 @@ export function createProjectAssistantBackend(options: {
         })
       })
     const configuration = config.model.configuration
+    workers.push({
+      name: 'contribution-drafts',
+      run: createContributionDraftWorker({
+        pool,
+        configuration,
+        issuer: config.identity.issuer,
+        transport: options.modelTransport,
+        inputTokens: Math.min(
+          config.limits.inputTokens,
+          (config.limits.modelWindowTokens ?? Infinity) - config.limits.outputTokens
+        ),
+        outputTokens: config.limits.outputTokens
+      })
+    })
     workers.push({
       name: 'conversation-checkpoints',
       run: createCheckpointWorker({
@@ -220,7 +240,11 @@ export function createProjectAssistantBackend(options: {
   })
   return {
     execution: createProjectExecution({ pool, issuer: config.identity.issuer }),
-    contributions: createContributionDomain(pool, verifier.directory),
+    contributions: createContributionDomain(
+      pool,
+      verifier.directory,
+      config.model.kind === 'enabled'
+    ),
     executionContext,
     domain,
     verifier,

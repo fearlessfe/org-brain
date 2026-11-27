@@ -16,7 +16,12 @@ import { domainResult, fail, parseCommand } from './domain-error.js'
 import { requirePlan } from './plans.js'
 import { requireConversation, requireProject } from './project-access.js'
 import { activeRoomMembers, grantRoomMember, readPlanRoles, requirePlanRoom } from './plan-roles.js'
-import { contributionAuthor, contributionPage, visibleReview } from './contribution-evidence.js'
+import {
+  contributionAuthor,
+  contributionPage,
+  pendingDrafts,
+  visibleReview
+} from './contribution-evidence.js'
 import { withOperationReceipt } from './operation-receipts.js'
 
 type Args<N extends keyof typeof ops> = { identity: Identity; input: OperationInput<N> }
@@ -31,7 +36,14 @@ async function scopeOf(client: PoolClient, identity: Identity, scope: Scope, wri
   const project = await requireProject({ client, identity, projectId: plan.projectId, write })
   const roomId = await requirePlanRoom(client, plan.id, plan.currentVersion, identity.subject)
   const roles = await readPlanRoles(client, plan.id, project.owner)
-  return { owner: project.owner, projectId: project.id, planId: plan.id, roomId, ...roles }
+  return {
+    owner: project.owner,
+    projectId: project.id,
+    planId: plan.id,
+    roomId,
+    currentVersion: plan.currentVersion,
+    ...roles
+  }
 }
 type Access = Awaited<ReturnType<typeof scopeOf>>
 async function appendRevision(
@@ -160,6 +172,31 @@ async function prepareWrite(
   action: ContributionAction,
   directory?: AccountDirectory
 ) {
+  if (action.kind === 'confirm-drafts') {
+    if (![access.owner, access.reviewer].includes(identity.subject)) fail('not-found')
+    return async () => {
+      const ids = action.selections.map((s) => s.id)
+      const available = await pendingDrafts(client, access, identity.subject, { ids })
+      if (available.length !== ids.length) fail('idempotency-conflict')
+      for (const { id, grade } of action.selections) {
+        const draft = available.find((d) => d.id === id)
+        if (!draft) fail('not-found')
+        const write = await ratingWrite(client, identity, access, {
+          kind: 'rate',
+          version: draft.version,
+          source: draft.source,
+          dimension: draft.dimension,
+          grade,
+          reason: draft.quote
+        })
+        await write()
+      }
+      await client.query(
+        'UPDATE project_assistant.contribution_drafts SET confirmed=true WHERE id=ANY($1::uuid[])',
+        [ids]
+      )
+    }
+  }
   if (action.kind === 'rate') return ratingWrite(client, identity, access, action)
   if (action.kind === 'dispute' || action.kind === 'resolve')
     return revisionWrite(client, identity, access, action)
@@ -202,7 +239,11 @@ async function prepareWrite(
   }
 }
 
-export function createContributionDomain(pool: Pool, directory?: AccountDirectory) {
+export function createContributionDomain(
+  pool: Pool,
+  directory?: AccountDirectory,
+  modelEnabled = true
+) {
   function transact<T>(run: (client: PoolClient) => Promise<T>) {
     return domainResult(() => domainTransaction(pool, run))
   }
@@ -240,11 +281,8 @@ export function createContributionDomain(pool: Pool, directory?: AccountDirector
     getContributionReview: ({ identity, input: raw }: Args<'getContributionReview'>) =>
       transact(async (client) => {
         const input = parseCommand(ops.getContributionReview.input, raw)
-        const { owner, executor, reviewer, roomId, planId, projectId } = await scopeOf(
-          client,
-          identity,
-          input
-        )
+        const access = await scopeOf(client, identity, input)
+        const { owner, executor, reviewer, roomId, planId, projectId } = access
         const evidenceRoomId =
           input.version === undefined
             ? undefined
@@ -259,6 +297,18 @@ export function createContributionDomain(pool: Pool, directory?: AccountDirector
         WHERE r.plan_id=$1 AND r.phase='submitted' ORDER BY submission_revision`,
           [planId, identity.subject]
         )
+        const draftVersion = input.version ?? access.currentVersion
+        const showDrafts = input.includeDrafts && [owner, reviewer].includes(identity.subject)
+        const outstanding =
+          showDrafts &&
+          modelEnabled &&
+          (await client.query(
+            `SELECT attempts,available_at FROM project_assistant.contribution_draft_jobs j
+           JOIN project_assistant.plan_work_events e USING(plan_id,revision)
+           WHERE j.plan_id=$1 AND e.version=$2 AND NOT j.done ORDER BY j.revision DESC LIMIT 1`,
+            [planId, draftVersion]
+          ))
+        const job = outstanding && outstanding.rows[0]
         return ops.getContributionReview.output.parse({
           owner,
           executor,
@@ -266,6 +316,10 @@ export function createContributionDomain(pool: Pool, directory?: AccountDirector
           roomId,
           ...(evidenceRoomId && { evidenceRoomId }),
           members,
+          ...(job && { draftStatus: job.attempts > 1 ? 'retrying' : 'preparing' }),
+          ...(showDrafts && {
+            drafts: await pendingDrafts(client, access, identity.subject, { version: draftVersion })
+          }),
           automatedSubmissions: rows.map((r) => r.submission_revision),
           ...(await contributionPage(client, projectId, identity.subject, planId, input.before))
         })

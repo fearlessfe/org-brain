@@ -67,6 +67,15 @@ export function getEditorDisplayLabel(
 
   const source = file.diffSource
   if (source === 'combined-all') {
+    if (
+      file.id.includes('::all-diffs::delivery::') &&
+      file.branchCompare?.baseOid &&
+      file.branchCompare.headOid
+    ) {
+      return t('projectAssistant.deliveryDiffTab', 'Delivery ({{range}})', {
+        range: `${file.branchCompare.baseOid.slice(0, 7)} → ${file.branchCompare.headOid.slice(0, 7)}`
+      })
+    }
     return t('auto.components.editor.editorLabels.allChanges', 'All Changes')
   }
   if (source === 'combined-uncommitted') {

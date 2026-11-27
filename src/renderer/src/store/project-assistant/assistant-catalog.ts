@@ -24,7 +24,13 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       () =>
         readCatalogPage({
           page,
-          list: (cursor) => bridge.listProjects({ limit: 50, cursor }),
+          list: async (cursor) => {
+            const input = { limit: 50, cursor }
+            const result = await bridge.listProjects({ ...input, includeCheckout: true })
+            return result.kind === 'error' && result.error.code === 'invalid-input'
+              ? bridge.listProjects(input)
+              : result
+          },
           complete: (items) => items.some((item) => item.id === preferred),
           valid: runtime.capture('session')
         }),

@@ -82,6 +82,7 @@ export async function runProjectWorker(cwd: string, replace = false) {
   process.once('SIGTERM', interrupt)
   let contact = true
   let legacy = false
+  let rework = true
   let capabilities: Awaited<ReturnType<typeof probeHostAgents>> | undefined
   try {
     while (!stop.signal.aborted) {
@@ -92,9 +93,16 @@ export async function runProjectWorker(cwd: string, replace = false) {
         ) {
           capabilities = await probeHostAgents()
         }
-        const { job } = z
-          .object({ job: jobSchema.nullable() })
-          .parse(await post(connection, { kind: 'poll', capabilities }, stop.signal))
+        const { job } = z.object({ job: jobSchema.nullable() }).parse(
+          await post(
+            connection,
+            {
+              kind: 'poll',
+              capabilities: capabilities && { ...capabilities, ...(rework && { rework: true }) }
+            },
+            stop.signal
+          )
+        )
         if (!contact) {
           process.stderr.write('Execution host reconnected.\n')
         }
@@ -135,7 +143,11 @@ export async function runProjectWorker(cwd: string, replace = false) {
         }
         if (error instanceof LegacyHostProtocol) {
           capabilities = undefined
-          legacy = true
+          if (rework) {
+            rework = false
+          } else {
+            legacy = true
+          }
           continue
         }
         if (error instanceof HostRejected) {

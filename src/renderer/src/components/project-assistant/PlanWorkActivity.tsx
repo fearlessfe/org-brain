@@ -1,4 +1,4 @@
-import { useIntlLocale } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantSourceButton } from './AssistantContext'
@@ -12,12 +12,15 @@ export function PlanWorkActivity({
   event: OperationOutput<'getPlanWork'>['events'][number]
   store: ProjectAssistantStore
 }) {
+  const t = useTranslate()
   const intlLocale = useIntlLocale()
   const a = event.action
   return (
     <li className="space-y-1 border-t border-border py-2">
       <p>
-        {planWorkLabel(a.kind)} · v{event.version} · {new Date(event.at).toLocaleString(intlLocale)}
+        {planWorkLabel(a.kind)} ·{' '}
+        {t('projectAssistant.versionTag', 'v{{version}}', { version: event.version })} ·{' '}
+        {new Date(event.at).toLocaleString(intlLocale)}
       </p>
       {event.executionContextVersion !== null && (
         <p>

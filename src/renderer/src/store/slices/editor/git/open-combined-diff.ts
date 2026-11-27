@@ -39,34 +39,39 @@ export function createOpenCombinedDiff(
         (options?.wholeScope === true &&
           !hasCombinableBranchCompare(get().gitBranchCompareSummaryByWorktree[worktreeId]))
       // Own id so an Uncommitted tab never turns an open All Changes tab uncommitted-only.
-      const baseId = areaFilter
-        ? `${worktreeId}::all-diffs::uncommitted::${areaFilter}`
-        : uncommittedOnly
-          ? `${worktreeId}::all-diffs::uncommitted-only`
-          : `${worktreeId}::all-diffs::uncommitted`
+      const baseId = options?.branchSnapshot
+        ? `${worktreeId}::all-diffs::delivery::${options.branchSnapshot.summary.baseOid}::${options.branchSnapshot.summary.headOid}`
+        : areaFilter
+          ? `${worktreeId}::all-diffs::uncommitted::${areaFilter}`
+          : uncommittedOnly
+            ? `${worktreeId}::all-diffs::uncommitted-only`
+            : `${worktreeId}::all-diffs::uncommitted`
       const id = qualifyEditorContentId(
         baseId,
         contentOwner.runtimeEnvironmentId,
         contentOwner.operationProvenance?.generation.route.executionHostId ?? undefined
       )
-      const label = areaFilter
-        ? ({ staged: 'Staged Changes', unstaged: 'Changes', untracked: 'Untracked Files' }[
-            areaFilter
-          ] ?? 'All Changes')
-        : uncommittedOnly
-          ? 'Uncommitted Changes'
-          : 'All Changes'
+      const label = options?.branchSnapshot
+        ? `Delivery (${options.branchSnapshot.summary.baseOid?.slice(0, 7) ?? ''} → ${options.branchSnapshot.summary.headOid?.slice(0, 7) ?? ''})`
+        : areaFilter
+          ? ({ staged: 'Staged Changes', unstaged: 'Changes', untracked: 'Untracked Files' }[
+              areaFilter
+            ] ?? 'All Changes')
+          : uncommittedOnly
+            ? 'Uncommitted Changes'
+            : 'All Changes'
       const placementId = options?.placementWorkspaceId ?? worktreeId
       const intent = editorPlacementIntent(get, placementId)
       const groupId = resolveEditorOpenTargetGroupId(get(), placementId, options?.targetGroupId)
       set((s) => {
-        const branchSummary = s.gitBranchCompareSummaryByWorktree[worktreeId]
+        const branchSummary =
+          options?.branchSnapshot?.summary ?? s.gitBranchCompareSummaryByWorktree[worktreeId]
         const branchCompare =
           !areaFilter && !uncommittedOnly && hasCombinableBranchCompare(branchSummary)
             ? toBranchCompareSnapshot(branchSummary)
             : undefined
         const branchEntriesSnapshot = branchCompare
-          ? (s.gitBranchChangesByWorktree[worktreeId] ?? [])
+          ? (options?.branchSnapshot?.entries ?? s.gitBranchChangesByWorktree[worktreeId] ?? [])
           : undefined
         const relevantEntries =
           entriesSnapshot ??
@@ -86,6 +91,7 @@ export function createOpenCombinedDiff(
               f.id === id
                 ? {
                     ...f,
+                    relativePath: label,
                     diffSource: branchCompare ? 'combined-all' : 'combined-uncommitted',
                     branchCompare,
                     branchEntriesSnapshot,

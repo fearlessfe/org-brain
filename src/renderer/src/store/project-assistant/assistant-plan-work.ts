@@ -1,6 +1,22 @@
-import type { PlanVersion, WorkAction } from '@orca-cloud/project-assistant-contract'
+import type {
+  OperationInput,
+  ProjectAssistantBridge,
+  PlanVersion,
+  WorkAction
+} from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import { translate } from '@/i18n/i18n'
 import type { AssistantRuntime } from './assistant-runtime'
+
+export async function getPlanWorkWithDelivery(
+  bridge: ProjectAssistantBridge,
+  input: OperationInput<'getPlanWork'>
+) {
+  const result = await bridge.getPlanWork({ ...input, includeGitDelivery: true })
+  return result.kind === 'error' && result.error.code === 'invalid-input'
+    ? bridge.getPlanWork(input)
+    : result
+}
 
 export function createAssistantPlanWork(runtime: AssistantRuntime) {
   const { get, set, bridge } = runtime
@@ -17,7 +33,7 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
     return runtime.read(
       'planWork',
       async () => {
-        const result = await bridge.getPlanWork({
+        const result = await getPlanWorkWithDelivery(bridge, {
           planId: selection.planId,
           before: page?.nextBefore ?? undefined
         })
@@ -72,7 +88,11 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
         if (get().planSelection?.planId !== version.planId) {
           return {
             kind: 'error' as const,
-            error: { code: 'cancelled' as const, message: 'Selection changed', retryable: false }
+            error: {
+              code: 'cancelled' as const,
+              message: translate('projectAssistant.selectionChanged', 'Selection changed'),
+              retryable: false
+            }
           }
         }
         await window.api.ui.writeClipboardText(JSON.stringify(result.value))

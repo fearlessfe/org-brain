@@ -1,6 +1,7 @@
-import { useIntlLocale } from '@/i18n/use-translate'
-import { useState } from 'react'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { useEffect, useState } from 'react'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
+import { installWindowVisibilityTimeoutPoller } from '@/lib/window-activity/window-visibility-timeout-poller'
 import { Button } from '@/components/ui/button'
 import { AssistantResource } from './AssistantFeedback'
 import { WorkChoice, WorkTextField } from './PlanWorkFields'
@@ -14,20 +15,55 @@ import {
   grades,
   dimensionName
 } from './ContributionRatingForm'
-import { PlanWorkActivity } from './PlanWorkActivity'
+import { WorkEvidence } from './WorkEvidence'
+import { ContributionDraftChecklist } from './ContributionDraftChecklist'
 type Data = OperationOutput<'getContributionReview'>
 export function PlanContributions(props: Props) {
+  const t = useTranslate()
   const intlLocale = useIntlLocale()
   const { data, state, store } = props
   const [rating, setRating] = useState(false)
   const [evidenceId, setEvidenceId] = useState<string | null>(null)
   const [openId, setOpen] = useState<string | null>(null)
+  const revision = state.planWork.kind === 'ready' ? state.planWork.value : null
+  const milestone =
+    revision?.planId === props.version.planId &&
+    revision.version === props.version.version &&
+    (revision.stage === 'approved' || revision.stage === 'accepted' || revision.stage === 'ready')
+      ? revision.revision
+      : null
+  useEffect(() => {
+    if (milestone !== null) {
+      void store.loadReviews()
+    }
+  }, [milestone, store])
+  useEffect(() => {
+    if (!data.draftStatus) {
+      return undefined
+    }
+    return installWindowVisibilityTimeoutPoller({
+      run: () => store.loadReviews(),
+      getDelayMs: () => (data.draftStatus === 'retrying' ? 30_000 : 3_000)
+    })
+  }, [data.draftStatus, store])
   return (
     <section
       className="space-y-3 border-t border-border pt-3"
       aria-label={teamWorkLabel('ratings')}
     >
       <h4 className="font-medium">{teamWorkLabel('ratings')}</h4>
+      {data.draftStatus && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {teamWorkLabel(data.draftStatus)}
+        </p>
+      )}
+      {state.selectedProject?.status === 'active' && !!data.drafts?.length && (
+        <ContributionDraftChecklist
+          {...props}
+          drafts={data.drafts}
+          key={`${props.version.planId}/${props.version.version}`}
+        />
+      )}
       {state.selectedProject?.status === 'active' && (
         <details onToggle={(event) => setRating(event.currentTarget.open)}>
           <summary>{teamWorkLabel('recordRating')}</summary>
@@ -43,7 +79,8 @@ export function PlanContributions(props: Props) {
             </p>
             <p className="text-xs text-muted-foreground">
               {review.self ? workLabel('self') : teamWorkLabel('peerRating')} ·{' '}
-              {actorLabel(review.evaluator, state)} · v{review.version} ·{' '}
+              {actorLabel(review.evaluator, state)} ·{' '}
+              {t('projectAssistant.versionTag', 'v{{version}}', { version: review.version })} ·{' '}
               {teamWorkLabel(review.status)}
             </p>
             <p className="whitespace-pre-wrap break-words">{review.reason}</p>
@@ -209,53 +246,5 @@ function ReviewDecision({
         </Button>
       </div>
     </details>
-  )
-}
-
-function WorkEvidence({
-  planId,
-  revision,
-  state,
-  store,
-  open,
-  toggle
-}: Pick<Props, 'state' | 'store'> & {
-  planId: Props['version']['planId']
-  revision: number
-  open: boolean
-  toggle: () => void
-}) {
-  return (
-    <div>
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        onClick={() => {
-          toggle()
-          if (!open) {
-            void store.loadWorkEvidence(planId, revision)
-          }
-        }}
-      >
-        {teamWorkLabel('activityReference')} #{revision}
-      </Button>
-      {open && (
-        <AssistantResource
-          resource={state.workEvidence}
-          retry={() => void store.loadWorkEvidence(planId, revision)}
-        >
-          {(value) =>
-            value.planId === planId &&
-            value.revision === revision &&
-            value.event && (
-              <ol>
-                <PlanWorkActivity event={value.event} store={store} />
-              </ol>
-            )
-          }
-        </AssistantResource>
-      )}
-    </div>
   )
 }

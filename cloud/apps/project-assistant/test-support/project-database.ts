@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { applyMigrations } from '../src/postgres/apply-migrations.js'
+import { grantRuntimeRole } from '../src/postgres/grant-runtime.js'
 import { migrations } from '../src/postgres/migrations.js'
 
 export async function createTestDatabase() {
@@ -39,12 +40,7 @@ export async function createTestDatabase() {
   const migration = migrations[0]
   if (!migration) throw new Error('Missing project assistant migration')
   async function grantRuntime() {
-    await pool.query(`GRANT SELECT ON public.project_assistant_migrations TO "${role}"`)
-    await pool.query(`GRANT USAGE ON SCHEMA project_assistant TO "${role}"`)
-    await pool.query(
-      `GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA project_assistant TO "${role}"`
-    )
-    await pool.query(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA project_assistant TO "${role}"`)
+    await grantRuntimeRole(pool, role)
   }
   return {
     pool,

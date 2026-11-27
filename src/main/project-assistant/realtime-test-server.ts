@@ -100,6 +100,7 @@ export async function realtimeFixture(input: {
     owner,
     client,
     watch: createProjectWatcher({ config, owner, http, pollIntervalMs: 20 }),
+    activeSockets: () => ws.clients.size,
     hint(sequence: number, projectId = PROJECT_ID) {
       for (const socket of ws.clients) {
         socket.send(

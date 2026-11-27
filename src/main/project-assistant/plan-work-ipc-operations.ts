@@ -36,6 +36,8 @@ export function planWorkIpcOperations(
       client.bridge.dispatchPlanExecution(
         parseInput(OperationSchemas.dispatchPlanExecution.input, raw)
       ),
+    setPlanCheckout: (raw) =>
+      client.bridge.setPlanCheckout(parseInput(OperationSchemas.setPlanCheckout.input, raw)),
     getPlanExecution: (raw) =>
       client.bridge.getPlanExecution(parseInput(OperationSchemas.getPlanExecution.input, raw)),
     getPlanWork: (raw) =>
