@@ -8,6 +8,17 @@ import {
   VersionSchema
 } from './identity.js'
 
+export function canonicalCloneKey(url: string) {
+  const parsed = new URL(url.replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2'))
+  const pathname = parsed.pathname
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase()
+  const port = parsed.protocol === 'ssh:' && parsed.port === '22' ? '' : parsed.port
+  const host = parsed.hostname.toLowerCase()
+  return port ? `${parsed.protocol}//${host}:${port}${pathname}` : `${host}${pathname}`
+}
+
 export const GitRepositorySchema = z
   .object({
     repositoryUrl: z

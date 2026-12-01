@@ -38,5 +38,7 @@ export const CLI_MAIN_ENTRY_NAMES = [
   // The CLI's own app environment, so main-process hook removers can resolve profile paths.
   'backend/node-service-environment',
   // `orca mcp connect` gets the MCP SDK (a devDependency) bundled in; the packaged CLI can't resolve it.
-  'mcp-servers/agent-files/mcp-connect-bridge'
+  'mcp-servers/agent-files/mcp-connect-bridge',
+  // `orca project worker|execute` gets the workspace contract bundled in for packaged plain-Node CLI runs.
+  'project-assistant/project-execution-contract-bridge'
 ] as const

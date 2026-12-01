@@ -1,10 +1,10 @@
 import {
-  GitDeliverySchema,
+  canonicalCloneKey,
   type GitDelivery,
   type ExecutionCheckout
-} from '@orca-cloud/project-assistant-contract'
+} from '../main/project-assistant/project-execution-contract-bridge'
 import { isNoWriteFetchHeadUnsupportedError } from '../shared/git/fetch/git-fetch-head-capability'
-import { StatusPorcelainParser } from '../shared/git/status/git-status-porcelain-parser'
+import { ExecutionCheckoutError, runExecutionGit as git } from './project-execution-git'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -14,7 +14,7 @@ import { getDefaultUserDataPath } from './runtime/profile/metadata'
 export type ExecutionStart =
   | { kind: 'worktree'; delivery: GitDelivery }
   | { kind: 'commit'; sha: string }
-export class ExecutionCheckoutError extends Error {}
+export { ExecutionCheckoutError, executionHead, readGitDelivery } from './project-execution-git'
 
 function remoteUrl(value: string) {
   if (/[\s\\\p{Cc}]/u.test(value)) {
@@ -41,52 +41,6 @@ function remoteUrl(value: string) {
   }
 }
 
-async function git(cwd: string, args: string[], error: string) {
-  const result = await runProcess({
-    program: 'git',
-    args,
-    cwd,
-    timeoutMs: 600_000,
-    maxOutputBytes: 4096,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh' }
-  })
-  if (result.code !== 0) {
-    throw new ExecutionCheckoutError(error)
-  }
-  return result.stdout.trim()
-}
-
-export function executionHead(cwd: string) {
-  return git(cwd, ['rev-parse', '--verify', 'HEAD'], 'Could not read the task commit.')
-}
-
-export async function readGitDelivery(worktreePath: string, baseSha: string, reviewUrl?: string) {
-  const result = await runProcess({
-    program: 'git',
-    args: ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'],
-    cwd: worktreePath,
-    timeoutMs: 600_000,
-    maxOutputBytes: 65_536,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh' }
-  })
-  if (result.code !== 0) {
-    throw new ExecutionCheckoutError('Could not read the task worktree.')
-  }
-  const parser = new StatusPorcelainParser()
-  parser.update(result.stdout, 1)
-  if (!result.outputTruncated) {
-    parser.finish()
-  }
-  return GitDeliverySchema.parse({
-    worktreePath,
-    baseSha,
-    headSha: parser.branch.head,
-    branch: parser.branch.branch?.slice('refs/heads/'.length) ?? null,
-    hasUncommittedChanges: parser.statusLength > 0 || Boolean(result.outputTruncated),
-    reviewUrl
-  })
-}
-
 async function repositoryCache(root: string, url: string) {
   const parent = join(root, 'repositories')
   const cache = join(parent, createHash('sha256').update(url).digest('hex'))
@@ -109,15 +63,6 @@ async function repositoryCache(root: string, url: string) {
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }
-}
-
-export function canonicalCloneKey(url: string) {
-  const parsed = new URL(url.replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2'))
-  const pathname = parsed.pathname
-    .replace(/\/+$/, '')
-    .replace(/\.git$/i, '')
-    .toLowerCase()
-  return `${parsed.hostname.toLowerCase()}${pathname}`
 }
 
 export async function executionWorktree(

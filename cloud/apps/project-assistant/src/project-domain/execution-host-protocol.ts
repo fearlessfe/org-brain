@@ -143,6 +143,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
               agent: r.agent,
               contextToken,
               supportsGitDelivery: true,
+              supportsDeliverySnapshot: true,
               ...(r.rework_start && { start: r.rework_start })
             }
           }

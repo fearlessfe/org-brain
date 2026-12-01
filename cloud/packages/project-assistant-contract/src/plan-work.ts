@@ -80,6 +80,7 @@ export const GitDeliverySchema = z
     worktreePath: z.string().min(1).max(4096),
     baseSha: gitOid,
     headSha: gitOid,
+    snapshotSha: gitOid.nullish(),
     branch: z.string().min(1).max(1024).nullable(),
     hasUncommittedChanges: z.boolean(),
     reviewUrl: DeliveryReviewUrlSchema.optional()
@@ -128,7 +129,8 @@ export const PlanWorkOperations = {
     input: focus
       .extend({
         before: VersionSchema.min(1).optional(),
-        includeGitDelivery: z.literal(true).optional()
+        includeGitDelivery: z.literal(true).optional(),
+        includeDeliverySnapshot: z.literal(true).optional()
       })
       .strict(),
     output: workPage

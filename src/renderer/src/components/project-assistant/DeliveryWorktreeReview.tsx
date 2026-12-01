@@ -114,7 +114,15 @@ export function DeliveryWorktreeReview({
             <p>{delivery.headSha}</p>
           </div>
         </details>
-        {delivery.hasUncommittedChanges && (
+        {delivery.snapshotSha === null && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t(
+              'projectAssistant.deliverySnapshotUnavailable',
+              'The execution host could not save a snapshot for this delivery.'
+            )}
+          </p>
+        )}
+        {delivery.hasUncommittedChanges && delivery.snapshotSha === undefined && (
           <p className="text-xs text-muted-foreground">
             {t(
               'projectAssistant.deliveryUncommitted',
@@ -126,13 +134,15 @@ export function DeliveryWorktreeReview({
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled || opening !== null}
+          disabled={disabled || opening !== null || delivery.snapshotSha === null}
           onClick={() => void open('diff')}
         >
           {opening === 'diff' ? <Loader2 className="size-4 animate-spin" /> : <FileDiff />}
           {opening === 'diff'
             ? t('projectAssistant.openingDeliveryDiff', 'Opening diff…')
-            : t('projectAssistant.openDeliveryDiff', 'Open worktree diff')}
+            : delivery.snapshotSha
+              ? t('projectAssistant.openDeliverySnapshot', 'Open delivery snapshot')
+              : t('projectAssistant.openDeliveryDiff', 'Open worktree diff')}
         </Button>
         {failure?.kind === 'diff' && (
           <p role="alert" className="text-xs text-destructive">

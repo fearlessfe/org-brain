@@ -156,7 +156,12 @@ function collectRuntimeClosure(outDir, artifactRoot = dirname(outDir)) {
         .filter((file) => file.endsWith('-worker-entry.js'))
         .map((file) => join(sharedDir, file))
     : []
-  const pending = [entry, ...workerEntries]
+  const projectWorkerSupervisor = resolve(outDir, 'cli', 'project-worker-supervisor.js')
+  const pending = [
+    entry,
+    ...workerEntries,
+    ...(existsSync(projectWorkerSupervisor) ? [projectWorkerSupervisor] : [])
+  ]
   const visited = new Set()
 
   while (pending.length > 0) {

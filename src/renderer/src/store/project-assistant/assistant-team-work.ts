@@ -1,3 +1,5 @@
+import { readContributionWindow } from './contribution-review-pages'
+import { copyConnectionDetails, type ConnectionCopyResult } from './connection-clipboard'
 import { listExecutionHosts, getPlanExecution } from './execution-checkout-capabilities'
 import type {
   MemberTarget,
@@ -17,39 +19,16 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
       return
     }
     const { planId, version } = planSelection
-    const page =
-      more &&
+    const existing =
       contributionReview.kind === 'ready' &&
       contributionReview.value.planId === planId &&
       contributionReview.value.selectedVersion === version
         ? contributionReview.value
         : null
+    const count = (existing?.reviews.length ?? 0) + (more ? 1 : 0)
     await read(
       'contributionReview',
-      async () => {
-        const input = {
-          projectId,
-          planId,
-          ...(version === 'latest' ? {} : { version }),
-          before: page?.nextBefore ?? undefined
-        }
-        let result = await bridge.getContributionReview({ ...input, includeDrafts: true })
-        if (result.kind === 'error' && result.error.code === 'invalid-input') {
-          result = await bridge.getContributionReview(input)
-        }
-        if (result.kind === 'error') {
-          return result
-        }
-        return {
-          kind: 'ok' as const,
-          value: {
-            ...result.value,
-            planId,
-            selectedVersion: version,
-            reviews: page ? [...page.reviews, ...result.value.reviews] : result.value.reviews
-          }
-        }
-      },
+      () => readContributionWindow(bridge, projectId, planSelection, count),
       (contributionReview) => set({ contributionReview })
     )
   }
@@ -142,30 +121,34 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
       (contributionHistory) => set({ contributionHistory })
     )
   }
-  async function pairExecutionHost(label: string) {
+  async function pairExecutionHost(label: string): Promise<ConnectionCopyResult | null> {
     const { projectId } = get()
     if (!projectId) {
-      return false
+      return null
     }
     const valid = runtime.capture()
-    const ok = await mutate(
+    let copied: ConnectionCopyResult | null = null
+    await mutate(
       'pair-execution-host',
       async () => {
         const result = await bridge.pairExecutionHost({ projectId, label })
         if (result.kind === 'error') {
           return result
         }
-        if (valid()) {
-          await window.api.ui.writeClipboardText(JSON.stringify(result.value))
+        return {
+          kind: 'ok' as const,
+          value: valid() ? await copyConnectionDetails(result.value) : null
         }
-        return { kind: 'ok' as const, value: true }
       },
-      () => {}
+      (result) => {
+        copied = result
+      }
     )
-    if (valid()) {
-      await loadExecutionHosts()
+    if (!valid()) {
+      return null
     }
-    return ok
+    await loadExecutionHosts()
+    return valid() ? copied : null
   }
   async function revokeExecutionHost(hostId: string) {
     const { projectId } = get()

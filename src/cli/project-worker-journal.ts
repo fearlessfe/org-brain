@@ -6,7 +6,7 @@ import {
   GitDeliverySchema,
   type ReworkStart,
   type GitDelivery
-} from '@orca-cloud/project-assistant-contract'
+} from '../main/project-assistant/project-execution-contract-bridge'
 import { z } from 'zod'
 import { getDefaultUserDataPath } from './runtime/profile/metadata'
 
@@ -21,6 +21,7 @@ export const jobSchema = z.object({
   agent: z.enum(['codex', 'claude', 'kimi']),
   start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
   supportsGitDelivery: z.literal(true).optional(),
+  supportsDeliverySnapshot: z.literal(true).optional(),
   contextToken: z.string().regex(/^[a-f0-9]{64}$/)
 })
 export const deliverableSchema = z

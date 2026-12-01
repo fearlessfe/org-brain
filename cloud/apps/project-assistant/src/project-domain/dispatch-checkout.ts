@@ -1,4 +1,5 @@
 import {
+  canonicalCloneKey,
   ExecutionCheckoutSchema,
   GitDeliverySchema,
   type ExecutionCheckout,
@@ -10,10 +11,6 @@ import { z } from 'zod'
 import { isDeepStrictEqual } from 'node:util'
 import { fail } from './domain-error.js'
 
-function repositoryIdentity(value: string) {
-  const url = new URL(value)
-  return `${url.host.toLowerCase()}${url.pathname.replace(/\/$/, '').replace(/\.git$/i, '')}`
-}
 async function conversationCheckout(client: PoolClient, planId: PlanId, version: number) {
   const { rows } = await client.query<{ checkout: ExecutionCheckout }>(
     `SELECT e.checkout FROM project_assistant.messages m
@@ -35,7 +32,7 @@ async function conversationCheckout(client: PoolClient, planId: PlanId, version:
     if (
       mention.repositoryUrl &&
       checkout?.repositoryUrl &&
-      repositoryIdentity(checkout.repositoryUrl) !== repositoryIdentity(mention.repositoryUrl)
+      canonicalCloneKey(checkout.repositoryUrl) !== canonicalCloneKey(mention.repositoryUrl)
     )
       checkout = undefined
     checkout = { ...checkout, ...mention }

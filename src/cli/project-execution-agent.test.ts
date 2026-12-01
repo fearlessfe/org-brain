@@ -1,15 +1,11 @@
+import { canonicalCloneKey } from '../main/project-assistant/project-execution-contract-bridge'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { prepareExecutionTask } from './project-execution-agent'
-import {
-  canonicalCloneKey,
-  executionHead,
-  executionWorktree,
-  readGitDelivery
-} from './project-execution-worktree'
+import { executionHead, executionWorktree, readGitDelivery } from './project-execution-worktree'
 
 it('includes the returned artifact and failed checks in a bounded retry prompt', async () => {
   vi.stubGlobal('fetch', async () =>
@@ -90,7 +86,7 @@ it('creates an isolated task worktree from a paired subdirectory branch and reje
         '1\n'
       )
     }
-    const delivery = await readGitDelivery(worktree, baseSha)
+    const delivery = await readGitDelivery(worktree, baseSha, undefined, true)
     expect(delivery).toMatchObject({
       worktreePath: worktree,
       baseSha,
@@ -98,6 +94,17 @@ it('creates an isolated task worktree from a paired subdirectory branch and reje
       hasUncommittedChanges: true
     })
     await writeFile(join(worktree, 'README.md'), 'unfinished revision\n')
+    expect(git(['show', `${delivery.snapshotSha}:README.md`]).toString()).toBe('edge\n')
+    expect(
+      git(['show', `${delivery.snapshotSha}:untracked-000-${'x'.repeat(60)}.txt`]).toString()
+    ).toBe('1\n')
+    expect(
+      git(['rev-parse', `${delivery.snapshotSha}^`])
+        .toString()
+        .trim()
+    ).toBe(baseSha)
+    expect(await executionHead(worktree)).toBe(baseSha)
+    expect(git(['-C', worktree, 'diff', '--cached', '--name-only']).toString()).toBe('')
     const resumed = await executionWorktree(subdir, { branch: 'release/edge' }, checkouts, {
       kind: 'worktree',
       delivery
@@ -119,6 +126,9 @@ it('creates an isolated task worktree from a paired subdirectory branch and reje
     ).rejects.toThrow('previous task worktree')
     expect(delivery.branch).toMatch(/^orca\/task-/)
 
+    expect(canonicalCloneKey('https://git.example:8443/team/repo.git')).not.toBe(
+      canonicalCloneKey('https://git.example:9443/team/repo.git')
+    )
     expect(canonicalCloneKey('ssh://git@GitHub.com:22/Team/Repo.git')).toBe(
       canonicalCloneKey('https://github.com/team/repo/')
     )

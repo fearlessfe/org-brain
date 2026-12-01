@@ -169,7 +169,7 @@ export function createPlanWorkDomain(pool: Pool) {
           const { rows } = await client.query(
             `SELECT e.revision,e.version::float8,e.actor,e.execution_context_version::float8 AS "executionContextVersion",
         to_char(e.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,e.action
-        ${input.includeGitDelivery ? ', r.git_delivery AS "gitDelivery"' : ''}
+        ${input.includeGitDelivery ? `, ${input.includeDeliverySnapshot ? 'r.git_delivery' : "(r.git_delivery - 'snapshotSha')"} AS "gitDelivery"` : ''}
         FROM project_assistant.plan_work_events e
         ${input.includeGitDelivery ? 'LEFT JOIN project_assistant.execution_runs r ON r.plan_id=e.plan_id AND r.submission_revision=e.revision' : ''}
         WHERE e.plan_id=$1 AND ($2::bigint IS NULL OR e.revision<$2)

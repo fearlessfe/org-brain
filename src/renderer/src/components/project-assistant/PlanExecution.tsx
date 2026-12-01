@@ -6,6 +6,8 @@ import { CheckoutDefaultsEditor } from './ExecutionCheckoutFields'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { useEffect, useId, useState } from 'react'
 import type { OperationOutput, PlanVersion } from '@orca-cloud/project-assistant-contract'
+import type { ConnectionCopyResult } from '@/store/project-assistant/connection-clipboard'
+import { ConnectionCopyFeedback } from './ConnectionCopyFeedback'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -173,7 +175,7 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
   )
   const intlLocale = useIntlLocale()
   const [label, setLabel] = useState('')
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<ConnectionCopyResult | null>(null)
   return (
     <details>
       <summary>{teamWorkLabel('manageHosts')}</summary>
@@ -183,9 +185,10 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
           className="flex flex-wrap items-end gap-2"
           onSubmit={async (e) => {
             e.preventDefault()
-            setCopied(false)
-            if (await store.pairExecutionHost(label)) {
-              setCopied(true)
+            setCopied(null)
+            const result = await store.pairExecutionHost(label)
+            if (result) {
+              setCopied(result)
               setLabel('')
             }
           }}
@@ -209,7 +212,13 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
             {teamWorkLabel('pair')}
           </Button>
         </form>
-        {copied && <p role="status">{teamWorkLabel('paired')}</p>}
+        {copied && (
+          <ConnectionCopyFeedback
+            result={copied}
+            message={teamWorkLabel('paired')}
+            dismiss={() => setCopied(null)}
+          />
+        )}
         {rows.searchable && <HostListSearchField value={rows.query} onChange={rows.setQuery} />}
         {state.executionHosts.kind === 'ready' && (
           <ul>

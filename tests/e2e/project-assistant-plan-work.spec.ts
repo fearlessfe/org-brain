@@ -52,7 +52,7 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
   for (const approved of [false, true]) {
     await tab.getByRole('button', { name: 'Start work', exact: true }).click()
     const copy = tab.getByRole('button', { name: 'Copy agent connection' })
-    await electronApp.evaluate(({ ipcMain }) => {
+    await electronApp.evaluate(({ ipcMain }, clipboardAvailable) => {
       ipcMain.removeHandler('clipboard:writeText')
       ipcMain.handle('clipboard:writeText', async (_event, value: string) => {
         const { endpoint, token } = JSON.parse(value)
@@ -76,10 +76,21 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
         if (!JSON.parse(body.result.content[0].text).criteria.includes('Expired codes rejected')) {
           throw new Error('Wrong execution criteria')
         }
+        if (!clipboardAvailable) {
+          throw new Error('Clipboard unavailable')
+        }
       })
-    })
+    }, approved)
     await copy.click()
-    await expect(tab.getByRole('status').filter({ hasText: 'Connection copied' })).toBeVisible()
+    if (approved) {
+      await expect(tab.getByRole('status').filter({ hasText: 'Connection copied' })).toBeVisible()
+    } else {
+      const manual = tab.getByRole('textbox', { name: /Copy these connection details manually/ })
+      await expect(manual).toBeVisible()
+      await expect(tab.getByText(/Connection copied/)).toHaveCount(0)
+      await tab.getByRole('button', { name: 'Hide connection details' }).click()
+      await expect(manual).toHaveCount(0)
+    }
     await tab
       .getByLabel('Deliverable or link')
       .fill(approved ? 'https://example.test/releases/v2/report' : 'v1')
@@ -111,7 +122,7 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
   const row = delivery.locator('../..')
   await row.getByRole('combobox').click()
   await page.getByRole('option', { name: 'Meets expectations' }).click()
-  await expect(page.getByRole('listbox', { includeHidden: true })).toHaveCount(0)
+  await expect(row.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false')
   const capture = await page.context().newCDPSession(page)
   const draftShot = await capture.send('Page.captureScreenshot', { format: 'png' })
   await writeFile(info.outputPath('contribution-drafts.png'), Buffer.from(draftShot.data, 'base64'))

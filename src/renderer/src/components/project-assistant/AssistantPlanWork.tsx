@@ -4,6 +4,8 @@ import type {
   PlanVersion,
   WorkAction
 } from '@orca-cloud/project-assistant-contract'
+import type { ConnectionCopyResult } from '@/store/project-assistant/connection-clipboard'
+import { ConnectionCopyFeedback } from './ConnectionCopyFeedback'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { DeliveryInspectionDialog } from './DeliveryInspectionDialog'
@@ -40,7 +42,9 @@ export function AssistantPlanWork(props: Props) {
   }
   return (
     <AssistantResource resource={work} retry={() => void store.loadPlanWork()}>
-      {(data) => data.planId === version.planId && <WorkForm {...props} data={data} />}
+      {(data) =>
+        data.planId === version.planId && <WorkForm key={version.planId} {...props} data={data} />
+      }
     </AssistantResource>
   )
 }
@@ -54,7 +58,10 @@ function WorkForm({
   active
 }: Props & { data: Work }) {
   const t = useTranslate()
-  const [copiedRevision, setCopiedRevision] = useState<number | null>(null)
+  const [connection, setConnection] = useState<{
+    revision: number
+    result: ConnectionCopyResult
+  } | null>(null)
   const [reason, setReason] = useState('')
   const [criteria, setCriteria] = useState('')
   const [artifact, setArtifact] = useState('')
@@ -180,15 +187,23 @@ function WorkForm({
             size="sm"
             disabled={disabled}
             onClick={async () => {
-              if (await store.copyExecutionConnection(version, data.revision)) {
-                setCopiedRevision(data.revision)
+              setConnection(null)
+              const result = await store.copyExecutionConnection(version, data.revision)
+              if (result) {
+                setConnection({ revision: data.revision, result })
               }
             }}
           >
             {planWorkLabel('connect')}
           </Button>
           <p>{planWorkLabel('connectInstructions')}</p>
-          {copiedRevision === data.revision && <p role="status">{planWorkLabel('copied')}</p>}
+          {connection?.revision === data.revision && (
+            <ConnectionCopyFeedback
+              result={connection.result}
+              message={planWorkLabel('copied')}
+              dismiss={() => setConnection(null)}
+            />
+          )}
           <Field title={planWorkLabel('artifact')} value={artifact} set={setArtifact} />
           <PublishedDeliverablePicker value={artifact} change={setArtifact} disabled={disabled} />
           <Field title={planWorkLabel('evidence')} value={evidence} set={setEvidence} />

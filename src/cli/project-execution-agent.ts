@@ -162,7 +162,8 @@ export async function runProjectExecutionAgent(agent: string, cwd: string) {
     await runKimiTask(task.cwd, connection, task.prompt)
     return
   }
-  const env = { ...process.env, ORCA_TASK_CONTEXT_TOKEN: connection.token }
+  const env: NodeJS.ProcessEnv = { ...process.env, ORCA_TASK_CONTEXT_TOKEN: connection.token }
+  delete env.ELECTRON_RUN_AS_NODE
   const args = [...executionMcpArgs(agent, connection.endpoint), '--', task.prompt]
   const child = spawnProcess({
     program: await resolveCliCommandAsync(agent),

@@ -9,7 +9,10 @@ import { branchName } from '@/lib/source-control/branches/branch-name'
 import { resolveReviewRepository } from '@/lib/source-control/review/review-owner'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { ipcOrRuntimeTargetForHostId } from '@/runtime/rpc/targets/runtime-client-target'
-import { getRuntimeGitBranchCompare } from '@/runtime/source-control/git/runtime-git-diff-client'
+import {
+  getRuntimeGitBranchCompare,
+  getRuntimeGitCommitCompare
+} from '@/runtime/source-control/git/runtime-git-diff-client'
 import { getRuntimeGitStatus } from '@/runtime/source-control/git/runtime-git-status-client'
 import { useAppStore } from '@/store'
 import { selectDetectedWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
@@ -66,6 +69,36 @@ export async function openDeliveryWorktreeDiff(delivery: GitDelivery, signal: Ab
     connectionId: getRepoSshConnectionId(repo) ?? undefined,
     target
   }
+  const options = {
+    executionHostId,
+    runtimeEnvironmentId: target.kind === 'environment' ? target.environmentId : null
+  }
+  if (delivery.snapshotSha) {
+    const { summary, entries } = await getRuntimeGitCommitCompare(context, delivery.snapshotSha)
+    signal.throwIfAborted()
+    if (
+      summary.status !== 'ready' ||
+      summary.commitOid !== delivery.snapshotSha ||
+      summary.parentOid !== delivery.baseSha
+    ) {
+      return 'unavailable'
+    }
+    if (!activateAndRevealWorktree(worktree.id, { ...options, providesInitialSurface: true })) {
+      return 'missing'
+    }
+    useAppStore
+      .getState()
+      .openCommitAllDiffs(
+        worktree.id,
+        worktree.path,
+        summary,
+        entries,
+        undefined,
+        undefined,
+        options
+      )
+    return 'opened'
+  }
   const [status, compare] = await Promise.all([
     getRuntimeGitStatus(context, { signal, admissionTier: 'interactive' }),
     getRuntimeGitBranchCompare(context, delivery.baseSha)
@@ -86,10 +119,6 @@ export async function openDeliveryWorktreeDiff(delivery: GitDelivery, signal: Ab
     (status.branch ? branchName(status.branch) : null) !== delivery.branch
   ) {
     return 'changed'
-  }
-  const options = {
-    executionHostId,
-    runtimeEnvironmentId: target.kind === 'environment' ? target.environmentId : null
   }
   if (!activateAndRevealWorktree(worktree.id, { ...options, providesInitialSurface: true })) {
     return 'missing'

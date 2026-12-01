@@ -172,6 +172,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             branch: 'orca/task-report',
             baseSha: 'a'.repeat(40),
             headSha: 'b'.repeat(40),
+            snapshotSha: 'd'.repeat(40),
             hasUncommittedChanges: true,
             reviewUrl: 'https://git.example.test/team/project/-/merge_requests/7'
           }
@@ -187,8 +188,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             })
           ).status
         ).toBe(409)
-        const rich = OperationSchemas.getPlanWork.output.parse(
+        const legacy = OperationSchemas.getPlanWork.output.parse(
           (await f.call('getPlanWork', { planId: plan.id, includeGitDelivery: true })).body
+        )
+        expect(
+          legacy.events.find((event) => event.revision === legacy.submission)?.gitDelivery
+        ).not.toHaveProperty('snapshotSha')
+        const rich = OperationSchemas.getPlanWork.output.parse(
+          (await f.call('getPlanWork', {
+            planId: plan.id, includeGitDelivery: true, includeDeliverySnapshot: true
+          })).body
         )
         expect(
           rich.events.find((event) => event.revision === rich.submission)?.gitDelivery

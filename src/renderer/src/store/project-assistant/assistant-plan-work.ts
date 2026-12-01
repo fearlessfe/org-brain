@@ -1,3 +1,5 @@
+import { translate } from '@/i18n/i18n'
+import { copyConnectionDetails, type ConnectionCopyResult } from './connection-clipboard'
 import type {
   OperationInput,
   ProjectAssistantBridge,
@@ -5,13 +7,20 @@ import type {
   WorkAction
 } from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import { translate } from '@/i18n/i18n'
 import type { AssistantRuntime } from './assistant-runtime'
 
 export async function getPlanWorkWithDelivery(
   bridge: ProjectAssistantBridge,
   input: OperationInput<'getPlanWork'>
 ) {
+  const snapshot = await bridge.getPlanWork({
+    ...input,
+    includeGitDelivery: true,
+    includeDeliverySnapshot: true
+  })
+  if (snapshot.kind !== 'error' || snapshot.error.code !== 'invalid-input') {
+    return snapshot
+  }
   const result = await bridge.getPlanWork({ ...input, includeGitDelivery: true })
   return result.kind === 'error' && result.error.code === 'invalid-input'
     ? bridge.getPlanWork(input)
@@ -74,8 +83,14 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
     }
     return ok
   }
-  const copyExecutionConnection = (version: PlanVersion, expectedRevision: number) =>
-    runtime.mutate(
+  const copyExecutionConnection = async (
+    version: PlanVersion,
+    expectedRevision: number
+  ): Promise<ConnectionCopyResult | null> => {
+    const inConversation = runtime.capture('conversation')
+    const current = () => inConversation() && get().planSelection?.planId === version.planId
+    let copied: ConnectionCopyResult | null = null
+    await runtime.mutate(
       'connect-execution-agent',
       async () => {
         const result = await bridge.connectExecutionAgent({
@@ -85,7 +100,7 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
         if (result.kind === 'error') {
           return result
         }
-        if (get().planSelection?.planId !== version.planId) {
+        if (!current()) {
           return {
             kind: 'error' as const,
             error: {
@@ -95,10 +110,14 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
             }
           }
         }
-        await window.api.ui.writeClipboardText(JSON.stringify(result.value))
-        return { kind: 'ok' as const, value: true }
+        return { kind: 'ok' as const, value: await copyConnectionDetails(result.value) }
       },
-      () => {}
+      (result) => {
+        copied = result
+      },
+      'conversation'
     )
+    return current() ? copied : null
+  }
   return { loadPlanWork, updatePlanWork, copyExecutionConnection }
 }

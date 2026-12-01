@@ -1,3 +1,4 @@
+import type { ContributionRow } from '@orca-cloud/project-assistant-contract'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createProjectAssistantStore, type ProjectAssistantStore } from './project-assistant-store'
 import {
@@ -7,6 +8,7 @@ import {
   project,
   otherProject,
   conversation,
+  message,
   planVersion
 } from './assistant.test-fixture'
 
@@ -64,4 +66,54 @@ it('retains the selected project if only the notification route is unavailable o
   await vi.waitFor(() => expect(read).toHaveResolved())
   expect(store.getState().projectId).toBe(project.id)
   expect(store.getState().context.kind).toBe('ready')
+})
+
+it('drops previously loaded contribution evidence omitted by a fresh complete page', async () => {
+  const fixture = createAssistantFixture()
+  const store = createProjectAssistantStore(fixture.bridge)
+  stores.push(store)
+  await store.start()
+  await store.selectProject(project.id)
+  await store.loadPlanVersion(planVersion.planId, 1)
+  const visible: ContributionRow = {
+    id: '51000000-0000-4000-8000-000000000001',
+    position: 1,
+    revision: 1,
+    version: 1,
+    subject: project.owner,
+    evaluator: project.owner,
+    self: true,
+    source: { kind: 'work', revision: 1 },
+    dimension: 'decision',
+    status: 'published',
+    grade: 'meets',
+    reason: 'Approved criteria',
+    at: message.createdAt
+  }
+  const removed: ContributionRow = {
+    ...visible,
+    id: '51000000-0000-4000-8000-000000000002',
+    position: 2,
+    source: { kind: 'message', messageId: message.id },
+    reason: 'Withdrawn source'
+  }
+  const page = {
+    roomId: conversation.id,
+    members: [project.owner],
+    owner: project.owner,
+    reviewer: project.owner,
+    executor: project.owner,
+    automatedSubmissions: [],
+    summary: [],
+    nextBefore: null
+  }
+  const read = vi.spyOn(fixture.bridge, 'getContributionReview')
+  read.mockResolvedValue(ok({ ...page, reviews: [removed, visible] }))
+  await store.loadReviews()
+  read.mockResolvedValue(ok({ ...page, reviews: [visible] }))
+  await store.loadReviews()
+  const result = store.getState().contributionReview
+  expect(result.kind === 'ready' && result.value.reviews.map((item) => item.id)).toEqual([
+    '51000000-0000-4000-8000-000000000001'
+  ])
 })

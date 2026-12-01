@@ -18,10 +18,13 @@ export async function runKimiTask(
   prompt: string,
   unattended?: { onText: (text: string) => void }
 ) {
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
   const child = spawnProcess({
     program: await resolveCliCommandAsync('kimi'),
     args: ['acp'],
     cwd,
+    env,
     stdio: 'pipe'
   })
   const terminal = unattended

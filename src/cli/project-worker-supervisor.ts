@@ -4,7 +4,7 @@ import { open, rm, writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
 import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import { prepareExecutionTask, executionMcpArgs } from './project-execution-agent'
-import { DeliveryReviewUrlSchema } from '@orca-cloud/project-assistant-contract'
+import { DeliveryReviewUrlSchema } from '../main/project-assistant/project-execution-contract-bridge'
 import { z } from 'zod'
 import {
   ExecutionCheckoutError,
@@ -96,11 +96,16 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
               '--',
               prompt
             ]
+      const childEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        ORCA_TASK_CONTEXT_TOKEN: job.contextToken
+      }
+      delete childEnv.ELECTRON_RUN_AS_NODE
       const child = spawnProcess({
         program: await resolveCliCommandAsync(job.agent),
         args,
         cwd: task.cwd,
-        env: { ...process.env, ORCA_TASK_CONTEXT_TOKEN: job.contextToken },
+        env: childEnv,
         stdio: 'pipe'
       })
       child.stdin.end()
@@ -134,9 +139,12 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     const { artifact, evidence, reviewUrl } = reportFields
     const url = DeliveryReviewUrlSchema.safeParse(reviewUrl)
     const gitDelivery = baseSha
-      ? await readGitDelivery(task.cwd, baseSha, url.success ? url.data : undefined).catch(
-          () => undefined
-        )
+      ? await readGitDelivery(
+          task.cwd,
+          baseSha,
+          url.success ? url.data : undefined,
+          job.supportsDeliverySnapshot
+        ).catch(() => undefined)
       : undefined
     const payload = {
       artifact:
@@ -167,6 +175,7 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
 }
 
 async function main() {
+  delete process.env.ELECTRON_RUN_AS_NODE
   let raw = ''
   for await (const chunk of process.stdin) {
     raw += String(chunk)
