@@ -13,12 +13,12 @@ type SessionTicket = { generation: number; signal: AbortSignal }
 export type SessionOwner = {
   snapshot(): SessionTicket
   check(ticket: number): void
-  replace(): SessionTicket
-  accept(raw: unknown, ticket: number, expectedSubject?: string): StoredSession
+  replace(): Promise<SessionTicket>
+  accept(raw: unknown, ticket: number, expectedSubject?: string): Promise<StoredSession>
   fresh(ticket: number): Promise<StoredSession>
   withSession<T>(ticket: number, request: (session: StoredSession) => Promise<T>): Promise<T>
   getSession(): PublicSession
-  peek(): StoredSession | null
+  peek(): Promise<StoredSession | null>
   subscribe(listener: (session: PublicSession) => void): () => void
   dispose(): void
 }
@@ -29,11 +29,16 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
   let controller = new AbortController()
   let refreshing: Promise<StoredSession> | undefined
   const listeners = new Set<(session: PublicSession) => void>()
-  function load() {
+  async function peek() {
+    if (loaded) {
+      return current
+    }
+    const saved = await store.read()
     if (!loaded) {
-      current = store.read()
+      current = saved
       loaded = true
     }
+    return saved
   }
   function publicSession(): PublicSession {
     return current
@@ -63,20 +68,21 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
     loaded = true
     emit()
   }
-  function replace() {
+  async function replace() {
     invalidate()
-    store.clear()
-    return { generation, signal: controller.signal }
+    const ticket = snapshot()
+    await store.clear()
+    check(ticket.generation)
+    return ticket
   }
   function snapshot() {
-    load()
     return { generation, signal: controller.signal }
   }
-  function accept(raw: unknown, ticket: number, expectedSubject?: StoredSession['subject']) {
+  async function accept(raw: unknown, ticket: number, expectedSubject?: StoredSession['subject']) {
     const token = TokenResponseSchema.parse(raw)
     check(ticket)
     if (expectedSubject && token.user.id !== expectedSubject) {
-      replace()
+      await replace()
       throw clientError('unauthenticated', 'Session identity changed')
     }
     const session: StoredSession = {
@@ -87,23 +93,25 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
       email: token.user.email
     }
     try {
-      store.write(session)
+      await store.write(session)
     } catch {
+      check(ticket)
       invalidate()
       try {
-        store.clear()
+        await store.clear()
       } catch {
         /* A failed durable write cannot authenticate this process. */
       }
       throw clientError('service-unavailable', 'Could not protect account session')
     }
+    check(ticket)
     current = session
     loaded = true
     emit()
     return session
   }
   async function fresh(ticket: number): Promise<StoredSession> {
-    load()
+    await peek()
     check(ticket)
     if (!current) {
       throw clientError('unauthenticated', 'Sign in to the project assistant')
@@ -124,10 +132,14 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
           body: { refresh_token: previous.refreshToken },
           signal
         })
-        return accept(raw, ticket, previous.subject)
+        return await accept(raw, ticket, previous.subject)
       } catch (error) {
-        if (ticket === generation) {
-          replace()
+        if (
+          ticket === generation &&
+          error instanceof AssistantClientError &&
+          error.error.code === 'unauthenticated'
+        ) {
+          await replace()
         }
         throw error
       }
@@ -155,22 +167,21 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
         if (
           error instanceof AssistantClientError &&
           error.error.code === 'unauthenticated' &&
-          ticket === generation &&
-          current === session
+          ticket === generation
         ) {
-          replace()
+          // An older request may fail while the refresh is persisting a replacement token.
+          if (refreshing) {
+            await refreshing.catch(() => {})
+          }
+          if (ticket === generation && current === session) {
+            await replace()
+          }
         }
         throw error
       }
     },
-    getSession() {
-      load()
-      return publicSession()
-    },
-    peek() {
-      load()
-      return current
-    },
+    getSession: publicSession,
+    peek,
     subscribe(listener: (session: PublicSession) => void) {
       listeners.add(listener)
       return () => {

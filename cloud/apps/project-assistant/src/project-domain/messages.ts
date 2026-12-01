@@ -30,6 +30,7 @@ export async function getMessage(
   await requireConversation({
     client,
     identity,
+    lock: 'shared',
     conversationId: ConversationIdSchema.parse(row.data.conversation_id)
   })
   const result = await client.query<Record<string, unknown>>(
@@ -48,7 +49,12 @@ export async function listMessages(
   input: OperationInput<'listMessages'>
 ) {
   const page = parseCommand(OperationSchemas.listMessages.input, input)
-  await requireConversation({ client, identity, conversationId: page.conversationId })
+  await requireConversation({
+    client,
+    identity,
+    conversationId: page.conversationId,
+    lock: 'shared'
+  })
   const latest = page.direction === 'latest'
   const scope = {
     kind: 'messages',

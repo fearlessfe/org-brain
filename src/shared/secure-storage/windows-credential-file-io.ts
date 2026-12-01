@@ -174,10 +174,16 @@ async function fileStamp(path: string): Promise<string> {
 const hardeningDirectories = new Map<string, Promise<boolean>>()
 
 export function hardenWindowsCredentialPath(path: string, directory: boolean): Promise<boolean> {
-  const key = toNamespacedPath(path).toLowerCase()
   if (!directory) {
     return hardenWindowsPath(path, false)
   }
+  return hardenedDirectories.get(path)
+    ? Promise.resolve(true)
+    : recheckWindowsCredentialDirectory(path)
+}
+
+export function recheckWindowsCredentialDirectory(path: string): Promise<boolean> {
+  const key = toNamespacedPath(path).toLowerCase()
   const pending = hardeningDirectories.get(key)
   if (pending) {
     return pending
@@ -189,9 +195,6 @@ export function hardenWindowsCredentialPath(path: string, directory: boolean): P
 }
 
 async function hardenWindowsPath(path: string, directory: boolean): Promise<boolean> {
-  if (directory && hardenedDirectories.get(path)) {
-    return true
-  }
   if (!mayAttemptHardening(path)) {
     return false
   }

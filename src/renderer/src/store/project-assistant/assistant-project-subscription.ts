@@ -10,6 +10,8 @@ type ProjectRefreshers = {
   loadConversations(): Promise<void>
   loadMessages(): Promise<void>
   loadMemoryStatus(): Promise<void>
+  loadExecutionHosts(): Promise<void>
+  loadReviews(): Promise<void>
 }
 export function createProjectSubscription(
   runtime: AssistantRuntime,
@@ -41,6 +43,8 @@ export function createProjectSubscription(
           pending.clear()
           await Promise.all([
             changes.has('project') && refreshers.loadProjects(),
+            changes.has('project') && refreshers.loadExecutionHosts(),
+            changes.has('project') && refreshers.loadReviews(),
             changes.has('context') && refreshers.loadContext(),
             changes.has('proposal') && refreshers.loadProposals(),
             changes.has('plan') && refreshers.loadPlans(),

@@ -52,8 +52,11 @@ export async function createContextDatabase(migrationSet = contextMigrations()) 
       .createProject({ identity, input: { requestId: randomUUID(), name: 'Context fixture' } })
       .then(contextOk)
   }
-  async function turn(identity = contextIdentity) {
-    const currentProject = await project(identity)
+  async function turn(
+    identity = contextIdentity,
+    existingProject?: Awaited<ReturnType<typeof project>>
+  ) {
+    const currentProject = existingProject ?? (await project(identity))
     const conversation = contextOk(
       await domain.createConversation({
         identity,

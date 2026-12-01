@@ -2,6 +2,7 @@ import type { ContextProposal } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
@@ -16,13 +17,14 @@ export function AssistantProposals({
   state: AssistantState
   readOnly: boolean
 }) {
+  const t = useTranslate()
   return (
     <section
       className="space-y-4"
-      aria-label={translate('projectAssistant.proposals', 'Suggested context')}
+      aria-label={t('projectAssistant.proposals', 'Suggested context')}
     >
       <p className="text-sm text-muted-foreground">
-        {translate(
+        {t(
           'projectAssistant.proposalExplanation',
           'Review each change before adding it to workspace context. Unaccepted suggestions are not saved facts.'
         )}
@@ -37,7 +39,7 @@ export function AssistantProposals({
           <>
             {page.items.length === 0 && (
               <AssistantEmpty>
-                {translate('projectAssistant.noProposals', 'No context suggestions to review.')}
+                {t('projectAssistant.noProposals', 'No context suggestions to review.')}
               </AssistantEmpty>
             )}
             <ul className="divide-y divide-border">
@@ -46,7 +48,7 @@ export function AssistantProposals({
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{proposalStatus(proposal.status)}</Badge>
                     <span className="text-xs text-muted-foreground">
-                      {translate('projectAssistant.contextVersion', 'Context version {{version}}', {
+                      {t('projectAssistant.contextVersion', 'Context version {{version}}', {
                         version: proposal.baseVersion
                       })}
                     </span>
@@ -62,11 +64,8 @@ export function AssistantProposals({
                           {operation.kind === 'add'
                             ? contextCategory(operation.category)
                             : operation.kind === 'remove'
-                              ? translate('projectAssistant.removeContext', 'Remove context entry')
-                              : translate(
-                                  'projectAssistant.replaceContext',
-                                  'Replace context entry'
-                                )}
+                              ? t('projectAssistant.removeContext', 'Remove context entry')
+                              : t('projectAssistant.replaceContext', 'Replace context entry')}
                         </p>
                         <p className="whitespace-pre-wrap">
                           {operation.kind === 'remove'
@@ -89,7 +88,7 @@ export function AssistantProposals({
                           void store.resolveProposal(proposal, 'accept')
                         }}
                       >
-                        {translate('projectAssistant.acceptContext', 'Accept into context')}
+                        {t('projectAssistant.acceptContext', 'Accept into context')}
                       </Button>
                       <Button
                         variant="ghost"
@@ -99,13 +98,13 @@ export function AssistantProposals({
                           void store.resolveProposal(proposal, 'reject')
                         }}
                       >
-                        {translate('projectAssistant.reject', 'Reject')}
+                        {t('projectAssistant.reject', 'Reject')}
                       </Button>
                     </div>
                   )}
                   {proposal.status === 'conflicted' && (
                     <p className="text-sm text-muted-foreground">
-                      {translate(
+                      {t(
                         'projectAssistant.proposalConflict',
                         'Context changed after this suggestion was created. Review and edit the current context instead.'
                       )}
@@ -121,7 +120,7 @@ export function AssistantProposals({
                   void store.loadProposals(true)
                 }}
               >
-                {translate('projectAssistant.loadMore', 'Load more')}
+                {t('projectAssistant.loadMore', 'Load more')}
               </Button>
             )}
           </>

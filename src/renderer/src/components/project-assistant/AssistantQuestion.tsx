@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
 export function AssistantQuestion({
@@ -18,6 +18,7 @@ export function AssistantQuestion({
   actions: ProjectAssistantStore['userRequests']
   onClose: () => void
 }) {
+  const t = useTranslate()
   const [answers, setAnswers] = useState<AskUserAnswer[]>(() =>
     request.questions.map((question) => ({
       questionId: question.id,
@@ -47,40 +48,38 @@ export function AssistantQuestion({
     working.current = true
     setPending(true)
     setError(null)
-    try {
-      const result = await actions.answer(
-        request,
-        cancel ? { kind: 'cancel' } : { kind: 'answer', answers }
-      )
-      if (result.kind === 'ok') {
-        if (result.value.status === 'answered' || result.value.status === 'cancelled') {
-          onClose()
-        } else {
-          setEnded(true)
-        }
-      } else if (
-        result.error.code === 'cancelled' ||
-        result.error.code === 'attempt-conflict' ||
-        result.error.code === 'not-found'
-      ) {
-        setEnded(true)
-      } else {
-        setError(
-          translate(
-            'projectAssistant.questionSubmitFailed',
-            'Your answer could not be confirmed. Try again.'
-          )
-        )
-      }
-    } finally {
+    await submitAnswer(cancel).finally(() => {
       working.current = false
       setPending(false)
+    })
+  }
+  async function submitAnswer(cancel: boolean) {
+    const result = await actions.answer(
+      request,
+      cancel ? { kind: 'cancel' } : { kind: 'answer', answers }
+    )
+    if (result.kind === 'ok') {
+      if (result.value.status === 'answered' || result.value.status === 'cancelled') {
+        onClose()
+      } else {
+        setEnded(true)
+      }
+    } else if (
+      result.error.code === 'cancelled' ||
+      result.error.code === 'attempt-conflict' ||
+      result.error.code === 'not-found'
+    ) {
+      setEnded(true)
+    } else {
+      setError(
+        t('projectAssistant.questionSubmitFailed', 'Your answer could not be confirmed. Try again.')
+      )
     }
   }
   return (
     <section
       className="mx-auto w-full max-w-4xl shrink-0 px-2 pb-4 sm:px-6"
-      aria-label={translate('projectAssistant.agentQuestion', 'Agent question')}
+      aria-label={t('projectAssistant.agentQuestion', 'Agent question')}
     >
       <form
         className="max-h-80 space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground scrollbar-sleek"
@@ -149,9 +148,7 @@ export function AssistantQuestion({
                 </div>
               )}
               <div className="space-y-2">
-                <Label htmlFor={fieldId}>
-                  {translate('projectAssistant.yourAnswer', 'Your answer')}
-                </Label>
+                <Label htmlFor={fieldId}>{t('projectAssistant.yourAnswer', 'Your answer')}</Label>
                 <Textarea
                   id={fieldId}
                   rows={2}
@@ -159,7 +156,7 @@ export function AssistantQuestion({
                   onChange={(event) => update(question.id, { text: event.target.value })}
                   placeholder={
                     question.options.length
-                      ? translate('projectAssistant.customAnswer', 'Or type your own answer…')
+                      ? t('projectAssistant.customAnswer', 'Or type your own answer…')
                       : undefined
                   }
                 />
@@ -175,17 +172,17 @@ export function AssistantQuestion({
         {(ended || availability !== 'ready') && (
           <p role="status" className="text-sm text-muted-foreground">
             {availability === 'unavailable'
-              ? translate(
+              ? t(
                   'projectAssistant.questionUnavailable',
                   'This question could not be checked. Your answer has been kept.'
                 )
-              : translate('projectAssistant.questionEnded', 'This question has ended.')}
+              : t('projectAssistant.questionEnded', 'This question has ended.')}
           </p>
         )}
         <div className="flex justify-end gap-2">
           {ended || availability === 'ended' ? (
             <Button type="button" variant="ghost" onClick={onClose}>
-              {translate('projectAssistant.closeQuestion', 'Close')}
+              {t('projectAssistant.closeQuestion', 'Close')}
             </Button>
           ) : (
             <>
@@ -195,12 +192,12 @@ export function AssistantQuestion({
                 disabled={cannotSubmit}
                 onClick={() => void send(true)}
               >
-                {translate('projectAssistant.skipQuestion', 'Skip question')}
+                {t('projectAssistant.skipQuestion', 'Skip question')}
               </Button>
               <Button type="submit" disabled={cannotSubmit || !complete}>
                 {pending
-                  ? translate('projectAssistant.sendingAnswer', 'Sending…')
-                  : translate('projectAssistant.sendAnswer', 'Send answer')}
+                  ? t('projectAssistant.sendingAnswer', 'Sending…')
+                  : t('projectAssistant.sendAnswer', 'Send answer')}
               </Button>
             </>
           )}

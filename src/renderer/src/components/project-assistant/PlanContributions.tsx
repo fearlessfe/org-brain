@@ -46,6 +46,7 @@ export function PlanContributions(props: Props) {
       getDelayMs: () => (data.draftStatus === 'retrying' ? 30_000 : 3_000)
     })
   }, [data.draftStatus, store])
+  const versionDrafts = data.drafts?.filter((d) => d.version === props.version.version) ?? []
   return (
     <section
       className="space-y-3 border-t border-border pt-3"
@@ -57,10 +58,10 @@ export function PlanContributions(props: Props) {
           {teamWorkLabel(data.draftStatus)}
         </p>
       )}
-      {state.selectedProject?.status === 'active' && !!data.drafts?.length && (
+      {state.selectedProject?.status === 'active' && versionDrafts.length > 0 && (
         <ContributionDraftChecklist
           {...props}
-          drafts={data.drafts}
+          drafts={versionDrafts}
           key={`${props.version.planId}/${props.version.version}`}
         />
       )}

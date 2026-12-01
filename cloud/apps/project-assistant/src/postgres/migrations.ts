@@ -193,5 +193,11 @@ export const migrations: readonly Migration[] = [
     name: 'dispatch-checkout',
     checksum: '1650f2fecc9c9c52ec2a8438bb1fab101b00041341bf4e72625625c6344d90da',
     sql: readFileSync(new URL('./sql/031-dispatch-checkout.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 32,
+    name: 'checkpoint-retry',
+    checksum: '6b211106a0d1192a53c43c7c509fb90577d6e575e0039b287301ced92e957b82',
+    sql: readFileSync(new URL('./sql/032-checkpoint-retry.sql', import.meta.url), 'utf8')
   }
 ]

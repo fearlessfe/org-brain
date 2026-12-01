@@ -1,7 +1,6 @@
-import { useIntlLocale } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
-import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
@@ -25,6 +24,7 @@ export function AssistantChat({
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
+  const t = useTranslate()
   const intlLocale = useIntlLocale()
   const room =
     state.conversations.kind === 'ready'
@@ -32,26 +32,26 @@ export function AssistantChat({
       : undefined
   const busy = state.pending !== null
   const workspaceAgent = room !== undefined && isWorkspaceAgentConversation(room)
-  const scroll = useAssistantTranscriptScroll(state, store)
+  const { transcript, onScroll, loadEarlierNearTop } = useAssistantTranscriptScroll(state, store)
   return (
     <section
       className="flex min-h-0 flex-1 flex-col"
-      aria-label={translate('projectAssistant.conversation', 'Conversation')}
+      aria-label={t('projectAssistant.conversation', 'Conversation')}
     >
       {!state.conversationId ? (
         <AssistantEmpty>
-          {translate('projectAssistant.startConversation', 'Choose or create a room.')}
+          {t('projectAssistant.startConversation', 'Choose or create a room.')}
         </AssistantEmpty>
       ) : (
         <>
           <div
-            ref={scroll.transcript}
+            ref={transcript}
             className="min-h-0 flex-1 overflow-y-auto scrollbar-sleek [overflow-anchor:none]"
             tabIndex={0}
-            onScroll={(event) => scroll.onScroll(event.currentTarget)}
+            onScroll={(event) => onScroll(event.currentTarget)}
             onWheel={(event) => {
               if (event.deltaY < 0) {
-                scroll.loadEarlierNearTop(event.currentTarget)
+                loadEarlierNearTop(event.currentTarget)
               }
             }}
             onKeyDown={(event) => {
@@ -59,7 +59,7 @@ export function AssistantChat({
                 event.target === event.currentTarget &&
                 ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
               ) {
-                scroll.loadEarlierNearTop(event.currentTarget)
+                loadEarlierNearTop(event.currentTarget)
               }
             }}
           >
@@ -74,7 +74,7 @@ export function AssistantChat({
                   <>
                     {state.messageHistory === 'legacy' && page.nextCursor && (
                       <p role="status" className="mb-6 text-sm text-muted-foreground">
-                        {translate(
+                        {t(
                           'projectAssistant.legacyMessages',
                           'This server loads messages from the beginning. Load later messages to reach the latest turn and its controls.'
                         )}
@@ -83,7 +83,7 @@ export function AssistantChat({
                     <div
                       className="space-y-6 sm:space-y-8"
                       role="log"
-                      aria-label={translate('projectAssistant.messages', 'Messages')}
+                      aria-label={t('projectAssistant.messages', 'Messages')}
                       aria-live="off"
                     >
                       {page.items.map((message) => {
@@ -100,10 +100,10 @@ export function AssistantChat({
                             <div className="sr-only">
                               <span>
                                 {fromUser
-                                  ? translate('projectAssistant.you', 'You')
+                                  ? t('projectAssistant.you', 'You')
                                   : workspaceAgent
-                                    ? translate('projectAssistant.workspaceAgent', 'Cloud agent')
-                                    : translate('projectAssistant.assistant', 'Assistant')}
+                                    ? t('projectAssistant.workspaceAgent', 'Cloud agent')
+                                    : t('projectAssistant.assistant', 'Assistant')}
                               </span>
                               <time dateTime={message.createdAt}>
                                 {new Date(message.createdAt).toLocaleString(intlLocale)}
@@ -131,7 +131,7 @@ export function AssistantChat({
                           void store.loadMessages(true)
                         }}
                       >
-                        {translate('projectAssistant.moreMessages', 'Load later messages')}
+                        {t('projectAssistant.moreMessages', 'Load later messages')}
                       </Button>
                     )}
                   </>

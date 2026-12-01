@@ -17,24 +17,28 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { translate } from '@/i18n/i18n'
+import { useTranslate, type Translate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantMemoryStatus } from './AssistantMemoryStatus'
 
 const categories = ['goal', 'background', 'constraint', 'decision', 'open-question'] as const
-export function contextCategory(category: ContextEntry['category']): string {
+export function contextCategory(
+  category: ContextEntry['category'],
+  t: Translate = translate
+): string {
   switch (category) {
     case 'goal':
-      return translate('projectAssistant.goal', 'Goal')
+      return t('projectAssistant.goal', 'Goal')
     case 'background':
-      return translate('projectAssistant.background', 'Background')
+      return t('projectAssistant.background', 'Background')
     case 'constraint':
-      return translate('projectAssistant.constraint', 'Constraint')
+      return t('projectAssistant.constraint', 'Constraint')
     case 'decision':
-      return translate('projectAssistant.decision', 'Decision')
+      return t('projectAssistant.decision', 'Decision')
     case 'open-question':
-      return translate('projectAssistant.openQuestion', 'Open question')
+      return t('projectAssistant.openQuestion', 'Open question')
   }
 }
 export function AssistantSourceButton({
@@ -44,10 +48,11 @@ export function AssistantSourceButton({
   source: ContextSource
   store: ProjectAssistantStore
 }) {
+  const t = useTranslate()
   if (source.kind === 'manual') {
     return (
       <span className="text-xs text-muted-foreground">
-        {translate('projectAssistant.manual', 'Manually entered')}
+        {t('projectAssistant.manual', 'Manually entered')}
       </span>
     )
   }
@@ -60,8 +65,8 @@ export function AssistantSourceButton({
       }}
     >
       {source.kind === 'message'
-        ? translate('projectAssistant.viewMessageSource', 'View source message')
-        : translate('projectAssistant.viewPlanSource', 'View source plan')}
+        ? t('projectAssistant.viewMessageSource', 'View source message')
+        : t('projectAssistant.viewPlanSource', 'View source plan')}
     </Button>
   )
 }
@@ -80,6 +85,7 @@ export function AssistantContext({
   state: AssistantState
   readOnly: boolean
 }) {
+  const t = useTranslate()
   const id = useId()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [savedVersion, setSavedVersion] = useState<number | null>(null)
@@ -108,9 +114,9 @@ export function AssistantContext({
     }
   }
   return (
-    <section className="space-y-4" aria-label={translate('projectAssistant.context', 'Context')}>
+    <section className="space-y-4" aria-label={t('projectAssistant.context', 'Context')}>
       <p className="text-sm text-muted-foreground">
-        {translate(
+        {t(
           'projectAssistant.contextExplanation',
           'Saved workspace context is used in new conversations. Suggestions stay separate until you accept them.'
         )}
@@ -118,7 +124,7 @@ export function AssistantContext({
       <AssistantMemoryStatus store={store} state={state} />
       {savedVersion !== null && (
         <p role="status" className="text-sm">
-          {translate('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
+          {t('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
             version: savedVersion
           })}
         </p>
@@ -133,7 +139,7 @@ export function AssistantContext({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <p className="mr-auto text-xs text-muted-foreground">
-                {translate('projectAssistant.contextVersion', 'Context version {{version}}', {
+                {t('projectAssistant.contextVersion', 'Context version {{version}}', {
                   version: context.version
                 })}
               </p>
@@ -144,7 +150,7 @@ export function AssistantContext({
                   void store.loadContext()
                 }}
               >
-                {translate('projectAssistant.reload', 'Reload')}
+                {t('projectAssistant.reload', 'Reload')}
               </Button>
               <Button
                 size="sm"
@@ -159,7 +165,7 @@ export function AssistantContext({
                   })
                 }}
               >
-                {translate('projectAssistant.addContext', 'Add context')}
+                {t('projectAssistant.addContext', 'Add context')}
               </Button>
             </div>
             <ContextEntries
@@ -194,7 +200,7 @@ export function AssistantContext({
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="space-y-2">
                     <Label htmlFor={`${id}-version`}>
-                      {translate('projectAssistant.historyVersion', 'Historical version')}
+                      {t('projectAssistant.historyVersion', 'Historical version')}
                     </Label>
                     <Input
                       id={`${id}-version`}
@@ -215,7 +221,7 @@ export function AssistantContext({
                       void store.loadContextVersion(Number(historyVersion))
                     }}
                   >
-                    {translate('projectAssistant.viewVersion', 'View version')}
+                    {t('projectAssistant.viewVersion', 'View version')}
                   </Button>
                 </div>
                 <AssistantResource resource={state.contextHistory}>
@@ -229,7 +235,7 @@ export function AssistantContext({
                           void store.restoreContext(context.version, history.version)
                         }}
                       >
-                        {translate(
+                        {t(
                           'projectAssistant.restoreContext',
                           'Restore version {{version}} as a new version',
                           { version: history.version }
@@ -252,7 +258,7 @@ export function AssistantContext({
           }}
         >
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'projectAssistant.editingVersion',
               'Editing from context version {{version}}. Reloading will keep this draft.',
               { version: editor.baseVersion }
@@ -260,9 +266,7 @@ export function AssistantContext({
           </p>
           {!editor.entry && (
             <div className="space-y-2">
-              <Label htmlFor={`${id}-category`}>
-                {translate('projectAssistant.category', 'Category')}
-              </Label>
+              <Label htmlFor={`${id}-category`}>{t('projectAssistant.category', 'Category')}</Label>
               <Select
                 disabled={busy}
                 value={editor.category}
@@ -279,7 +283,7 @@ export function AssistantContext({
                 <SelectContent>
                   {categories.map((category) => (
                     <SelectItem key={category} value={category}>
-                      {contextCategory(category)}
+                      {contextCategory(category, t)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -288,7 +292,7 @@ export function AssistantContext({
           )}
           <div className="space-y-2">
             <Label htmlFor={`${id}-text`}>
-              {translate('projectAssistant.contextText', 'Context text')}
+              {t('projectAssistant.contextText', 'Context text')}
             </Label>
             <Textarea
               id={`${id}-text`}
@@ -302,10 +306,10 @@ export function AssistantContext({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || readOnly || !editor.text.trim()}>
-              {translate('projectAssistant.saveContext', 'Save context')}
+              {t('projectAssistant.saveContext', 'Save context')}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setEditor(null)}>
-              {translate('projectAssistant.cancel', 'Cancel')}
+              {t('projectAssistant.cancel', 'Cancel')}
             </Button>
             {state.context.kind === 'ready' &&
               state.context.value.version !== editor.baseVersion && (
@@ -320,7 +324,7 @@ export function AssistantContext({
                     }
                   }}
                 >
-                  {translate(
+                  {t(
                     'projectAssistant.useLatestVersion',
                     'I reviewed the latest version; use it as the base'
                   )}
@@ -345,10 +349,11 @@ function ContextEntries({
   remove?: (entry: ContextEntry) => void
   busy: boolean
 }) {
+  const t = useTranslate()
   if (context.entries.length === 0) {
     return (
       <AssistantEmpty>
-        {translate('projectAssistant.noContext', 'No saved context in this version.')}
+        {t('projectAssistant.noContext', 'No saved context in this version.')}
       </AssistantEmpty>
     )
   }
@@ -357,16 +362,18 @@ function ContextEntries({
       {context.entries.map((entry) => (
         <li key={entry.id} className="space-y-2 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-auto text-xs font-medium">{contextCategory(entry.category)}</span>
+            <span className="mr-auto text-xs font-medium">
+              {contextCategory(entry.category, t)}
+            </span>
             <AssistantSourceButton source={entry.source} store={store} />
             {edit && (
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => edit(entry)}>
-                {translate('projectAssistant.edit', 'Edit')}
+                {t('projectAssistant.edit', 'Edit')}
               </Button>
             )}
             {remove && (
               <Button variant="destructive" size="sm" disabled={busy} onClick={() => remove(entry)}>
-                {translate('projectAssistant.delete', 'Delete')}
+                {t('projectAssistant.delete', 'Delete')}
               </Button>
             )}
           </div>

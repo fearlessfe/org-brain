@@ -111,10 +111,10 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(first).toEqual(again)
         const { runId } = OperationSchemas.dispatchPlanExecution.output.parse(first.body)
         const workerId = randomUUID()
-        const hostCall = (body: Record<string, unknown>) =>
-          fetch(f.base + host.endpoint, {
+        const hostCall = (body: Record<string, unknown>, connection = host) =>
+          fetch(f.base + connection.endpoint, {
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + host.token, 'Content-Type': 'application/json' },
+            headers: { Authorization: 'Bearer ' + connection.token, 'Content-Type': 'application/json' },
             body: JSON.stringify({ workerId, ...body })
           })
         const a = await (await hostCall({ kind: 'poll' })).json()
@@ -137,7 +137,12 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const firstContext = await ctx()
         expect(firstContext.status).toBe(200)
         const dispatched = JSON.parse((await firstContext.json()).result.content[0].text)
-        expect(dispatched.checkout).toEqual({ repositoryUrl, branch: 'release/edge' })
+        expect(dispatched).not.toHaveProperty('checkout')
+        const manual = OperationSchemas.connectExecutionAgent.output.parse(
+          (await f.call('connectExecutionAgent', { planId: plan.id, expectedRevision: revision })).body
+        )
+        const manualContext = await (await ctx(manual.token)).json()
+        expect(JSON.parse(manualContext.result.content[0].text)).not.toHaveProperty('checkout')
         expect(dispatched).not.toHaveProperty('rework')
         expect((await hostCall({ kind: 'poll', workerId: randomUUID() })).status).toBe(404)
         expect(await (await hostCall({ kind: 'poll' })).json()).toEqual(a)
@@ -268,10 +273,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(retry.job.start).toEqual({ kind: 'worktree', runId })
         expect(retry.job.runId).not.toBe(runId)
         const returnedContext = await (await ctx(retry.job.contextToken)).json()
-        expect(JSON.parse(returnedContext.result.content[0].text).checkout).toEqual({
-          repositoryUrl,
-          branch: 'release/edge'
-        })
+        expect(JSON.parse(returnedContext.result.content[0].text)).not.toHaveProperty('checkout')
         expect(JSON.parse(returnedContext.result.content[0].text).rework).toEqual({
           submission: submitted.revision,
           artifact: result.artifact,
@@ -400,27 +402,43 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           ).body
         )
         expect((await (await hostCall({ kind: 'poll' })).json()).job.runId).toBe(queued.runId)
-        expect(
-          (await f.call('revokeExecutionHost', { projectId: project.id, hostId: host.hostId }))
-            .status
-        ).toBe(200)
-        expect((await hostCall({ kind: 'poll' })).status).toBe(404)
         const replacementHost = OperationSchemas.pairExecutionHost.output.parse(
           (await f.call('pairExecutionHost', { projectId: project.id, label: 'Replacement host' }))
             .body
         )
-        const resumed = await f.call('dispatchPlanExecution', {
-          planId: another.id,
-          expectedRevision: actions.length,
-          agent: 'codex',
-          hostId: replacementHost.hostId,
-          replaceRunId: queued.runId,
-          requestId: randomUUID()
+        const reassignClaim = (replaceRunId: string, hostId: string) =>
+          f.call('dispatchPlanExecution', {
+            planId: another.id,
+            expectedRevision: actions.length,
+            agent: 'codex',
+            hostId,
+            replaceRunId,
+            requestId: randomUUID()
+          })
+        expect((await f.call('getPlanExecution', { planId: another.id })).body).toMatchObject({
+          runs: [{ runId: queued.runId, phase: 'claimed', verdict: 'live' }]
         })
+        expect((await reassignClaim(queued.runId, replacementHost.hostId)).status).toBe(409)
+        await f.database.pool.query(
+          "UPDATE project_assistant.execution_runs SET last_observed=clock_timestamp()-interval '1 minute' WHERE id=$1",
+          [queued.runId]
+        )
+        const resumed = await reassignClaim(queued.runId, replacementHost.hostId)
         expect(resumed.status).toBe(200)
+        const resumedJob = OperationSchemas.dispatchPlanExecution.output.parse(resumed.body)
+        expect((await (await hostCall({ kind: 'poll' }, replacementHost)).json()).job.runId).toBe(
+          resumedJob.runId
+        )
+        expect(
+          (await f.call('revokeExecutionHost', { projectId: project.id, hostId: replacementHost.hostId }))
+            .status
+        ).toBe(200)
+        expect((await hostCall({ kind: 'poll' }, replacementHost)).status).toBe(404)
+        expect((await reassignClaim(resumedJob.runId, host.hostId)).status).toBe(200)
         expect((await f.call('getPlanExecution', { planId: another.id })).body).toMatchObject({
           runs: [
-            { hostId: replacementHost.hostId, phase: 'queued' },
+            { hostId: host.hostId, phase: 'queued' },
+            { runId: resumedJob.runId, phase: 'failed', verdict: 'unverifiable' },
             { runId: queued.runId, phase: 'failed', verdict: 'unverifiable' }
           ]
         })

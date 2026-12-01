@@ -12,7 +12,13 @@ import { createAssistantCatalog } from './assistant-catalog'
 import { createAssistantTurns } from './assistant-turns'
 import { createSourceReader } from './assistant-source'
 import { createAssistantSecrets } from './assistant-secrets'
-import { safely, type Session } from './assistant-state'
+import {
+  safely,
+  type AssistantState,
+  type AssistantTab,
+  type DeliveryCheckDraft,
+  type Session
+} from './assistant-state'
 
 export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   const runtime = createAssistantRuntime(bridge)
@@ -29,7 +35,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   }
   const { get, set, mutate } = runtime
   let sessionEvents = 0
-  const acceptSession = (session: Session) => {
+  const acceptSession = (session: Session, resumeExisting = false) => {
     sessionEvents++
     const current = get().session
     if (
@@ -38,6 +44,15 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
       (session.kind === 'signed-out' ||
         (current.value.kind === 'signed-in' && current.value.subject === session.subject))
     ) {
+      if (resumeExisting && session.kind === 'signed-in') {
+        if (get().projectId) {
+          void catalog.resumeProject()
+          void turns.restoreLatestTurn()
+        } else {
+          void catalog.loadProjects()
+        }
+        void probeInteractions()
+      }
       return
     }
     runtime.reset(session)
@@ -48,18 +63,28 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   }
   const start = async () => {
     runtime.activate()
-    runtime.retain('session', bridge.onSessionChanged(acceptSession))
+    runtime.retain(
+      'session',
+      bridge.onSessionChanged((session) => acceptSession(session))
+    )
     const valid = runtime.capture('session')
     const revision = sessionEvents
-    set({ session: { kind: 'loading' } })
+    const hadReadySession = get().session.kind === 'ready'
+    if (!hadReadySession) {
+      set({ session: { kind: 'loading' } })
+    }
     const result = await safely(() => bridge.getSession({}))
     if (!valid() || revision !== sessionEvents) {
       return
     }
     if (result.kind === 'error') {
-      set({ session: result })
+      if (!hadReadySession) {
+        set({ session: result })
+      } else {
+        set({ actionError: result.error })
+      }
     } else {
-      acceptSession(result.value)
+      acceptSession(result.value, hadReadySession)
     }
   }
   const auth = {
@@ -108,6 +133,18 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     ...catalog,
     ...turns,
     clearError: () => set({ actionError: null }),
+    setActiveTab: (activeTab: AssistantTab) => set({ activeTab }),
+    setOpenInspection: (openInspection: AssistantState['openInspection']) =>
+      set({ openInspection }),
+    setInspectionDraft: (key: string, checks: DeliveryCheckDraft[] | null) => {
+      const next = { ...get().inspectionDrafts }
+      if (checks === null) {
+        delete next[key]
+      } else {
+        next[key] = checks
+      }
+      set({ inspectionDrafts: next })
+    },
     closeSource: () => {
       runtime.cancelRead('source')
       set({ source: { kind: 'idle' } })

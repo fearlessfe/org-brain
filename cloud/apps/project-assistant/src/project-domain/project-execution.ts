@@ -64,7 +64,7 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
     listExecutionHosts: ({ identity, input: raw }: Input<'listExecutionHosts'>) =>
       tx(async (client) => {
         const input = ops.listExecutionHosts.input.parse(raw)
-        await requireProject({ client, identity, projectId: input.projectId })
+        await requireProject({ client, identity, projectId: input.projectId, lock: 'shared' })
         const result = await client.query(
           `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? (input.includeRework ? ',capabilities' : ", capabilities - 'rework' AS capabilities") : ''}
         FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() ORDER BY label,id`,
@@ -199,7 +199,7 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
         return ops.getPlanExecution.output.parse({
           runs: result.rows,
           configuration: {
-            ...(await checkoutDefaults(client, input.planId)),
+            ...(await checkoutDefaults(client, input.planId, 'preview')),
             candidates: candidates.rows,
             previous: await previousCheckout(client, input.planId)
           }

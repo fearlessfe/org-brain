@@ -127,6 +127,36 @@ describe.skipIf(!enabled)('context extraction transactions', { timeout: 30_000 }
     expect(events.rows).toEqual([{ event: { kind: 'context-saved', version: 1 } }])
     expect(await proposals(project.id)).toEqual([])
   })
+  it('omits private context from extraction and final model input in a different room', async () => {
+    const { project, turn } = await start('记住：只做桌面端')
+    expect((await wait(turn)).attempt.state.kind).toBe('completed')
+    expect((await context(project.id)).entries.map((entry) => entry.text)).toEqual(['只做桌面端'])
+    const general = OperationSchemas.listConversations.output
+      .parse((await fixture.call('listConversations', { projectId: project.id })).body)
+      .items.find((room) => room.title === 'General')
+    if (!general) throw Error('Missing general room')
+    fixture.setExtraction(({ context: view }) => {
+      expect(view).toMatchObject({ version: 1, entries: [], change: { kind: 'initial' } })
+      return { kind: 'none', mode: { kind: 'chat' } }
+    })
+    const next = OperationSchemas.submitTurn.output.parse(
+      (
+        await fixture.call('submitTurn', {
+          conversationId: general.id,
+          requestId: randomUUID(),
+          text: 'What is our scope?',
+          mode: { kind: 'chat' }
+        })
+      ).body
+    )
+    expect((await wait(next)).attempt.state.kind).toBe('completed')
+    const saved = OperationSchemas.getTurnSnapshot.output.parse(
+      (await fixture.call('getTurnSnapshot', { turnId: next.id })).body
+    )
+    expect(saved.context.entries).toEqual([])
+    expect(JSON.stringify(saved.input)).not.toContain('只做桌面端')
+  })
+
   it('keeps tentative context out of snapshots, accepts exactly once and rejects without saving', async () => {
     const { project, turn } = await start('也许第一版只做桌面端')
     expect((await wait(turn)).attempt.state.kind).toBe('completed')
@@ -199,7 +229,8 @@ describe.skipIf(!enabled)('context extraction transactions', { timeout: 30_000 }
     await wait(turn)
     const proposal = (await proposals(project.id))[0]
     if (!proposal) throw new Error('Missing proposal')
-    const token = await fixtureToken(fixture.secret, randomUUID())
+    const subject = randomUUID()
+    const token = await fixtureToken(fixture.secret, subject)
     expect(
       (await fixture.call('listProposals', { projectId: project.id, limit: 100 }, token)).status
     ).toBe(404)
@@ -217,6 +248,36 @@ describe.skipIf(!enabled)('context extraction transactions', { timeout: 30_000 }
         )
       ).status
     ).toBe(404)
+    await fixture.database.pool.query(
+      "INSERT INTO project_assistant.project_members(project_id,subject,role,status) VALUES($1,$2,'member','active')",
+      [project.id, subject]
+    )
+    const list = await fixture.call('listProposals', { projectId: project.id, limit: 100 }, token)
+    expect(list.status).toBe(200)
+    expect(list.body).toMatchObject({ items: [] })
+    const requestId = randomUUID()
+    expect((await resolve(proposal, 'reject', requestId)).body).toMatchObject({
+      status: 'rejected'
+    })
+    expect(
+      (
+        await fixture.call(
+          'resolveProposal',
+          {
+            proposalId: proposal.id,
+            requestId: randomUUID(),
+            expectedVersion: 0,
+            decision: 'reject'
+          },
+          token
+        )
+      ).status
+    ).toBe(404)
+    await fixture.database.pool.query(
+      'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES($1)',
+      [proposal.messageId]
+    )
+    expect((await resolve(proposal, 'reject', requestId)).status).toBe(404)
     expect((await context(project.id)).version).toBe(0)
   })
   it('turns extraction based on a stale version into a proposal without overwriting an edit', async () => {

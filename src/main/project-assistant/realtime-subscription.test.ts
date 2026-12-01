@@ -202,10 +202,10 @@ describe('project assistant private notifications', () => {
     })
     const pending = f.watch(watchInput(), () => {})
     await expect.poll(() => Boolean(rejectReplay)).toBe(true)
-    f.owner.accept({ ...token(), access_token: 'renewed' }, f.owner.snapshot().generation)
+    await f.owner.accept({ ...token(), access_token: 'renewed' }, f.owner.snapshot().generation)
     rejectReplay?.()
     expect(await pending).toMatchObject({ kind: 'error' })
-    expect(f.owner.peek()?.accessToken).toBe('renewed')
+    expect((await f.owner.peek())?.accessToken).toBe('renewed')
   })
 
   it('stops when fresh HTTP authorization detects revoked membership', async () => {
@@ -243,8 +243,8 @@ describe('project assistant private notifications', () => {
     const seen: Result<ProjectChange>[] = []
     const pending = f.watch(watchInput(), (event) => seen.push(event))
     await expect.poll(() => Boolean(reply)).toBe(true)
-    const next = f.owner.replace()
-    f.owner.accept(token(SUBJECT_B), next.generation)
+    const next = await f.owner.replace()
+    await f.owner.accept(token(SUBJECT_B), next.generation)
     reply?.()
     expect(await pending).toMatchObject({ kind: 'error' })
     expect(seen).toEqual([])

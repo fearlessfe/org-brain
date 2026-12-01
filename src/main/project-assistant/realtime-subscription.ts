@@ -140,11 +140,29 @@ export function createProjectWatcher(input: {
         throw error
       }
       async function consume() {
+        let connectedAt = Date.now()
+        let rapidDisconnects = 0
         while (!signal.aborted) {
           await wait()
           dirty = false
-          if (!signal.aborted) {
-            await synchronize()
+          if (signal.aborted) {
+            break
+          }
+          const reconnecting = !channel?.isOpen()
+          if (reconnecting) {
+            if (Date.now() - connectedAt < 5_000) {
+              rapidDisconnects = Math.min(rapidDisconnects + 1, 6)
+              if (rapidDisconnects > 1) {
+                const base = Math.min(10_000, 250 * 2 ** (rapidDisconnects - 1))
+                await delay(base + Math.floor(Math.random() * 100), undefined, { signal })
+              }
+            } else {
+              rapidDisconnects = 0
+            }
+          }
+          await synchronize()
+          if (reconnecting) {
+            connectedAt = Date.now()
           }
         }
       }

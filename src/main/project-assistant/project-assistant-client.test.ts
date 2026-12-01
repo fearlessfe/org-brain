@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
 import {
   MEMORY_SOURCES_HEADER,
@@ -105,18 +104,21 @@ describe('project assistant identity client', () => {
         }
       }, memoryStore(session))
       expect(await client.bridge.listProjects({})).toMatchObject({ kind: 'error' })
-      expect(store.read()).toEqual(session)
+      expect(await store.read()).toEqual(session)
       expect(await client.bridge.getSession({})).toMatchObject({ value: { kind: 'signed-in' } })
     }
   )
   it('coalesces refreshes and rotates the stored token before concurrent operations', async () => {
     let refreshes = 0
     let reads = 0
+    const refreshStarted = Promise.withResolvers<void>()
+    const releaseRefresh = Promise.withResolvers<void>()
     const { client, store } = await fixture(
       async (request, response) => {
         if (request.url?.includes('grant_type=refresh_token')) {
           refreshes++
-          await delay(20)
+          refreshStarted.resolve()
+          await releaseRefresh.promise
           return json(response, {
             ...token(),
             access_token: 'rotated-access',
@@ -129,14 +131,15 @@ describe('project assistant identity client', () => {
       },
       memoryStore(stored(SUBJECT_A, 1))
     )
-    const results = await Promise.all([
-      client.bridge.listProjects({}),
-      client.bridge.listProjects({})
-    ])
+    const first = client.bridge.listProjects({})
+    await refreshStarted.promise
+    const second = client.bridge.listProjects({})
+    releaseRefresh.resolve()
+    const results = await Promise.all([first, second])
     expect(results.map((result) => result.kind)).toEqual(['ok', 'ok'])
     expect(refreshes).toBe(1)
     expect(reads).toBe(2)
-    expect(store.read()?.refreshToken).toBe('rotated-refresh')
+    expect((await store.read())?.refreshToken).toBe('rotated-refresh')
   })
   it('rejects a changed refresh subject', async () => {
     let refreshes = 0
@@ -151,7 +154,7 @@ describe('project assistant identity client', () => {
       kind: 'error',
       error: { code: 'unauthenticated' }
     })
-    expect(store.read()).toBeNull()
+    expect(await store.read()).toBeNull()
     expect(await client.bridge.getSession({})).toEqual({
       kind: 'ok',
       value: { kind: 'signed-out' }
@@ -159,10 +162,8 @@ describe('project assistant identity client', () => {
     expect(refreshes).toBe(1)
   })
   it('cancels old account requests before accepting a new account', async () => {
-    let release: (() => void) | undefined
-    const started = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const started = Promise.withResolvers<void>()
+    const releaseResponse = Promise.withResolvers<void>()
     const { client } = await fixture(async (request, response) => {
       if (request.url?.includes('grant_type=password')) {
         return json(response, token(SUBJECT_B))
@@ -170,13 +171,15 @@ describe('project assistant identity client', () => {
       if (request.url === '/auth/v1/logout') {
         return json(response, {})
       }
-      release?.()
-      await delay(80)
+      started.resolve()
+      await releaseResponse.promise
       json(response, { items: [], nextCursor: null })
     }, memoryStore(stored()))
     const old = client.bridge.listProjects({})
-    await started
-    expect((await client.bridge.signIn(credentials)).kind).toBe('ok')
+    await started.promise
+    const signedIn = await client.bridge.signIn(credentials)
+    releaseResponse.resolve()
+    expect(signedIn.kind).toBe('ok')
     expect((await old).kind).toBe('error')
     expect(await client.bridge.getSession({})).toMatchObject({
       kind: 'ok',
@@ -189,7 +192,7 @@ describe('project assistant identity client', () => {
       memoryStore(stored())
     )
     expect((await client.bridge.signOut({})).kind).toBe('error')
-    expect(store.read()).toBeNull()
+    expect(await store.read()).toBeNull()
     expect(await client.bridge.getSession({})).toEqual({
       kind: 'ok',
       value: { kind: 'signed-out' }
@@ -212,7 +215,7 @@ describe('project assistant identity client', () => {
       kind: 'ok',
       value: { kind: 'confirmation-required' }
     })
-    const flow = store.readPendingAuth()
+    const flow = await store.readPendingAuth()
     expect(flow).not.toBeNull()
     expect(challenge).toMatchObject({
       code_challenge: createHash('sha256')
@@ -229,7 +232,7 @@ describe('project assistant identity client', () => {
     expect((await restarted.acceptAuthCallback(`${url}&state=duplicate`)).kind).toBe('error')
     expect((await restarted.acceptAuthCallback(url)).kind).toBe('ok')
     expect((await restarted.acceptAuthCallback(url)).kind).toBe('error')
-    expect(store.readPendingAuth()).toBeNull()
+    expect(await store.readPendingAuth()).toBeNull()
     expect(exchanges).toBe(1)
     restarted.dispose()
   })
@@ -247,43 +250,51 @@ describe('project assistant identity client', () => {
     expect((await client.bridge.listProjects({})).kind).toBe('error')
   })
   it('does not let a late logout response overwrite a newer login', async () => {
-    let release: (() => void) | undefined
-    const started = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const started = Promise.withResolvers<void>()
+    const releaseResponse = Promise.withResolvers<void>()
     const { client } = await fixture(async (request, response) => {
       if (request.url === '/auth/v1/logout') {
-        release?.()
-        await delay(50)
+        started.resolve()
+        await releaseResponse.promise
         return json(response, {})
       }
       json(response, token(SUBJECT_B))
     }, memoryStore(stored()))
     const oldLogout = client.bridge.signOut({})
-    await started
-    expect((await client.bridge.signIn(credentials)).kind).toBe('ok')
+    await started.promise
+    const signedIn = await client.bridge.signIn(credentials)
+    releaseResponse.resolve()
+    expect(signedIn.kind).toBe('ok')
     expect(await oldLogout).toMatchObject({ kind: 'error', error: { code: 'cancelled' } })
     expect(await client.bridge.getSession({})).toMatchObject({
       kind: 'ok',
       value: { subject: SUBJECT_B }
     })
   })
-  it('requires a new login after an ambiguous refresh instead of replaying its token', async () => {
-    let refreshes = 0
-    const { client, store } = await fixture(
-      (request) => {
-        refreshes++
-        request.socket.destroy()
-      },
-      memoryStore(stored(SUBJECT_A, 1))
-    )
-    expect((await client.bridge.listProjects({})).kind).toBe('error')
-    expect(store.read()).toBeNull()
-    expect(await client.bridge.getSession({})).toEqual({
-      kind: 'ok',
-      value: { kind: 'signed-out' }
-    })
-    expect((await client.bridge.listProjects({})).kind).toBe('error')
-    expect(refreshes).toBe(1)
+  it('retains the refresh token across transport failures and persists its replacement on recovery', async () => {
+    const original = stored(SUBJECT_A, 1)
+    let attempts = 0
+    const { client, store } = await fixture(async (request, response) => {
+      if (request.url?.includes('grant_type=refresh_token')) {
+        expect(await requestJson(request)).toEqual({ refresh_token: original.refreshToken })
+        attempts++
+        if (attempts === 1) {
+          request.socket.destroy()
+          return
+        }
+        if (attempts === 2) {
+          return json(response, {}, 503)
+        }
+        return json(response, { ...token(), refresh_token: 'recovered-refresh' })
+      }
+      return json(response, { items: [], nextCursor: null })
+    }, memoryStore(original))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await client.bridge.listProjects({})).kind).toBe('error')
+      expect(await store.read()).toEqual(original)
+    }
+    expect((await client.bridge.listProjects({})).kind).toBe('ok')
+    expect((await store.read())?.refreshToken).toBe('recovered-refresh')
+    expect(attempts).toBe(3)
   })
 })

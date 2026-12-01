@@ -13,6 +13,15 @@ export async function getPlanWorkWithDelivery(
   bridge: ProjectAssistantBridge,
   input: OperationInput<'getPlanWork'>
 ) {
+  const withRepository = await bridge.getPlanWork({
+    ...input,
+    includeGitDelivery: true,
+    includeDeliverySnapshot: true,
+    includeDeliveryRepository: true
+  })
+  if (withRepository.kind !== 'error' || withRepository.error.code !== 'invalid-input') {
+    return withRepository
+  }
   const snapshot = await bridge.getPlanWork({
     ...input,
     includeGitDelivery: true,
@@ -35,10 +44,11 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
       return Promise.resolve()
     }
     const previous = get().planWork
-    const page =
-      more && previous.kind === 'ready' && previous.value.planId === selection.planId
+    const existing =
+      previous.kind === 'ready' && previous.value.planId === selection.planId
         ? previous.value
         : null
+    const page = more ? existing : null
     return runtime.read(
       'planWork',
       async () => {
@@ -49,12 +59,25 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
         if (result.kind === 'error') {
           return result
         }
+        if (page) {
+          const seen = new Set(page.events.map((event) => event.revision))
+          return {
+            kind: 'ok' as const,
+            value: {
+              ...result.value,
+              planId: selection.planId,
+              events: [
+                ...page.events,
+                ...result.value.events.filter((event) => !seen.has(event.revision))
+              ]
+            }
+          }
+        }
         return {
           kind: 'ok' as const,
           value: {
             ...result.value,
-            planId: selection.planId,
-            events: page ? [...page.events, ...result.value.events] : result.value.events
+            planId: selection.planId
           }
         }
       },

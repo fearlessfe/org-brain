@@ -44,12 +44,12 @@ it.runIf(process.env.ORCA_REAL_PROJECT_ASSISTANT_AUTH_TEST === '1')(
       const user = z.object({ id: z.string().uuid() }).parse(await created.json())
       userId = user.id
       expect((await client.bridge.signIn({ email, password })).kind).toBe('ok')
-      const first = store.read()
+      const first = await store.read()
       if (!first) {
         throw new Error('Missing client session')
       }
       client.dispose()
-      store.write({ ...first, expiresAt: 1 })
+      await store.write({ ...first, expiresAt: 1 })
       const restarted = createProjectAssistantClient({
         config: {
           apiUrl: 'http://localhost:4319',
@@ -62,14 +62,14 @@ it.runIf(process.env.ORCA_REAL_PROJECT_ASSISTANT_AUTH_TEST === '1')(
       })
       try {
         expect((await restarted.bridge.getSession({})).kind).toBe('ok')
-        expect(store.read()?.refreshToken !== first.refreshToken).toBe(true)
+        expect((await store.read())?.refreshToken !== first.refreshToken).toBe(true)
         const newPassword = `P10-${randomUUID()}-new-password`
         expect((await restarted.bridge.updatePassword({ password: newPassword })).kind).toBe('ok')
         expect((await restarted.bridge.signOut({})).kind).toBe('ok')
         expect((await restarted.bridge.signIn({ email, password })).kind).toBe('error')
         expect((await restarted.bridge.signIn({ email, password: newPassword })).kind).toBe('ok')
         expect((await restarted.bridge.signOut({})).kind).toBe('ok')
-        expect(store.read()).toBeNull()
+        expect(await store.read()).toBeNull()
       } finally {
         restarted.dispose()
       }

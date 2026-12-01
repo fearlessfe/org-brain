@@ -7,6 +7,7 @@ import type { TencentBinding } from './workspace-identity.js'
 export function createOfficialModelPort(
   options: Parameters<typeof createMastraModelPort>[0] & {
     officialConfig: OfficialMemoryConfiguration
+    visibleRecall: (data: unknown) => Promise<unknown>
     binding: () => TencentBinding | undefined
   }
 ): ModelPort {
@@ -16,6 +17,7 @@ export function createOfficialModelPort(
     return createTencentReadTools({
       config: options.officialConfig,
       binding,
+      visibleRecall: options.visibleRecall,
       signal,
       transport: options.transport
     })

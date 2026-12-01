@@ -1,11 +1,12 @@
 import type { ResponsePart } from '@orca-cloud/project-assistant-contract'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export function AssistantQuestionHistory({
   part
 }: {
   part: Extract<ResponsePart, { kind: 'tool' }>
 }) {
+  const t = useTranslate()
   const result = part.answer
   return (
     <div className="space-y-3 border-l border-border pl-4 text-sm">
@@ -27,7 +28,7 @@ export function AssistantQuestionHistory({
       })}
       {result && result.status !== 'answered' && (
         <p className="text-xs text-muted-foreground">
-          {translate('projectAssistant.questionNoAnswer', 'No confirmed answer is available.')}
+          {t('projectAssistant.questionNoAnswer', 'No confirmed answer is available.')}
         </p>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import {
   ContextVersionSchema,
   ContextPatchSchema,
@@ -11,6 +11,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
+import { projectVisibleContext, type ContextAudience } from './context-visibility.js'
 import { fail, parseCommand } from '../project-domain/domain-error.js'
 import { withOperationReceipt } from '../project-domain/operation-receipts.js'
 import { requireProject } from '../project-domain/project-access.js'
@@ -24,14 +25,18 @@ export type ContextChangeRecorder = (input: {
 type ContextTransaction = { client: PoolClient; identity: Identity; projectId: ProjectId }
 const VersionRowSchema = z.object({ payload: ContextVersionSchema })
 
-export async function getContextVersion(input: ContextTransaction & { version?: number }) {
-  const project = await requireProject(input)
+async function readStoredContext(input: ContextTransaction & { version?: number }) {
+  const project = await requireProject({ ...input, lock: 'shared' })
   const rows = await input.client.query<Record<string, unknown>>(
     'SELECT payload FROM project_assistant.context_versions WHERE project_id = $1 AND version = $2',
     [input.projectId, input.version ?? project.contextVersion]
   )
   if (rows.rows.length !== 1) fail('not-found')
   return VersionRowSchema.parse(rows.rows[0]).payload
+}
+
+export async function getContextVersion(input: ContextAudience & { version?: number }) {
+  return projectVisibleContext(input, await readStoredContext(input))
 }
 
 async function commitVersion(
@@ -64,7 +69,7 @@ async function commitVersion(
 
 // P05 validates its claim before calling this inside the same transaction.
 export async function applyContextPatch(
-  input: ContextTransaction & {
+  input: ContextAudience & {
     expectedVersion: number
     patch: ContextPatch
     recordChange?: ContextChangeRecorder
@@ -72,9 +77,18 @@ export async function applyContextPatch(
 ) {
   const patch = parseCommand(ContextPatchSchema, input.patch)
   await requireProject({ ...input, write: true })
-  const current = await getContextVersion(input)
+  const current = await readStoredContext(input)
   if (current.version !== input.expectedVersion) fail('version-conflict', current.version)
-  await assertContextSources({ ...input, sources: patch.map((change) => change.source) })
+  const touched = new Set(
+    patch.flatMap((change) => (change.kind === 'add' ? [] : [change.entryId]))
+  )
+  await assertContextSources({
+    ...input,
+    sources: [
+      ...patch.map((change) => change.source),
+      ...current.entries.filter((entry) => touched.has(entry.id)).map((entry) => entry.source)
+    ]
+  })
   return commitVersion({
     ...input,
     previous: current,
@@ -90,7 +104,7 @@ export async function patchContext(input: {
   recordChange?: ContextChangeRecorder
 }) {
   const command = parseCommand(OperationSchemas.patchContext.input, input.input)
-  return withOperationReceipt({
+  const result = await withOperationReceipt({
     client: input.client,
     subject: input.identity.subject,
     requestId: command.requestId,
@@ -102,6 +116,7 @@ export async function patchContext(input: {
     },
     execute: () => applyContextPatch({ ...input, ...command })
   })
+  return projectVisibleContext({ ...input, projectId: command.projectId }, result)
 }
 
 export async function restoreContext(input: {
@@ -112,7 +127,7 @@ export async function restoreContext(input: {
 }) {
   const command = parseCommand(OperationSchemas.restoreContext.input, input.input)
   const transaction = { ...input, projectId: command.projectId }
-  return withOperationReceipt({
+  const result = await withOperationReceipt({
     client: input.client,
     subject: input.identity.subject,
     requestId: command.requestId,
@@ -124,13 +139,17 @@ export async function restoreContext(input: {
     },
     execute: async () => {
       await requireProject({ ...transaction, write: true })
-      const current = await getContextVersion(transaction)
+      const current = await readStoredContext(transaction)
       if (current.version !== command.expectedVersion) fail('version-conflict', current.version)
-      const restored = await getContextVersion({ ...transaction, version: command.fromVersion })
-      await assertContextSources({
-        ...transaction,
-        sources: restored.entries.map((entry) => entry.source)
-      })
+      const restored = await readStoredContext({ ...transaction, version: command.fromVersion })
+      const visibleCurrent = await projectVisibleContext(transaction, current)
+      const visibleRestored = await projectVisibleContext(transaction, restored)
+      const hidden = (all: ContextVersion, visible: ContextVersion) => {
+        const ids = new Set(visible.entries.map((entry) => entry.id))
+        return all.entries.filter((entry) => !ids.has(entry.id))
+      }
+      if (!isDeepStrictEqual(hidden(current, visibleCurrent), hidden(restored, visibleRestored)))
+        fail('not-found')
       return commitVersion({
         ...transaction,
         previous: current,
@@ -139,4 +158,5 @@ export async function restoreContext(input: {
       })
     }
   })
+  return projectVisibleContext(transaction, result)
 }

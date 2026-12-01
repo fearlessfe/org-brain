@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { runKimiTask } from './project-execution-kimi'
-import { superviseProjectJob } from './project-worker-supervisor'
+import { parseDeliveryReport, superviseProjectJob } from './project-worker-supervisor'
 
 vi.mock('./project-execution-agent', () => ({
   prepareExecutionTask: async (_connection: unknown, cwd: string) => ({
@@ -38,4 +38,20 @@ it('runs a dispatch once across concurrent listeners and reuses its receipt afte
   } finally {
     await rm(journal, { recursive: true, force: true })
   }
+})
+
+it('reads only the final report after streamed progress, including braces and multilingual text', () => {
+  const artifact = '步骤 {"file": "文档"}'
+  expect(
+    parseDeliveryReport(
+      `准备中\n{"artifact":"partial"}\n\`\`\`json\n${JSON.stringify({
+        evidence: '已验证',
+        artifact,
+        reviewUrl: null
+      })}\n\`\`\``
+    )
+  ).toEqual({ artifact, evidence: '已验证', reviewUrl: null })
+  expect(() =>
+    parseDeliveryReport('{"artifact":"old","evidence":"superseded"}\nFinal report missing')
+  ).toThrow()
 })

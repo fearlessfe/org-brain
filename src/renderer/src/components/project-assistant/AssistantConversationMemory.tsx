@@ -4,7 +4,7 @@ import {
   type Snapshot
 } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
 function snapshotCheckpoint(snapshot: Snapshot) {
@@ -27,6 +27,7 @@ export function AssistantConversationMemory({
   snapshot: Snapshot
   store: ProjectAssistantStore
 }) {
+  const t = useTranslate()
   const checkpoint = snapshotCheckpoint(snapshot)
   const discussion = snapshot.memory.records.filter((record) =>
     record.sources.some((source) => 'kind' in source)
@@ -40,22 +41,22 @@ export function AssistantConversationMemory({
         void store.showSource({ kind: 'message', messageId })
       }}
     >
-      {translate('projectAssistant.viewMessageSource', 'View source message')}
+      {t('projectAssistant.viewMessageSource', 'View source message')}
     </Button>
   )
   const sections = checkpoint
     ? [
-        { label: translate('projectAssistant.goal', 'Goal'), items: checkpoint.content.goal },
+        { label: t('projectAssistant.goal', 'Goal'), items: checkpoint.content.goal },
         {
-          label: translate('projectAssistant.summaryProgress', 'Progress'),
+          label: t('projectAssistant.summaryProgress', 'Progress'),
           items: checkpoint.content.progress
         },
         {
-          label: translate('projectAssistant.summaryNext', 'Next steps'),
+          label: t('projectAssistant.summaryNext', 'Next steps'),
           items: checkpoint.content.next
         },
         {
-          label: translate('projectAssistant.openQuestion', 'Open question'),
+          label: t('projectAssistant.openQuestion', 'Open question'),
           items: checkpoint.content.open
         }
       ]
@@ -65,20 +66,20 @@ export function AssistantConversationMemory({
       {checkpoint && (
         <section
           className="space-y-2"
-          aria-label={translate('projectAssistant.conversationSummary', 'Conversation summary')}
+          aria-label={t('projectAssistant.conversationSummary', 'Conversation summary')}
         >
           <h3 className="font-medium">
-            {translate('projectAssistant.conversationSummary', 'Conversation summary')}
+            {t('projectAssistant.conversationSummary', 'Conversation summary')}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'projectAssistant.summaryCoverage',
               '{{count}} completed turns summarized, through source message {{sequence}}.',
               { count: checkpoint.coveredTurns, sequence: checkpoint.throughSequence }
             )}
           </p>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'projectAssistant.summaryAuthority',
               'Derived task notes. Current saved context takes priority.'
             )}
@@ -106,7 +107,7 @@ export function AssistantConversationMemory({
           {checkpoint.content.facts.length > 0 && (
             <details>
               <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {translate('projectAssistant.summaryFacts', 'Key source quotations')}
+                {t('projectAssistant.summaryFacts', 'Key source quotations')}
               </summary>
               {checkpoint.content.facts.map((source) => (
                 <div key={`${source.messageId}:${source.quote}`} className="space-y-1">
@@ -123,7 +124,7 @@ export function AssistantConversationMemory({
       {discussion.length > 0 && (
         <details>
           <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {translate('projectAssistant.discussionSources', 'Recalled discussion sources')}
+            {t('projectAssistant.discussionSources', 'Recalled discussion sources')}
           </summary>
           <div className="space-y-3">
             {discussion.map((record) => (
@@ -136,7 +137,7 @@ export function AssistantConversationMemory({
                     'kind' in source && (
                       <div key={`${source.messageId}:${source.start}`}>
                         <p className="text-xs text-muted-foreground">
-                          {translate(
+                          {t(
                             'projectAssistant.discussionContextVersion',
                             'Discussion from context version {{version}}',
                             { version: source.contextVersion }

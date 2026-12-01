@@ -96,6 +96,47 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(latest.input.messages[0]?.content).toContain('Changed during counting')
     })
 
+    it('rejects legacy snapshots embedding another private room even for a member of both rooms', async () => {
+      const origin = await database.turn()
+      const destination = await database.turn(identity, origin.project)
+      ok(
+        await database.contextDomain.patchContext({
+          identity,
+          input: {
+            projectId: origin.project.id,
+            requestId: randomUUID(),
+            expectedVersion: 0,
+            patch: [
+              {
+                kind: 'add',
+                category: 'decision',
+                text: 'Room-only decision',
+                source: { kind: 'message', messageId: origin.message.id }
+              }
+            ]
+          }
+        })
+      )
+      // The historical assembler copied the entire user-visible project version into the room snapshot.
+      const legacy = await database.snapshot(destination)
+      expect(legacy.input.messages[0]?.content).toContain('Room-only decision')
+      await expect(save(legacy)).rejects.toMatchObject({ detail: { code: 'invalid-input' } })
+      await database.pool.query(
+        'INSERT INTO project_assistant.context_snapshots(id,project_id,subject,attempt_id,context_version,payload) VALUES($1,$2,$3,$4,$5,$6)',
+        [
+          legacy.id,
+          legacy.projectId,
+          legacy.subject,
+          legacy.attemptId,
+          legacy.context.version,
+          JSON.stringify(legacy)
+        ]
+      )
+      expect(
+        await database.contextDomain.getSnapshot({ identity, input: { snapshotId: legacy.id } })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+    })
+
     it('rejects forged context, user message and model input hashes', async () => {
       const fixture = await database.turn()
       const snapshot = await database.snapshot(fixture)

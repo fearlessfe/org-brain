@@ -13,6 +13,8 @@ import { fail, parseCommand } from '../project-domain/domain-error.js'
 import { MessageRowsSchema, messageColumns } from '../project-domain/domain-rows.js'
 import { requireConversation, requireProject } from '../project-domain/project-access.js'
 import { getContextVersion } from './context-versions.js'
+import { versionSources } from './context-visibility.js'
+import { assertContextSources } from './context-patch.js'
 import { fingerprintModelInput } from './snapshot-input.js'
 import { verifyCheckpointSnapshot } from '../conversation-history/checkpoint-snapshot.js'
 
@@ -52,7 +54,11 @@ export async function persistContextSnapshot(input: {
   const project = await requireProject({ ...input, projectId: snapshot.projectId, write: true })
   if (project.contextVersion !== snapshot.context.version)
     fail('version-conflict', project.contextVersion)
-  const context = await getContextVersion({ ...input, projectId: snapshot.projectId })
+  const context = await getContextVersion({
+    ...input,
+    projectId: snapshot.projectId,
+    conversationId: snapshot.currentMessage.conversationId
+  })
   if (JSON.stringify(context) !== JSON.stringify(snapshot.context)) fail('invalid-input')
   if (snapshot.memory.records.length > 0) fail('invalid-input')
   const access = await requireConversation({
@@ -144,6 +150,17 @@ export async function getContextSnapshot(input: {
   )
   const snapshot = SnapshotRowSchema.parse(rows.rows[0]).payload
   await requireConversation({ ...input, conversationId: snapshot.currentMessage.conversationId })
+  await assertContextSources({
+    ...input,
+    projectId,
+    conversationId: snapshot.currentMessage.conversationId,
+    sources: [
+      ...versionSources(snapshot.context),
+      ...snapshot.memory.records.flatMap((record) =>
+        record.sources.flatMap((source) => ('kind' in source ? [] : [source.source]))
+      )
+    ]
+  })
   for (const conversationId of new Set(
     snapshot.memory.records.flatMap((record) =>
       record.sources.flatMap((source) => ('kind' in source ? [source.conversationId] : []))

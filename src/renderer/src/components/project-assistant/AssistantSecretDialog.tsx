@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantSecretFeedback, AssistantSecretDetails } from './AssistantSecretFeedback'
@@ -27,10 +27,10 @@ export function AssistantSecretDialog({
   actions: Pick<ProjectAssistantStore['secrets'], 'submit' | 'resolve'>
   onClose: () => void
 }) {
+  const t = useTranslate()
   const id = useId()
   const input = useRef<SecretInputControl>(null)
   const working = useRef(false)
-  const title = useRef<HTMLHeadingElement>(null)
   const [action, setAction] = useState<Action>('ready')
   const insecure = isWebClientLocation() && !window.isSecureContext
   const state =
@@ -70,9 +70,8 @@ export function AssistantSecretDialog({
       }
     } catch {
       setAction('unknown')
-    } finally {
-      working.current = false
     }
+    working.current = false
   }
   function close() {
     if (working.current) {
@@ -88,35 +87,28 @@ export function AssistantSecretDialog({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         className="max-h-[calc(100vh-3rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
+        surface="security"
+        initialFocus="cancel"
         showCloseButton={false}
         onInteractOutside={(event) => event.preventDefault()}
-        onOpenAutoFocus={(event) => {
-          if (request.kind === 'use') {
-            event.preventDefault()
-            title.current?.focus()
-          }
-        }}
       >
         <DialogHeader>
-          <DialogTitle ref={title} tabIndex={-1}>
+          <DialogTitle>
             {request.kind === 'upload'
-              ? translate(
+              ? t(
                   'components.native-chat.secretUpload.requestTitle',
                   'Agent requested a credential'
                 )
-              : translate(
-                  'components.native-chat.secretUse.title',
-                  'Agent requests to use a credential'
-                )}
+              : t('components.native-chat.secretUse.title', 'Agent requests to use a credential')}
           </DialogTitle>
           <DialogDescription>
             {request.kind === 'upload'
-              ? translate(
+              ? t(
                   'projectAssistant.secretInputDescription',
                   'Save this secret to your account on {{server}} for future tasks. The agent cannot see its value.',
                   { server: request.serverName }
                 )
-              : translate(
+              : t(
                   'projectAssistant.secretUseDescription',
                   'This program will receive your saved secret directly. Review the program and arguments before allowing it to run. The agent receives only the result.'
                 )}
@@ -136,19 +128,25 @@ export function AssistantSecretDialog({
           <AssistantSecretFeedback state={state} />
         </div>
         <DialogFooter>
-          <Button type="button" variant="ghost" disabled={state === 'working'} onClick={close}>
+          <Button
+            type="button"
+            data-dialog-cancel
+            variant="ghost"
+            disabled={state === 'working'}
+            onClick={close}
+          >
             {state === 'ready'
-              ? translate('components.native-chat.secretUpload.decline', 'Decline')
-              : translate('components.native-chat.secretUpload.done', 'Done')}
+              ? t('components.native-chat.secretUpload.decline', 'Decline')
+              : t('components.native-chat.secretUpload.done', 'Done')}
           </Button>
           {(state === 'ready' || state === 'working') &&
             (request.kind === 'upload' ? (
               <Button type="submit" form={id} disabled={state === 'working'}>
-                {translate('components.native-chat.secretUpload.title', 'Upload secret')}
+                {t('components.native-chat.secretUpload.title', 'Upload secret')}
               </Button>
             ) : (
               <Button type="button" disabled={state === 'working'} onClick={() => void perform()}>
-                {translate('components.native-chat.secretUse.approve', 'Allow once')}
+                {t('components.native-chat.secretUse.approve', 'Allow once')}
               </Button>
             ))}
         </DialogFooter>

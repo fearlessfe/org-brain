@@ -40,7 +40,11 @@ async function conversationCheckout(client: PoolClient, planId: PlanId, version:
   return checkout
 }
 
-export async function checkoutDefaults(client: PoolClient, planId: PlanId, version?: number) {
+export async function checkoutDefaults(
+  client: PoolClient,
+  planId: PlanId,
+  purpose: 'preview' | 'execution'
+) {
   const row = (
     await client.query(
       `SELECT p.checkout AS plan,w.checkout AS workspace, coalesce(work.revision,0) AS revision, coalesce(work.version,p.current_version)::float8 AS version
@@ -54,7 +58,8 @@ export async function checkoutDefaults(client: PoolClient, planId: PlanId, versi
   if (plan) return { plan, effective: plan, source: 'plan' as const, revision: row.revision }
   if (workspace)
     return { plan, effective: workspace, source: 'workspace' as const, revision: row.revision }
-  const conversation = await conversationCheckout(client, planId, version ?? row.version)
+  const conversation =
+    purpose === 'preview' ? await conversationCheckout(client, planId, row.version) : undefined
   return {
     plan,
     effective: conversation ?? {},
@@ -77,11 +82,7 @@ export async function previousCheckout(client: PoolClient, planId: PlanId) {
   ).rows[0]
   if (!row) return null
   const delivery = GitDeliverySchema.nullable().parse(row.git_delivery)
-  // Runs predating dispatch snapshots used the plan version's conversation checkout.
-  const checkout =
-    ExecutionCheckoutSchema.nullable().parse(row.checkout) ??
-    (await conversationCheckout(client, planId, row.version)) ??
-    {}
+  const checkout = ExecutionCheckoutSchema.nullable().parse(row.checkout) ?? {}
   return {
     runId: z.string().uuid().parse(row.id),
     hostId: z.string().uuid().parse(row.host_id),
@@ -105,7 +106,8 @@ export async function resolveDispatchCheckout(
   const start = input.start ?? (canResume ? 'worktree' : 'fresh')
   if (start === 'fresh')
     return {
-      checkout: input.checkout ?? (await checkoutDefaults(client, input.planId)).effective,
+      checkout:
+        input.checkout ?? (await checkoutDefaults(client, input.planId, 'execution')).effective,
       reworkStart: null
     }
   if (!previous || input.replaceRunId || !supportsRework) fail('unsupported-capability')

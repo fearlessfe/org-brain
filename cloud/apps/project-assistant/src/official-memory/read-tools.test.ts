@@ -51,6 +51,7 @@ it('executes the official read API with server-bound identity and continues from
     readTools: (signal) =>
       createTencentReadTools({
         config: officialConfig,
+        visibleRecall: async () => ({ messages: [{ text: 'CEDAR means release regression.' }] }),
         signal,
         binding: {
           userKey: 'private-normal-user-key',
@@ -67,7 +68,12 @@ it('executes the official read API with server-bound identity and continues from
           })
           return Response.json({
             code: 0,
-            data: { items: [{ content: 'CEDAR means release regression.' }] }
+            data: {
+              items: [
+                { content: 'CEDAR means release regression.' },
+                { content: 'Private response metadata.' }
+              ]
+            }
           })
         }
       })
@@ -86,5 +92,6 @@ it('executes the official read API with server-bound identity and continues from
   expect(reads[0]?.body).toEqual(input)
   expect(capture.requests).toHaveLength(2)
   expect(JSON.stringify(capture.requests[1]?.body)).toContain('CEDAR means release regression.')
+  expect(JSON.stringify(capture.requests[1]?.body)).not.toContain('Private response metadata.')
   expect(JSON.stringify(capture.requests)).not.toContain('private-normal-user-key')
 })

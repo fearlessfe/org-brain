@@ -24,7 +24,7 @@ export async function listConversations(
   input: OperationInput<'listConversations'>
 ) {
   const page = parseCommand(OperationSchemas.listConversations.input, input)
-  await requireProject({ client, identity, projectId: page.projectId })
+  await requireProject({ client, identity, projectId: page.projectId, lock: 'shared' })
   const scope = { kind: 'conversations', subject: identity.subject, scope: page.projectId } as const
   const cursor = readPageCursor({ ...scope, cursor: page.cursor })
   const order = `CASE WHEN c.resource_id = 'project-assistant:workspace-agent:' || c.project_id::text THEN 0 ELSE c.position END`

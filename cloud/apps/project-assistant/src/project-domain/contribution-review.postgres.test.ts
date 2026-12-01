@@ -6,11 +6,86 @@ import {
   type ContributionAction,
   type WorkAction
 } from '@orca-cloud/project-assistant-contract'
+import {
+  createContextDatabase,
+  contextIdentity as identity,
+  contextOk as ok
+} from '../../test-support/project-context-database.js'
+import { createContributionDomain } from './contribution-review.js'
+import { createOfficialMemoryControl } from '../official-memory/control.js'
 import { createBackendHttpFixture, fixtureToken } from '../../test-support/backend-http-fixture.js'
 
 describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'room team, delivery and contribution review',
   () => {
+    it('releases the project lock during an email invite, rechecks authorization and replays without directory access', async () => {
+      const db = await createContextDatabase()
+      try {
+        const { project, conversation } = await db.turn()
+        const invitee = SubjectSchema.parse(randomUUID())
+        let queries = 0
+        const domain = createContributionDomain(db.applicationPool, {
+          async findByEmail(email) {
+            queries++
+            await db.pool.query(
+              'SELECT id FROM project_assistant.projects WHERE id=$1 FOR UPDATE NOWAIT',
+              [project.id]
+            )
+            if (email === 'archived@example.test')
+              await db.pool.query(
+                "UPDATE project_assistant.projects SET status='archived' WHERE id=$1",
+                [project.id]
+              )
+            return invitee
+          }
+        })
+        const input = ops.shareProjectRoom.input.parse({
+          projectId: project.id,
+          conversationId: conversation.id,
+          requestId: randomUUID(),
+          email: 'active@example.test'
+        })
+        const other = { ...identity, subject: invitee }
+        expect(await domain.shareProjectRoom({ identity: other, input })).toMatchObject({
+          kind: 'error',
+          error: { code: 'not-found' }
+        })
+        expect(queries).toBe(0)
+        expect(ok(await domain.shareProjectRoom({ identity, input }))).toEqual({ ok: true })
+        expect(ok(await domain.shareProjectRoom({ identity, input }))).toEqual({ ok: true })
+        expect(queries).toBe(1)
+        expect(
+          await domain.shareProjectRoom({
+            identity,
+            input: ops.shareProjectRoom.input.parse({ ...input, email: 'changed@example.test' })
+          })
+        ).toMatchObject({ kind: 'error', error: { code: 'idempotency-conflict' } })
+        const memory = createOfficialMemoryControl({ pool: db.applicationPool })
+        const hidden = ok(
+          await db.domain.createConversation({
+            identity,
+            input: { projectId: project.id, requestId: randomUUID(), title: 'Private' }
+          })
+        )
+        const status = ok(await memory.status({ identity: other, projectId: project.id }))
+        expect(status.scopes.map((room) => room.conversationId)).toContain(conversation.id)
+        expect(status.scopes.map((room) => room.conversationId)).not.toContain(hidden.id)
+        expect(queries).toBe(1)
+        expect(
+          await domain.shareProjectRoom({
+            identity,
+            input: ops.shareProjectRoom.input.parse({
+              ...input,
+              requestId: randomUUID(),
+              email: 'archived@example.test'
+            })
+          })
+        ).toMatchObject({ kind: 'error', error: { code: 'project-archived' } })
+        expect(queries).toBe(2)
+      } finally {
+        await db.close()
+      }
+    })
     it('shares a room before planning, separates delivery from acceptance, revises an appealed score, and filters every view after withdrawal', async () => {
       const f = await createBackendHttpFixture({
         contributionSuggestions: [

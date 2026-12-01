@@ -17,6 +17,7 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
   let alive = false
   let projectEpoch = 0
   let conversationEpoch = 0
+  let activeMutation = 0
   const listeners = new Set<() => void>()
   const requests = new Map<string, number>()
   const subscriptions = new Map<string, () => void>()
@@ -96,11 +97,16 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     dispose() {
       alive = false
       epoch++
+      activeMutation++
       closeAll()
       requests.clear()
+      if (state.pending !== null) {
+        state = { ...state, pending: null }
+      }
     },
     reset(session: Session) {
       epoch++
+      activeMutation++
       close('project')
       close('turn')
       requests.clear()
@@ -149,12 +155,15 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
         return false
       }
       const valid = capture(scope)
+      const mutationId = ++activeMutation
       set({ pending: key, actionError: null })
       const result = await safely(request)
+      if (activeMutation === mutationId && state.pending === key) {
+        set({ pending: null })
+      }
       if (!valid()) {
         return false
       }
-      set({ pending: null })
       if (result.kind === 'error') {
         set({ actionError: result.error })
         return false

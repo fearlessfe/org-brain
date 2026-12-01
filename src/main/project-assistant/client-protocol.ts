@@ -39,12 +39,12 @@ export const PendingAuthSchema = z
   .strict()
 export type PendingAuth = z.infer<typeof PendingAuthSchema>
 export type CredentialStore = {
-  read(): StoredSession | null
-  write(session: StoredSession): void
-  clear(): void
-  readPendingAuth(): PendingAuth | null
-  writePendingAuth(flow: PendingAuth): void
-  clearPendingAuth(): void
+  read(): Promise<StoredSession | null>
+  write(session: StoredSession): Promise<void>
+  clear(): Promise<void>
+  readPendingAuth(): Promise<PendingAuth | null>
+  writePendingAuth(flow: PendingAuth): Promise<void>
+  clearPendingAuth(): Promise<void>
 }
 export class AssistantClientError extends Error {
   constructor(readonly error: ApiError) {

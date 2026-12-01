@@ -103,9 +103,10 @@ export function createProjectAssistantBackend(options: {
       },
       ...createPlanGenerationHooks({ recordChange: recordProjectChange }),
       recordChange: recordProjectChange,
-      patchContext: ({ client, claim, expectedVersion, patch }) =>
+      patchContext: ({ client, claim, conversationId, expectedVersion, patch }) =>
         applyContextPatch({
           client,
+          conversationId,
           identity: claim.identity,
           projectId: claim.projectId,
           expectedVersion,

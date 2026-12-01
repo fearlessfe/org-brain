@@ -13,6 +13,7 @@ import {
   SubscriptionRequestSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
+import { userRequestIpcOperations } from './user-request-ipc-operations'
 import { planWorkIpcOperations } from './plan-work-ipc-operations'
 import type { ProjectAssistantClient } from './project-assistant-client'
 import { clientError, failure, parseInput, resultOf } from './client-protocol'
@@ -24,35 +25,21 @@ export function registerProjectAssistantIpc(input: {
 }) {
   const client = input.client
   const channels = PROJECT_ASSISTANT_IPC
-  const owners = new Map<number, { event: IpcMainInvokeEvent; cleanup(): void }>()
+  const owners = new Map<
+    number,
+    {
+      event: IpcMainInvokeEvent
+      cleanup(): void
+      onNavigate(details?: { isMainFrame?: boolean; isSameDocument?: boolean }): void
+    }
+  >()
   const watches = new Map<string, { owner: number; unsubscribe(): void }>()
   const pending = new Map<string, number>()
   const methods: Record<string, (raw: unknown) => Promise<unknown>> = client
     ? {
         getSession: (raw) =>
           client.bridge.getSession(parseInput(AuthOperationSchemas.getSession.input, raw)),
-        getUserRequestCapability: (raw) =>
-          client.bridge.getUserRequestCapability(
-            parseInput(OperationSchemas.getUserRequestCapability.input, raw)
-          ),
-        getUserRequest: (raw) =>
-          client.bridge.getUserRequest(parseInput(OperationSchemas.getUserRequest.input, raw)),
-        answerUserRequest: (raw) =>
-          client.bridge.answerUserRequest(
-            parseInput(OperationSchemas.answerUserRequest.input, raw)
-          ),
-        getSecretCapability: (raw) =>
-          client.bridge.getSecretCapability(
-            parseInput(OperationSchemas.getSecretCapability.input, raw)
-          ),
-        getSecretRequest: (raw) =>
-          client.bridge.getSecretRequest(parseInput(OperationSchemas.getSecretRequest.input, raw)),
-        submitSecret: (raw) =>
-          client.bridge.submitSecret(parseInput(OperationSchemas.submitSecret.input, raw)),
-        resolveSecretRequest: (raw) =>
-          client.bridge.resolveSecretRequest(
-            parseInput(OperationSchemas.resolveSecretRequest.input, raw)
-          ),
+        ...userRequestIpcOperations(client),
         signIn: (raw) => client.bridge.signIn(parseInput(AuthOperationSchemas.signIn.input, raw)),
         signUp: (raw) => client.bridge.signUp(parseInput(AuthOperationSchemas.signUp.input, raw)),
         signOut: (raw) =>
@@ -116,7 +103,8 @@ export function registerProjectAssistantIpc(input: {
   function clearOwner(id: number) {
     const owner = owners.get(id)
     owner?.event.sender.removeListener('destroyed', owner.cleanup)
-    owner?.event.sender.removeListener('did-start-navigation', owner.cleanup)
+    owner?.event.sender.removeListener('render-process-gone', owner.cleanup)
+    owner?.event.sender.removeListener('did-start-navigation', owner.onNavigate)
     owners.delete(id)
     for (const [key, watch] of watches) {
       if (watch.owner === id) {
@@ -150,9 +138,15 @@ export function registerProjectAssistantIpc(input: {
     }
     if (!owners.has(event.sender.id)) {
       const cleanup = () => clearOwner(event.sender.id)
-      owners.set(event.sender.id, { event, cleanup })
+      const onNavigate = (details?: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
+        if (!details || (details.isMainFrame && !details.isSameDocument)) {
+          cleanup()
+        }
+      }
+      owners.set(event.sender.id, { event, cleanup, onNavigate })
       event.sender.on('destroyed', cleanup)
-      event.sender.on('did-start-navigation', cleanup)
+      event.sender.on('render-process-gone', cleanup)
+      event.sender.on('did-start-navigation', onNavigate)
     }
   }
   input.ipcMain.handle(channels.invoke, async (event, name: unknown, raw: unknown) => {

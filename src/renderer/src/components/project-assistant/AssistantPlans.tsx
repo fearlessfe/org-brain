@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
@@ -25,6 +25,7 @@ export function AssistantPlans({
   active?: boolean
   compose: (mode: TurnMode) => void
 }) {
+  const t = useTranslate()
   const [adopting, setAdopting] = useState(false)
   const busy = state.pending !== null
   const selectedVersion = state.planVersion.kind === 'ready' ? state.planVersion.value : null
@@ -38,10 +39,10 @@ export function AssistantPlans({
       : null
   const contextVersion = state.context.kind === 'ready' ? state.context.value.version : null
   return (
-    <section className="space-y-4" aria-label={translate('projectAssistant.plans', 'Plans')}>
+    <section className="space-y-4" aria-label={t('projectAssistant.plans', 'Plans')}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted-foreground">
-          {translate(
+          {t(
             'projectAssistant.plansExplanation',
             'Plans keep every completed version. Suggestions are not workspace facts until you accept them.'
           )}
@@ -51,7 +52,7 @@ export function AssistantPlans({
           disabled={readOnly || busy}
           onClick={() => compose({ kind: 'new-plan', title: '' })}
         >
-          {translate('projectAssistant.newPlan', 'New plan')}
+          {t('projectAssistant.newPlan', 'New plan')}
         </Button>
       </div>
       <AssistantResource
@@ -64,10 +65,7 @@ export function AssistantPlans({
           <>
             {page.items.length === 0 && (
               <AssistantEmpty>
-                {translate(
-                  'projectAssistant.noPlans',
-                  'No plans yet. Generate one from a conversation.'
-                )}
+                {t('projectAssistant.noPlans', 'No plans yet. Generate one from a conversation.')}
               </AssistantEmpty>
             )}
             <ul className="space-y-2">
@@ -87,7 +85,7 @@ export function AssistantPlans({
                   <span className="text-xs text-muted-foreground">v{plan.currentVersion}</span>
                   {contextVersion !== null && plan.contextVersion !== contextVersion && (
                     <Badge variant="outline">
-                      {translate('projectAssistant.outdated', 'Context changed')}
+                      {t('projectAssistant.outdated', 'Context changed')}
                     </Badge>
                   )}
                 </li>
@@ -100,7 +98,7 @@ export function AssistantPlans({
                   void store.loadPlans(true)
                 }}
               >
-                {translate('projectAssistant.loadMore', 'Load more')}
+                {t('projectAssistant.loadMore', 'Load more')}
               </Button>
             )}
           </>
@@ -138,7 +136,7 @@ export function AssistantPlans({
                   }
                 }}
               >
-                {translate('projectAssistant.moreVersions', 'More versions')}
+                {t('projectAssistant.moreVersions', 'More versions')}
               </Button>
             )}
           </div>
@@ -149,7 +147,7 @@ export function AssistantPlans({
           <article className="space-y-4 border-t border-border pt-4">
             <div className="flex flex-wrap items-center gap-2">
               <p className="mr-auto text-xs text-muted-foreground">
-                {translate(
+                {t(
                   'projectAssistant.planVersionContext',
                   'Plan v{{version}} · context v{{context}}',
                   { version: version.version, context: version.contextVersion }
@@ -167,7 +165,7 @@ export function AssistantPlans({
                   })
                 }
               >
-                {translate('projectAssistant.revisePlan', 'Revise this version')}
+                {t('projectAssistant.revisePlan', 'Revise this version')}
               </Button>
               <Button
                 variant="outline"
@@ -175,13 +173,13 @@ export function AssistantPlans({
                 disabled={readOnly || busy || contextVersion === null}
                 onClick={() => setAdopting(!adopting)}
               >
-                {translate('projectAssistant.adoptSuggestion', 'Save a suggestion as context')}
+                {t('projectAssistant.adoptSuggestion', 'Save a suggestion as context')}
               </Button>
             </div>
             {newerVersion !== null && (
               <div className="space-y-2">
                 <p role="status" className="text-sm text-muted-foreground">
-                  {translate(
+                  {t(
                     'projectAssistant.historicalPlan',
                     'You are viewing a saved version. Open the latest version before revising this plan.'
                   )}
@@ -193,17 +191,15 @@ export function AssistantPlans({
                     void store.loadPlanVersion(version.planId, newerVersion, true)
                   }}
                 >
-                  {translate(
-                    'projectAssistant.openLatestPlan',
-                    'Open latest version (v{{version}})',
-                    { version: newerVersion }
-                  )}
+                  {t('projectAssistant.openLatestPlan', 'Open latest version (v{{version}})', {
+                    version: newerVersion
+                  })}
                 </Button>
               </div>
             )}
             {contextVersion !== null && contextVersion !== version.contextVersion && (
               <p role="status" className="text-sm text-muted-foreground">
-                {translate(
+                {t(
                   'projectAssistant.planStale',
                   'Workspace context has changed since this plan was generated. Review the plan before using it.'
                 )}
@@ -248,6 +244,7 @@ function AdoptPlanContext({
   busy: boolean
   done: () => void
 }) {
+  const t = useTranslate()
   const id = useId()
   const [expectedVersion] = useState(baseVersion)
   const [text, setText] = useState('')
@@ -273,7 +270,7 @@ function AdoptPlanContext({
     >
       <div className="space-y-2">
         <Label htmlFor={`${id}-section`}>
-          {translate('projectAssistant.planSection', 'Source section')}
+          {t('projectAssistant.planSection', 'Source section')}
         </Label>
         <Input
           id={`${id}-section`}
@@ -285,7 +282,7 @@ function AdoptPlanContext({
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-text`}>
-          {translate('projectAssistant.acceptedDecision', 'Decision you are accepting')}
+          {t('projectAssistant.acceptedDecision', 'Decision you are accepting')}
         </Label>
         <Textarea
           id={`${id}-text`}
@@ -298,10 +295,10 @@ function AdoptPlanContext({
       </div>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !text.trim() || !section.trim()}>
-          {translate('projectAssistant.saveContext', 'Save context')}
+          {t('projectAssistant.saveContext', 'Save context')}
         </Button>
         <Button type="button" variant="ghost" onClick={done}>
-          {translate('projectAssistant.cancel', 'Cancel')}
+          {t('projectAssistant.cancel', 'Cancel')}
         </Button>
       </div>
     </form>

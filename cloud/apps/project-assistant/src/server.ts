@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import { getRequestListener } from '@hono/node-server'
 import { createApp } from './app.js'
 import { loadConfig } from './config.js'
@@ -53,23 +54,30 @@ export async function startServer(
         return stopping
       }
     }
-    running = (backend?.workers ?? []).map((worker) =>
-      Promise.resolve()
-        .then(async () => {
-          await worker.run(controller.signal)
-          if (!controller.signal.aborted) throw new Error('Background worker exited unexpectedly')
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return
-          dependencies.onWorkerFailure?.()
-          process.stderr.write(
-            JSON.stringify({ event: 'project_assistant_worker_failed', worker: worker.name }) + '\n'
-          )
-          void service.stop().catch(() => {
-            process.stderr.write('{"event":"project_assistant_shutdown_failed"}\n')
-          })
-        })
-    )
+    const signal = controller.signal
+    running = (backend?.workers ?? []).map(async (worker) => {
+      let retryMs = 1000
+      while (!signal.aborted) {
+        const started = Date.now()
+        try {
+          await worker.run(signal)
+        } catch {
+          // Both an exception and an unexpected return require restarting this worker.
+        }
+        if (signal.aborted) return
+        if (Date.now() - started >= 60_000) retryMs = 1000
+        dependencies.onWorkerFailure?.()
+        process.stderr.write(
+          JSON.stringify({
+            event: 'project_assistant_worker_failed',
+            worker: worker.name,
+            retryMs
+          }) + '\n'
+        )
+        await delay(retryMs, undefined, { signal }).catch(() => {})
+        retryMs = Math.min(30_000, retryMs * 2)
+      }
+    })
     return service
   } catch (error) {
     await pool?.end()

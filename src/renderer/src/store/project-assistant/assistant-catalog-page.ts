@@ -6,13 +6,11 @@ type CatalogPage<T> = { items: T[]; nextCursor: PageCursor | null }
 export async function readCatalogPage<T extends { id: string }>({
   page,
   list,
-  complete,
-  valid
+  seek
 }: {
   page: CatalogPage<T> | null
   list: (cursor?: PageCursor) => Promise<Result<CatalogPage<T>>>
-  complete: (items: T[]) => boolean
-  valid: () => boolean
+  seek?: { complete: (items: T[]) => boolean; valid: () => boolean }
 }): Promise<Result<CatalogPage<T>>> {
   const items = new Map(page?.items.map((item) => [item.id, item]))
   let result = await list(page?.nextCursor ?? undefined)
@@ -22,7 +20,7 @@ export async function readCatalogPage<T extends { id: string }>({
     }
     const { nextCursor } = result.value
     const loaded = [...items.values()]
-    if (page || !nextCursor || !valid() || complete(loaded)) {
+    if (page || !nextCursor || !seek || !seek.valid() || seek.complete(loaded)) {
       return { kind: 'ok', value: { items: loaded, nextCursor } }
     }
     result = await list(nextCursor)

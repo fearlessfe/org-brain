@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
+import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { isActiveTurn, type TurnView } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError } from './AssistantFeedback'
@@ -15,6 +16,7 @@ export function AssistantTurn({
   busy: boolean
   readOnly: boolean
 }) {
+  const t = useTranslate()
   const state = view.turn.attempt.state
   const completed = state.kind === 'completed'
   const active = isActiveTurn(view.turn)
@@ -22,7 +24,7 @@ export function AssistantTurn({
     <div className="space-y-3 pt-6 sm:pt-8">
       {view.savedContextVersion !== null && (
         <p role="status" className="text-sm">
-          {translate('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
+          {t('projectAssistant.contextSaved', 'Context saved as version {{version}}.', {
             version: view.savedContextVersion
           })}
         </p>
@@ -30,7 +32,7 @@ export function AssistantTurn({
       {!completed && (
         <>
           <p role="status" className="text-xs text-muted-foreground">
-            {turnLabel(state.kind)}
+            {turnLabel(state.kind, t)}
           </p>
           {(view.text || view.parts?.length) && (
             <div className="min-w-0 break-words">
@@ -51,7 +53,7 @@ export function AssistantTurn({
       {view.savedContextVersion !== null &&
         (state.kind === 'failed' || state.kind === 'interrupted' || state.kind === 'cancelled') && (
           <p className="text-sm">
-            {translate(
+            {t(
               'projectAssistant.savedButFailed',
               'Your context was saved. This answer did not finish.'
             )}
@@ -67,7 +69,7 @@ export function AssistantTurn({
               void store.retry()
             }}
           >
-            {translate('projectAssistant.retryGeneration', 'Retry generation')}
+            {t('projectAssistant.retryGeneration', 'Retry generation')}
           </Button>
         )}
         {view.streamError && (
@@ -79,34 +81,34 @@ export function AssistantTurn({
               void store.reconnect()
             }}
           >
-            {translate('projectAssistant.reconnect', 'Reconnect without regenerating')}
+            {t('projectAssistant.reconnect', 'Reconnect without regenerating')}
           </Button>
         )}
       </div>
     </div>
   )
 }
-function turnLabel(kind: TurnView['turn']['attempt']['state']['kind']): string {
+function turnLabel(
+  kind: TurnView['turn']['attempt']['state']['kind'],
+  t: Translate = translate
+): string {
   switch (kind) {
     case 'queued':
-      return translate('projectAssistant.queued', 'Waiting to generate…')
+      return t('projectAssistant.queued', 'Waiting to generate…')
     case 'extracting':
-      return translate('projectAssistant.preparing', 'Preparing context…')
+      return t('projectAssistant.preparing', 'Preparing context…')
     case 'streaming':
-      return translate('projectAssistant.generating', 'Generating…')
+      return t('projectAssistant.generating', 'Generating…')
     case 'completed':
-      return translate('projectAssistant.completed', 'Completed')
+      return t('projectAssistant.completed', 'Completed')
     case 'cancelled':
-      return translate(
-        'projectAssistant.stopped',
-        'Stopped. Partial output is not a completed answer.'
-      )
+      return t('projectAssistant.stopped', 'Stopped. Partial output is not a completed answer.')
     case 'interrupted':
-      return translate(
+      return t(
         'projectAssistant.interrupted',
         'Generation was interrupted. Partial output is retained.'
       )
     case 'failed':
-      return translate('projectAssistant.failed', 'Generation failed. Partial output is retained.')
+      return t('projectAssistant.failed', 'Generation failed. Partial output is retained.')
   }
 }

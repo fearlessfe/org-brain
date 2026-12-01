@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import {
   API_PREFIX,
+  ConversationIdSchema,
   OperationSchemas,
   PlanIdSchema,
   SubjectSchema,
@@ -12,14 +13,14 @@ import {
 import { z } from 'zod'
 import type { Pool, PoolClient } from 'pg'
 import { domainTransaction } from '../postgres/domain-transaction.js'
-import { getContextSnapshot } from '../project-context/context-snapshot-store.js'
+
 import { readTencentConversation } from '../official-memory/read-tools.js'
 import { provisionUser } from '../official-memory/provisioning.js'
 import type { OfficialMemoryConfiguration } from '../official-memory/configuration.js'
 import type { OfficialServiceClient } from '../official-memory/service-client.js'
 import { domainResult, fail } from './domain-error.js'
 import { readPlanVersion, requirePlan } from './plans.js'
-import { readPlanRoles } from './plan-roles.js'
+import { readPlanRoles, roomOfPlanVersion } from './plan-roles.js'
 import {
   recalledConversationMessages,
   searchCandidates,
@@ -62,17 +63,19 @@ async function activeTask(client: PoolClient, identity: Identity, planId: PlanId
   if (!row) fail('not-found')
   const work = activeRow.parse(row)
   const version = await readPlanVersion({ client, identity, planId, version: work.version })
-  const snapshot = await getContextSnapshot({
-    client,
-    identity,
-    input: { snapshotId: version.snapshotId }
-  })
+  const boundary = (
+    await client.query(
+      `SELECT t.conversation_id AS room FROM project_assistant.plan_versions v ${roomOfPlanVersion}
+     JOIN project_assistant.messages m ON m.id=t.message_id WHERE v.plan_id=$1 AND v.version=$2`,
+      [planId, work.version]
+    )
+  ).rows[0]
+  if (!boundary) fail('not-found')
   return {
     ...work,
     plan,
     markdown: version.markdown,
-    room: snapshot.currentMessage.conversationId,
-    throughSequence: snapshot.currentMessage.sequence
+    room: ConversationIdSchema.parse(boundary.room)
   }
 }
 type Task = Awaited<ReturnType<typeof activeTask>>
@@ -250,7 +253,7 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
             ).rows[0]?.checkout
             const checkout =
               snapshot == null
-                ? (await checkoutDefaults(client, task.plan.id, task.version)).effective
+                ? (await checkoutDefaults(client, task.plan.id, 'execution')).effective
                 : ExecutionCheckoutSchema.parse(snapshot)
             const rework = await previousInspection(client, task)
             return {

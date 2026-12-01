@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { guardedSafeStorage } from '../host/safe-storage-availability'
-import { writeDurableSecureJsonFile } from '../../shared/secure-storage/secure-file'
+import { inCredentialFileOrder, stageCredentialFile } from '../credentials/credential-file-io'
 import { StoredSessionSchema, PendingAuthSchema, type CredentialStore } from './client-protocol'
 
 const EnvelopeSchema = z
@@ -16,66 +16,58 @@ export function createProjectAssistantCredentialStore(input: {
   userDataPath: string
   serviceKey: string
   encryption?: typeof guardedSafeStorage
-}): CredentialStore {
+}): CredentialStore & { flush(): Promise<void> } {
   const serviceKey = z
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .parse(input.serviceKey)
-  const path = join(input.userDataPath, 'project-assistant', serviceKey, 'session.json.enc')
+  const directory = join(input.userDataPath, 'project-assistant', serviceKey)
+  const path = join(directory, 'session.json.enc')
+  const pendingPath = join(directory, 'pending-auth.json.enc')
   const encryption = input.encryption ?? guardedSafeStorage
-  function read(name: string): unknown {
-    const file =
-      name === 'session'
-        ? path
-        : join(input.userDataPath, 'project-assistant', serviceKey, 'pending-auth.json.enc')
-    if (!existsSync(file)) {
-      return null
+  function inAccountOrder<T>(operation: () => Promise<T>): Promise<T> {
+    return inCredentialFileOrder(path, operation)
+  }
+  async function read(file: string): Promise<unknown> {
+    let contents: string
+    try {
+      contents = await readFile(file, 'utf8')
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        return null
+      }
+      throw error
     }
     if (!encryption.isEncryptionAvailable()) {
       throw new Error('Credential protection unavailable')
     }
-    const envelope = EnvelopeSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+    const envelope = EnvelopeSchema.parse(JSON.parse(contents))
     if (envelope.serviceKey !== serviceKey) {
       throw new Error('Credential service mismatch')
     }
     return JSON.parse(encryption.decryptString(Buffer.from(envelope.ciphertext, 'base64')))
   }
-  function write(file: string, value: unknown) {
+  async function write(file: string, value: unknown) {
     if (!encryption.isEncryptionAvailable()) {
       throw new Error('Credential protection unavailable')
     }
     const ciphertext = encryption.encryptString(JSON.stringify(value)).toString('base64')
-    if (!writeDurableSecureJsonFile(file, { version: 1, serviceKey, ciphertext })) {
-      rmSync(file, { force: true })
-      throw new Error('Credential file protection unavailable')
-    }
+    const contents = JSON.stringify({ version: 1, serviceKey, ciphertext })
+    await stageCredentialFile(file, contents, {
+      createDirectory: true,
+      durable: true,
+      requirePrivateWindowsFile: true
+    })
   }
-  const pendingPath = join(
-    input.userDataPath,
-    'project-assistant',
-    serviceKey,
-    'pending-auth.json.enc'
-  )
   return {
-    read() {
-      const raw = read('session')
-      return raw === null ? null : StoredSessionSchema.parse(raw)
-    },
-    write(session) {
-      write(path, StoredSessionSchema.parse(session))
-    },
-    clear() {
-      rmSync(path, { force: true })
-    },
-    readPendingAuth() {
-      const raw = read('pending')
-      return raw === null ? null : PendingAuthSchema.parse(raw)
-    },
-    writePendingAuth(flow) {
-      write(pendingPath, PendingAuthSchema.parse(flow))
-    },
-    clearPendingAuth() {
-      rmSync(pendingPath, { force: true })
-    }
+    read: () => inAccountOrder(async () => StoredSessionSchema.nullable().parse(await read(path))),
+    write: (session) => inAccountOrder(() => write(path, StoredSessionSchema.parse(session))),
+    clear: () => inAccountOrder(() => rm(path, { force: true })),
+    readPendingAuth: () =>
+      inAccountOrder(async () => PendingAuthSchema.nullable().parse(await read(pendingPath))),
+    writePendingAuth: (flow) =>
+      inAccountOrder(() => write(pendingPath, PendingAuthSchema.parse(flow))),
+    clearPendingAuth: () => inAccountOrder(() => rm(pendingPath, { force: true })),
+    flush: () => inAccountOrder(() => Promise.resolve())
   }
 }

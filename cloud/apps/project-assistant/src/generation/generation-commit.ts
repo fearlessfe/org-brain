@@ -134,7 +134,13 @@ export async function commitGeneration(input: {
       return { sequence: receipt.event_sequence, contextVersion: receipt.context_version }
     }
     if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
-    const context = await hooks.patchContext({ client, claim, ...change, patch })
+    const context = await hooks.patchContext({
+      client,
+      claim,
+      conversationId: record.turn.conversationId,
+      ...change,
+      patch
+    })
     if (context.projectId !== claim.projectId || context.version !== change.expectedVersion + 1)
       fail('version-conflict')
     await requireClaim(client, claim)

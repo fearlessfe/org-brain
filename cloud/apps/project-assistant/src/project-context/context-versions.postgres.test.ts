@@ -12,6 +12,9 @@ import {
   contextOk as ok
 } from '../../test-support/project-context-database.js'
 import { createContextRoutes } from '../http/context-routes.js'
+import { visibleTencentRecall } from '../official-memory/visible-recall.js'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { getContextVersion } from './context-versions.js'
 import { createContextDomain } from './context-domain.js'
 
 const patch: ContextPatch = [
@@ -283,6 +286,103 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           }).patch
         )
       ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+    })
+
+    it('preserves private entries on other members’ edits and rechecks their sources for history and receipt replay', async () => {
+      const { project, message } = await database.turn()
+      await database.pool.query(
+        "INSERT INTO project_assistant.project_members(project_id,subject,role,status) VALUES($1,$2,'member','active')",
+        [project.id, other.subject]
+      )
+      const general = ok(
+        await database.domain.listConversations({ identity, input: { projectId: project.id } })
+      ).items.find((room) => room.title === 'General')
+      if (!general) throw Error('General room missing')
+      const input = OperationSchemas.patchContext.input.parse({
+        projectId: project.id,
+        expectedVersion: 0,
+        requestId: randomUUID(),
+        patch: [
+          {
+            kind: 'add',
+            category: 'decision',
+            text: 'private decision',
+            source: { kind: 'message', messageId: message.id }
+          }
+        ]
+      })
+      const original = ok(await database.contextDomain.patchContext({ identity, input }))
+      const secret = original.entries[0]
+      if (!secret) throw Error('Private entry missing')
+      const historical = await database.contextDomain.getContext({
+        identity: other,
+        input: { projectId: project.id, version: 1 }
+      })
+      expect(ok(historical)).toMatchObject({ entries: [], change: { kind: 'initial' } })
+      const recall = (conversationId: typeof general.id, data: unknown) =>
+        domainTransaction(database.applicationPool, (client) =>
+          visibleTencentRecall({ client, identity, conversationId, projectId: project.id }, data)
+        )
+      const provider = {
+        items: [
+          { content: message.text, originalMetadata: 'private metadata' },
+          { content: 'private decision' },
+          { content: 'unverified summary' }
+        ]
+      }
+      const privateRoomResult = await recall(message.conversationId, provider)
+      expect(privateRoomResult.messages).toEqual([{ messageId: message.id, text: message.text }])
+      expect(privateRoomResult.entries).toEqual([{ id: secret.id, text: 'private decision' }])
+      expect(await recall(general.id, provider)).toEqual({ messages: [], entries: [] })
+      const forGeneral = await domainTransaction(database.applicationPool, (client) =>
+        getContextVersion({ client, identity, projectId: project.id, conversationId: general.id })
+      )
+      expect(forGeneral).toMatchObject({ entries: [], change: { kind: 'initial' } })
+      expect(
+        await database.contextDomain.patchContext({
+          identity: other,
+          input: {
+            ...input,
+            expectedVersion: 1,
+            requestId: randomUUID(),
+            patch: [{ kind: 'remove', entryId: secret.id, source: { kind: 'manual' } }]
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      const publicEdit = ok(
+        await database.contextDomain.patchContext({
+          identity: other,
+          input: {
+            ...input,
+            expectedVersion: 1,
+            requestId: randomUUID(),
+            patch
+          }
+        })
+      )
+      expect(publicEdit.entries.map((e) => e.text)).toEqual(['Web only'])
+      expect(ok(await get(project.id)).entries.map((e) => e.text)).toEqual([
+        'private decision',
+        'Web only'
+      ])
+      expect(
+        await database.contextDomain.restoreContext({
+          identity: other,
+          input: {
+            projectId: project.id,
+            expectedVersion: 2,
+            fromVersion: 0,
+            requestId: randomUUID()
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      await database.pool.query(
+        'INSERT INTO project_assistant.withdrawn_messages(message_id) VALUES($1)',
+        [message.id]
+      )
+      expect(await recall(message.conversationId, provider)).toEqual({ messages: [], entries: [] })
+      const replay = ok(await database.contextDomain.patchContext({ identity, input }))
+      expect(replay).toMatchObject({ version: 1, entries: [], change: { kind: 'initial' } })
     })
 
     it('rejects missing entries and archived writes', async () => {

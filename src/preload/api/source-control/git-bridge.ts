@@ -110,7 +110,7 @@ export const gitApi = {
   }) => ipcRenderer.invoke('git:diff', args),
   branchCompare: (args: { worktreePath: string; baseRef: string; connectionId?: string }) =>
     ipcRenderer.invoke('git:branchCompare', args),
-  commitCompare: (args: { worktreePath: string; commitId: string; connectionId?: string }) =>
+  commitCompare: (args: Parameters<PreloadApi['git']['commitCompare']>[0]) =>
     ipcRenderer.invoke('git:commitCompare', args),
   upstreamStatus: (args: {
     worktreePath: string

@@ -3,6 +3,7 @@ import { createCodeGraphPanel, memoryPanelUrl } from './official-memory/code-gra
 import { createCodeGraphTools } from './official-memory/code-graph-tools.js'
 import type { UserRequests } from './user-requests/user-requests.js'
 import { ensureTencentBinding, type TencentBinding } from './official-memory/workspace-identity.js'
+import { visibleTencentRecall } from './official-memory/visible-recall.js'
 import { createOfficialModelPort } from './official-memory/model-routing.js'
 import type { OfficialMemoryConfiguration } from './official-memory/configuration.js'
 import type { OfficialServiceClient } from './official-memory/service-client.js'
@@ -146,6 +147,21 @@ export function createBackendGeneration(options: {
               }
             }
           : {}),
+        visibleRecall: (data) =>
+          domainTransaction(options.pool, async (client) => {
+            const claim = activeClaim
+            if (!claim) throw new Error('Generation claim required')
+            const { record } = await requireClaim(client, claim)
+            return visibleTencentRecall(
+              {
+                client,
+                identity: claim.identity,
+                projectId: claim.projectId,
+                conversationId: record.turn.conversationId
+              },
+              data
+            )
+          }),
         binding: () => memoryBinding
       })
       const assembler = createContextSnapshotPort({
@@ -204,6 +220,7 @@ export function createBackendGeneration(options: {
                 if (!currentMessage) fail('not-found')
                 const context = await getContextVersion({
                   client,
+                  conversationId: conversation.id,
                   identity: claim.identity,
                   projectId: claim.projectId
                 })

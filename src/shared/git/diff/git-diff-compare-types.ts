@@ -30,6 +30,7 @@ export type GitBranchCompareResult = {
 }
 
 export type GitCommitCompareSummary = {
+  rangeBaseOid?: string
   commitOid: string
   parentOid: string | null
   compareRef: string

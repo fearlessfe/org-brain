@@ -240,5 +240,29 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(await worker().runOnce(cancelled)).toBe(false)
       expect((await db.continuation()).checkpoint).toEqual(previous)
     })
+
+    it('stops retrying a failed checkpoint until new work is requested', async () => {
+      const turn = await db.send('New work after repeated failures')
+      await db.finish(turn)
+      await db.pool.query(
+        'UPDATE project_assistant.conversation_checkpoint_state SET consecutive_failures=0 WHERE conversation_id=$1',
+        [db.first.conversation.id]
+      )
+      const failing = worker({
+        countTokens: counts,
+        summarize: async () => {
+          throw new Error('invalid summary')
+        }
+      })
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await urgent()
+        expect(await failing.runOnce(signal)).toBe(false)
+      }
+      await urgent()
+      expect(await worker().runOnce(signal)).toBe(false)
+      await db.finish(await db.send('More context for a fresh checkpoint'))
+      await urgent()
+      expect(await worker().runOnce(signal)).toBe(true)
+    })
   }
 )

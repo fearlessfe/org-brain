@@ -1,5 +1,6 @@
 import type {
   ContextVersion,
+  ConversationId,
   ProjectId,
   Snapshot,
   Identity,
@@ -35,7 +36,7 @@ export type GenerationHooks = {
     snapshot: Snapshot
   }) => Promise<void>
   patchContext?: (
-    input: { client: PoolClient; claim: GenerationClaim } & Extract<
+    input: { client: PoolClient; claim: GenerationClaim; conversationId: ConversationId } & Extract<
       GenerationCommit,
       { kind: 'context' }
     >

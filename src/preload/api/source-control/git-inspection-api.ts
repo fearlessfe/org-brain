@@ -104,6 +104,7 @@ export type GitInspectionApi = {
   commitCompare: (args: {
     worktreePath: string
     commitId: string
+    baseOid?: string
     connectionId?: string
   }) => Promise<GitCommitCompareResult>
   upstreamStatus: (args: {

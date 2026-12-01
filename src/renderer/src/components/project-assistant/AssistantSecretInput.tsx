@@ -11,7 +11,7 @@ import {
 import { CLOUD_SECRET_MAX_BYTES } from '@orca-cloud/project-assistant-contract'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export type SecretInputControl = { clear(): void }
 export const AssistantSecretInput = forwardRef<
@@ -22,6 +22,7 @@ export const AssistantSecretInput = forwardRef<
     onSubmit: (value: string) => void
   }
 >(function AssistantSecretInput({ id, disabled, onSubmit }, ref) {
+  const t = useTranslate()
   const secret = useRef<HTMLInputElement>(null)
   const multiline = useRef<string | null>(null)
   const [hasMultiline, setHasMultiline] = useState(false)
@@ -82,7 +83,7 @@ export const AssistantSecretInput = forwardRef<
   return (
     <form id={id} className="space-y-2" onSubmit={submit}>
       <Label htmlFor={`${id}-value`}>
-        {translate('components.native-chat.secretUpload.value', 'Secret value')}
+        {t('components.native-chat.secretUpload.value', 'Secret value')}
       </Label>
       <Input
         ref={attach}
@@ -102,15 +103,12 @@ export const AssistantSecretInput = forwardRef<
       />
       {hasMultiline && (
         <p role="status" className="text-xs text-muted-foreground">
-          {translate('components.native-chat.secretUpload.multiline', 'Multi-line secret pasted')}
+          {t('components.native-chat.secretUpload.multiline', 'Multi-line secret pasted')}
         </p>
       )}
       {invalid && (
         <p role="alert" className="text-sm text-destructive">
-          {translate(
-            'components.native-chat.secretUpload.invalidValue',
-            'Enter a value of up to 64 KB.'
-          )}
+          {t('components.native-chat.secretUpload.invalidValue', 'Enter a value of up to 64 KB.')}
         </p>
       )}
     </form>

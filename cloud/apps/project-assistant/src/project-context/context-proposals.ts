@@ -24,6 +24,10 @@ export type ProposalChangeRecorder = (input: {
 }) => Promise<void>
 const columns = `id, project_id AS "projectId", turn_id AS "turnId", message_id AS "messageId",
   base_version::float8 AS "baseVersion", patch, status`
+const visibleProposal = `EXISTS (SELECT 1 FROM project_assistant.messages m
+  JOIN project_assistant.visible_room_members reader ON reader.conversation_id=m.conversation_id
+  WHERE m.id=context_proposals.message_id AND reader.subject=$2
+  AND NOT EXISTS (SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id=m.id))`
 const PositionedProposalSchema = ContextProposalSchema.extend({
   position: MaximumPositionSchema.shape.maximum
 })
@@ -112,8 +116,8 @@ export async function listContextProposals(input: {
     (
       await input.client.query<Record<string, unknown>>(
         `SELECT ${columns},position FROM project_assistant.context_proposals
-     WHERE project_id=$1 AND position>$2 AND position<=$3 ORDER BY position LIMIT $4`,
-        [page.projectId, cursor?.after ?? 0, upper, page.limit + 1]
+     WHERE project_id=$1 AND ${visibleProposal} AND position>$3 AND position<=$4 ORDER BY position LIMIT $5`,
+        [page.projectId, input.identity.subject, cursor?.after ?? 0, upper, page.limit + 1]
       )
     ).rows
   )
@@ -138,8 +142,8 @@ export async function resolveContextProposal(input: {
   const read = async () => {
     const row = (
       await input.client.query<Record<string, unknown>>(
-        `SELECT ${columns} FROM project_assistant.context_proposals WHERE id=$1`,
-        [command.proposalId]
+        `SELECT ${columns} FROM project_assistant.context_proposals WHERE id=$1 AND ${visibleProposal}`,
+        [command.proposalId, input.identity.subject]
       )
     ).rows[0]
     if (!row) fail('not-found')
@@ -154,8 +158,8 @@ export async function resolveContextProposal(input: {
     operation: 'resolveProposal',
     payload: command,
     response: ContextProposalSchema,
-    authorizeReplay: async (proposal) => {
-      await requireProject({ ...input, projectId: proposal.projectId })
+    authorizeReplay: async () => {
+      await read()
     },
     execute: async () => {
       const proposal = await read()

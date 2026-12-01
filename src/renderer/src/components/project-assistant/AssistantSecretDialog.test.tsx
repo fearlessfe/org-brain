@@ -66,7 +66,7 @@ function actions() {
   }
 }
 
-it('focuses the secure field and clears its value before the submission starts', async () => {
+it('defaults to declining the credential request and clears its value before submission', async () => {
   const methods = actions()
   const pending = deferred<Result<CloudSecretReceipt>>()
   methods.submit.mockImplementation(() => {
@@ -82,7 +82,9 @@ it('focuses the secure field and clears its value before the submission starts',
     />
   )
   const input = screen.getByLabelText<HTMLInputElement>('Secret value')
-  await waitFor(() => expect(document.activeElement).toBe(input))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Decline' }))
+  )
   fireEvent.change(input, { target: { value: 'synthetic-never-in-chat' } })
   expect(document.body.textContent).not.toContain('synthetic-never-in-chat')
   fireEvent.click(screen.getByRole('button', { name: 'Upload secret' }))

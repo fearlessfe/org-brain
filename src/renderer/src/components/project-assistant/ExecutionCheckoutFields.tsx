@@ -1,5 +1,5 @@
 // @protected-copy scope=file
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   ExecutionCheckoutSchema,
   type ExecutionCheckout
@@ -16,6 +16,9 @@ type Fields = {
   candidates?: ExecutionCheckout[]
 }
 const noCandidates: ExecutionCheckout[] = []
+function normalizeRepositoryUrl(raw: string): string {
+  return raw.trim().replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2')
+}
 export function ExecutionCheckoutFields({
   value,
   change,
@@ -37,11 +40,18 @@ export function ExecutionCheckoutFields({
           id={id}
           list={`${id}-urls`}
           maxLength={2048}
+          aria-invalid={!valid.success && Boolean(value.repositoryUrl)}
           placeholder={t('projectAssistant.pairedRepository', 'Paired working folder')}
           value={value.repositoryUrl ?? ''}
           onChange={(e) => {
-            const url = e.target.value.trim().replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2')
-            change(url ? { repositoryUrl: url } : {})
+            const url = normalizeRepositoryUrl(e.target.value)
+            const next: ExecutionCheckout = { ...value }
+            if (url) {
+              next.repositoryUrl = url
+            } else {
+              delete next.repositoryUrl
+            }
+            change(next)
           }}
         />
         <datalist id={`${id}-urls`}>
@@ -58,11 +68,18 @@ export function ExecutionCheckoutFields({
           id={`${id}-branch`}
           list={`${id}-branches`}
           maxLength={255}
+          aria-invalid={!valid.success && Boolean(value.branch)}
           placeholder={t('projectAssistant.checkoutDefaultBranch', 'Repository default (HEAD)')}
           value={value.branch ?? ''}
           onChange={(e) => {
             const branch = e.target.value.trim()
-            change({ ...value, branch: branch || undefined })
+            const next: ExecutionCheckout = { ...value }
+            if (branch) {
+              next.branch = branch
+            } else {
+              delete next.branch
+            }
+            change(next)
           }}
         />
         <datalist id={`${id}-branches`}>
@@ -99,11 +116,17 @@ export function CheckoutDefaultsEditor({
 }) {
   const t = useTranslate()
   const [value, setValue] = useState(effective)
+  const [dirty, setDirty] = useState(false)
+  useEffect(() => {
+    if (!dirty) {
+      setValue(effective)
+    }
+  }, [dirty, effective])
   return (
     <details
       className="space-y-2"
       onToggle={(e) => {
-        if (e.currentTarget.open) {
+        if (e.currentTarget.open && !dirty) {
           setValue(effective)
         }
       }}
@@ -111,7 +134,10 @@ export function CheckoutDefaultsEditor({
       <summary>{title}</summary>
       <ExecutionCheckoutFields
         value={value}
-        change={setValue}
+        change={(next) => {
+          setDirty(true)
+          setValue(next)
+        }}
         disabled={busy}
         candidates={candidates}
       />
@@ -120,12 +146,25 @@ export function CheckoutDefaultsEditor({
           size="sm"
           variant="outline"
           disabled={busy || !ExecutionCheckoutSchema.safeParse(value).success}
-          onClick={() => void save(value)}
+          onClick={async () => {
+            if (await save(value)) {
+              setDirty(false)
+            }
+          }}
         >
           {t('projectAssistant.save', 'Save')}
         </Button>
         {saved && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save(null)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={async () => {
+              if (await save(null)) {
+                setDirty(false)
+              }
+            }}
+          >
             {t('projectAssistant.clearCheckout', 'Clear override')}
           </Button>
         )}

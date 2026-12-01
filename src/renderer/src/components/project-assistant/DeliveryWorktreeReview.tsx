@@ -1,6 +1,6 @@
 // @protected-copy scope=file
 import { useEffect, useRef, useState } from 'react'
-import type { GitDelivery } from '@orca-cloud/project-assistant-contract'
+import type { ReviewGitDelivery } from '@orca-cloud/project-assistant-contract'
 import { openDeliveryPullRequest } from './open-delivery-pull-request'
 import {
   parseChangeRequestUrl,
@@ -10,6 +10,7 @@ import { FileDiff, GitPullRequest, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { DeliverableText } from './PlanDeliverable'
+import { DeliveryReviewClone } from './DeliveryReviewClone'
 import { openDeliveryWorktreeDiff } from './open-delivery-worktree-diff'
 
 type ReviewKind = 'diff' | 'review'
@@ -17,14 +18,15 @@ type ReviewOutcome = 'opened' | 'missing' | 'changed' | 'unavailable'
 
 async function runDeliveryReviewOpen(
   kind: ReviewKind,
-  delivery: GitDelivery,
+  delivery: ReviewGitDelivery,
   link: NativeChatOpenedPullRequest | null,
-  signal: AbortSignal
+  signal: AbortSignal,
+  selectedClone?: string
 ): Promise<ReviewOutcome> {
   try {
     const result = await (kind === 'review' && link
       ? openDeliveryPullRequest(delivery, link, signal)
-      : openDeliveryWorktreeDiff(delivery, signal))
+      : openDeliveryWorktreeDiff(delivery, signal, selectedClone))
     return result === 'opened' || result === 'missing' || result === 'changed'
       ? result
       : 'unavailable'
@@ -38,10 +40,10 @@ function deliveryReviewErrorMessage(
   kind: ReviewKind,
   reason: Exclude<ReviewOutcome, 'opened'>
 ): string {
-  if (reason === 'missing') {
+  if (reason === 'missing' && kind === 'diff') {
     return t(
       'projectAssistant.deliveryWorktreeMissing',
-      'Connect the execution host and open the repository in Orca, then try again.'
+      'Open the repository in Orca, then retry or choose a clone below.'
     )
   }
   if (reason === 'changed') {
@@ -65,10 +67,11 @@ export function DeliveryWorktreeReview({
   delivery,
   disabled
 }: {
-  delivery: GitDelivery
+  delivery: ReviewGitDelivery
   disabled: boolean
 }) {
   const t = useTranslate()
+  const [selectedClone, setSelectedClone] = useState('')
   const pending = useRef<AbortController | null>(null)
   const link = delivery.reviewUrl ? parseChangeRequestUrl(delivery.reviewUrl) : null
   const [opening, setOpening] = useState<ReviewKind | null>(null)
@@ -85,7 +88,7 @@ export function DeliveryWorktreeReview({
     pending.current = request
     setOpening(kind)
     setFailure(null)
-    const result = await runDeliveryReviewOpen(kind, delivery, link, request.signal)
+    const result = await runDeliveryReviewOpen(kind, delivery, link, request.signal, selectedClone)
     if (pending.current === request) {
       pending.current = null
     }
@@ -114,7 +117,7 @@ export function DeliveryWorktreeReview({
             <p>{delivery.headSha}</p>
           </div>
         </details>
-        {delivery.snapshotSha === null && (
+        {delivery.snapshotSha === null && delivery.hasUncommittedChanges && (
           <p role="status" className="text-xs text-muted-foreground">
             {t(
               'projectAssistant.deliverySnapshotUnavailable',
@@ -134,7 +137,11 @@ export function DeliveryWorktreeReview({
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled || opening !== null || delivery.snapshotSha === null}
+          disabled={
+            disabled ||
+            opening !== null ||
+            (delivery.snapshotSha === null && delivery.hasUncommittedChanges)
+          }
           onClick={() => void open('diff')}
         >
           {opening === 'diff' ? <Loader2 className="size-4 animate-spin" /> : <FileDiff />}
@@ -148,6 +155,14 @@ export function DeliveryWorktreeReview({
           <p role="alert" className="text-xs text-destructive">
             {deliveryReviewErrorMessage(t, 'diff', failure.reason)}
           </p>
+        )}
+        {(delivery.snapshotSha || !delivery.hasUncommittedChanges) && (
+          <DeliveryReviewClone
+            delivery={delivery}
+            selectedClone={selectedClone}
+            change={setSelectedClone}
+            disabled={disabled || opening !== null}
+          />
         )}
       </dd>
       {delivery.reviewUrl && (

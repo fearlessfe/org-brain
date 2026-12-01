@@ -37,7 +37,7 @@
 3. 注入通知写入失败，证明背景、记忆 outbox 和幂等回执全部回滚。
 4. capabilities 明确报告当前配置；P08 返回 unsupported。
 5. 001 旧库拒绝生产启动；显式升级完整 001–006 保留数据；重复迁移不重复应用；checksum 篡改拒绝启动；无模型 submit 不入队。
-6. 故意移走 generation 表触发后台异常，验证监听关闭、失败回调触发、runtime 数据库连接归零。测试中的固定 `project_assistant_worker_failed` 日志是本项预期输出。
+6. 临时移走 generation 表触发后台异常，验证 HTTP 继续服务；恢复表后，排队的生成任务由重启的 Worker 完成。
 7. 持续模型响应期间归档返回 active-turn；停止服务中断 worker，重复停止成功，已保存背景保留且 runtime 连接归零。
 
 组合测试曾发现并修复 strict Conversation schema 误接包含 position 的查询行导致 queued turn 不推进：改用已有 PositionedConversationSchema 在边界解析并取出正式 Conversation。旧数据库测试也已迁移到正式注册表；不存在多套手工重复迁移。消息 fixture 通过合法 turn/attempt 外键写入，不削弱生产约束。

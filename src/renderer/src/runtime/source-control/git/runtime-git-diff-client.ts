@@ -98,20 +98,26 @@ export async function getRuntimeGitBranchCompare(
 
 export async function getRuntimeGitCommitCompare(
   context: RuntimeGitContext,
-  commitId: string
+  commitId: string,
+  baseOid?: string
 ): Promise<GitCommitCompareResult> {
   const target = context.target
   if (target.kind === 'local' || !context.worktreeId) {
     return window.api.git.commitCompare({
       worktreePath: resolveLocalWorktreePath(context),
       commitId,
+      ...(baseOid && { baseOid }),
       connectionId: context.connectionId
     })
   }
   return callRuntimeRpc<GitCommitCompareResult>(
     target,
     'git.commitCompare',
-    { worktree: toRuntimeWorktreeSelector(context.worktreeId), commitId },
+    {
+      worktree: toRuntimeWorktreeSelector(context.worktreeId),
+      commitId,
+      ...(baseOid && { baseOid })
+    },
     { timeoutMs: 15_000 }
   )
 }

@@ -135,11 +135,12 @@ export function createGitApi(): NonNullable<Partial<PreloadApi>['git']> {
         ...(admissionTier ? { admissionTier } : {})
       })
     },
-    commitCompare: async ({ worktreePath, commitId }) => {
+    commitCompare: async ({ worktreePath, commitId, baseOid }) => {
       const worktree = await resolveRuntimeWorktreeByPath(worktreePath)
       return callRuntimeResult('git.commitCompare', {
         worktree: toRuntimeWorktreeSelector(worktree.id),
-        commitId
+        commitId,
+        ...(baseOid && { baseOid })
       })
     },
     upstreamStatus: async ({ worktreePath, pushTarget }) => {

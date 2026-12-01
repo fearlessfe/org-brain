@@ -143,7 +143,12 @@ function WorkForm({
                 new Set(lines).size !== lines.length ||
                 lines.some((c) => c.length > 500)
               }
-              onClick={() => void act({ kind: 'approve', reason, criteria: lines })}
+              onClick={async () => {
+                if (await act({ kind: 'approve', reason, criteria: lines })) {
+                  setReason('')
+                  setCriteria('')
+                }
+              }}
             >
               {planWorkLabel('approve')}
             </Button>
@@ -153,7 +158,12 @@ function WorkForm({
                 variant="outline"
                 size="sm"
                 disabled={disabled || !reason.trim()}
-                onClick={() => void act({ kind, reason })}
+                onClick={async () => {
+                  if (await act({ kind, reason })) {
+                    setReason('')
+                    setCriteria('')
+                  }
+                }}
               >
                 {planWorkLabel(kind)}
               </Button>

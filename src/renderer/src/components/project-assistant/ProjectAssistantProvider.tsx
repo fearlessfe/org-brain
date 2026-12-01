@@ -16,16 +16,19 @@ const AssistantStoreContext = createContext<ProjectAssistantStore | null>(null)
 
 export function ProjectAssistantProvider({
   children,
-  bridge = window.api.projectAssistant,
+  bridge,
   enabled = true
 }: {
   children: ReactNode
   bridge?: ProjectAssistantBridge
   enabled?: boolean
 }) {
-  const [store] = useState(() => createProjectAssistantStore(bridge))
+  const [store] = useState(() => {
+    const availableBridge = bridge ?? window.api?.projectAssistant
+    return availableBridge ? createProjectAssistantStore(availableBridge) : null
+  })
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !store) {
       return
     }
     void store.start()

@@ -1,4 +1,4 @@
-import { writeSync } from 'node:fs'
+import { createWriteStream, writeSync, type WriteStream } from 'node:fs'
 
 export const STARTUP_DIAGNOSTICS_ENV = 'ORCA_STARTUP_DIAGNOSTICS'
 
@@ -19,16 +19,22 @@ export function isStartupDiagnosticsEnabled(env: NodeJS.ProcessEnv = process.env
   return env[STARTUP_DIAGNOSTICS_ENV] === '1'
 }
 
+function formatStartupDiagnostic(event: string, details: Record<string, unknown>): string {
+  const detailText = Object.entries(details)
+    .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+    .join(' ')
+  return `[startup] ${event}${detailText ? ` ${detailText}` : ''}`
+}
+
 export function logStartupDiagnostic(
   event: string,
   details: Record<string, unknown> = {},
   write?: StartupDiagnosticSink
 ): void {
-  const detailText = Object.entries(details)
-    .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
-    .join(' ')
-  writeStartupDiagnosticLine(`[startup] ${event}${detailText ? ` ${detailText}` : ''}`, write)
+  writeStartupDiagnosticLine(formatStartupDiagnostic(event, details), write)
 }
+
+let milestoneStream: WriteStream | undefined
 
 // Use in-process elapsed milliseconds; stderr-arrival timestamps include pipe buffering jitter.
 export function logStartupMilestone(
@@ -37,6 +43,15 @@ export function logStartupMilestone(
 ): void {
   if (isStartupDiagnosticsEnabled()) {
     const t = Math.round(performance.now())
-    logStartupDiagnostic(event, { t, ...(typeof details === 'function' ? details() : details) })
+    if (!milestoneStream) {
+      // Serialize nonfatal diagnostics off the main loop even when stderr is a file.
+      milestoneStream = createWriteStream('', { fd: 2, autoClose: false })
+      milestoneStream.on('error', () => {})
+    }
+    const line = formatStartupDiagnostic(event, {
+      t,
+      ...(typeof details === 'function' ? details() : details)
+    })
+    milestoneStream.write(`${line}\n`)
   }
 }

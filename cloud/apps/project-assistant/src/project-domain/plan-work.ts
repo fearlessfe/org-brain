@@ -156,8 +156,8 @@ export function createPlanWorkDomain(pool: Pool) {
       domainResult(() =>
         domainTransaction(pool, async (client) => {
           const input = parseCommand(schemas.getPlanWork.input, raw)
-          const plan = await requirePlan({ client, identity, planId: input.planId })
-          const project = await requireProject({ client, identity, projectId: plan.projectId })
+          const plan = await requirePlan({ client, identity, planId: input.planId, lock: 'shared' })
+          const project = await requireProject({ client, identity, projectId: plan.projectId, lock: 'shared' })
           const roles = await readPlanRoles(client, plan.id, project.owner)
           const state = await readPlanWorkState(client, plan.id)
           await requirePlanRoom(
@@ -166,10 +166,14 @@ export function createPlanWorkDomain(pool: Pool) {
             state.version || plan.currentVersion,
             identity.subject
           )
+          const delivery = input.includeDeliverySnapshot ? 'r.git_delivery' : "(r.git_delivery - 'snapshotSha')"
+          const gitDelivery = input.includeDeliveryRepository
+            ? `(${delivery} || jsonb_strip_nulls(jsonb_build_object('repositoryUrl',r.checkout->>'repositoryUrl')))`
+            : delivery
           const { rows } = await client.query(
             `SELECT e.revision,e.version::float8,e.actor,e.execution_context_version::float8 AS "executionContextVersion",
         to_char(e.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,e.action
-        ${input.includeGitDelivery ? `, ${input.includeDeliverySnapshot ? 'r.git_delivery' : "(r.git_delivery - 'snapshotSha')"} AS "gitDelivery"` : ''}
+        ${input.includeGitDelivery ? `, ${gitDelivery} AS "gitDelivery"` : ''}
         FROM project_assistant.plan_work_events e
         ${input.includeGitDelivery ? 'LEFT JOIN project_assistant.execution_runs r ON r.plan_id=e.plan_id AND r.submission_revision=e.revision' : ''}
         WHERE e.plan_id=$1 AND ($2::bigint IS NULL OR e.revision<$2)

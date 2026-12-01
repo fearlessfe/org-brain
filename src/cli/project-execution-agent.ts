@@ -3,7 +3,11 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { spawnProcess } from '@orca/process-host'
-import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
+import {
+  resolveExecutableCommandAsync,
+  withCliRuntimeOnPathAsync
+} from '../shared/shell/command-resolution/node-cli-command-async-resolution'
+import { executionAgentEnv, openExecutionMcpSession } from './project-execution-mcp-session'
 import { z } from 'zod'
 
 const connectionSchema = z.object({
@@ -141,6 +145,16 @@ export async function prepareExecutionTask(
   return { prompt, cwd: workingDirectory }
 }
 
+export async function resolveExecutionAgentCommand(agent: string) {
+  const program = await resolveExecutableCommandAsync(agent)
+  if (!program) {
+    throw Object.assign(new Error(`The configured ${agent} executable is unavailable.`), {
+      code: 'ENOENT'
+    })
+  }
+  return { program, env: await withCliRuntimeOnPathAsync(program, executionAgentEnv()) }
+}
+
 export async function runProjectExecutionAgent(agent: string, cwd: string) {
   if (!['codex', 'claude', 'kimi'].includes(agent)) {
     throw new Error('Choose codex, claude or kimi.')
@@ -157,43 +171,31 @@ export async function runProjectExecutionAgent(agent: string, cwd: string) {
   if (task.cwd !== cwd) {
     process.stderr.write(`Task worktree: ${task.cwd}\n`)
   }
-  if (agent === 'kimi') {
-    const { runKimiTask } = await import('./project-execution-kimi.js')
-    await runKimiTask(task.cwd, connection, task.prompt)
-    return
+  const session = await openExecutionMcpSession(connection)
+  try {
+    if (agent === 'kimi') {
+      const { runKimiTask } = await import('./project-execution-kimi.js')
+      await runKimiTask(task.cwd, session.endpoint, task.prompt)
+      return
+    }
+    const child = spawnProcess({
+      ...(await resolveExecutionAgentCommand(agent)),
+      args: [...executionMcpArgs(agent, session.endpoint), '--', task.prompt],
+      cwd: task.cwd,
+      stdio: 'inherit'
+    })
+    const [code] = await once(child, 'exit')
+    process.exitCode = typeof code === 'number' ? code : 1
+  } finally {
+    session.close()
   }
-  const env: NodeJS.ProcessEnv = { ...process.env, ORCA_TASK_CONTEXT_TOKEN: connection.token }
-  delete env.ELECTRON_RUN_AS_NODE
-  const args = [...executionMcpArgs(agent, connection.endpoint), '--', task.prompt]
-  const child = spawnProcess({
-    program: await resolveCliCommandAsync(agent),
-    args,
-    env,
-    cwd: task.cwd,
-    stdio: 'inherit'
-  })
-  const [code] = await once(child, 'exit')
-  process.exitCode = typeof code === 'number' ? code : 1
 }
 
 export function executionMcpArgs(agent: string, endpoint: string) {
   return agent === 'codex'
-    ? [
-        '-c',
-        `mcp_servers.orca_task.url=${JSON.stringify(endpoint)}`,
-        '-c',
-        'mcp_servers.orca_task.bearer_token_env_var="ORCA_TASK_CONTEXT_TOKEN"'
-      ]
+    ? ['-c', `mcp_servers.orca_task.url=${JSON.stringify(endpoint)}`]
     : [
         '--mcp-config',
-        JSON.stringify({
-          mcpServers: {
-            orca_task: {
-              type: 'http',
-              url: endpoint,
-              headers: { Authorization: 'Bearer ${ORCA_TASK_CONTEXT_TOKEN}' }
-            }
-          }
-        })
+        JSON.stringify({ mcpServers: { orca_task: { type: 'http', url: endpoint } } })
       ]
 }

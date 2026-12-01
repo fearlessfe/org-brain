@@ -45,9 +45,10 @@ export async function generationFixture() {
         [projectId]
       )
     },
-    patchContext: ({ client, claim, expectedVersion, patch }) =>
+    patchContext: ({ client, claim, conversationId, expectedVersion, patch }) =>
       applyContextPatch({
         client,
+        conversationId,
         identity: claim.identity,
         projectId: claim.projectId,
         expectedVersion,

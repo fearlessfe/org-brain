@@ -9,7 +9,7 @@ import {
   type NativeChatSecretUseDetails,
   type NativeChatSecretUseStatus
 } from '../../shared/native-chat-secret'
-import { loadWindowsSecurity } from '../../shared/secure-storage/windows-security-addon'
+import { loadWindowsSecurityAsync } from '../../shared/secure-storage/windows-security-addon'
 import { findSecureDaclViolation } from '../../shared/secure-storage/windows-secure-dacl'
 import {
   pickAllowedEnv,
@@ -63,11 +63,11 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
   return left.ino !== 0n && left.ino === right.ino && left.dev === right.dev
 }
 
-function isPrivate(path: string, stats: BigIntStats, isDirectory: boolean): boolean {
+async function isPrivate(path: string, stats: BigIntStats, isDirectory: boolean): Promise<boolean> {
   if (process.platform !== 'win32') {
     return Number(stats.uid) === process.getuid?.() && (stats.mode & 0o077n) === 0n
   }
-  const security = loadWindowsSecurity()
+  const security = await loadWindowsSecurityAsync()
   return (
     !('error' in security) &&
     findSecureDaclViolation(security.addon.getDaclAces(path), security.userSid, isDirectory) ===
@@ -86,7 +86,10 @@ export async function readNativeChatSecret(
   const path = join(directory, name)
   try {
     const originalDirectory = await lstat(directory, { bigint: true })
-    if (!originalDirectory.isDirectory() || !isPrivate(directory, originalDirectory, true)) {
+    if (
+      !originalDirectory.isDirectory() ||
+      !(await isPrivate(directory, originalDirectory, true))
+    ) {
       return 'unavailable'
     }
     const original = await lstat(path, { bigint: true })
@@ -107,7 +110,7 @@ export async function readNativeChatSecret(
         !sameFile(current, opened) ||
         !currentDirectory.isDirectory() ||
         !sameFile(originalDirectory, currentDirectory) ||
-        !isPrivate(path, opened, false) ||
+        !(await isPrivate(path, opened, false)) ||
         opened.size === 0n ||
         opened.size > NATIVE_CHAT_SECRET_MAX_BYTES
       ) {

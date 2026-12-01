@@ -11,7 +11,7 @@ import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { domainResult, fail, parseCommand } from './domain-error.js'
-import { requireProject } from './project-access.js'
+import { requireProject, type ProjectLock } from './project-access.js'
 import { requirePlanRoom, roomOfPlanVersion } from './plan-roles.js'
 import { nextPageCursor, readPageCursor } from './page-cursor.js'
 
@@ -20,6 +20,7 @@ export async function requirePlan(input: {
   identity: Identity
   planId: PlanId
   projectId?: ProjectId
+  lock?: ProjectLock
 }) {
   const row = (
     await input.client.query<Record<string, unknown>>(
@@ -59,6 +60,7 @@ export async function readPlanVersion(input: {
   planId: PlanId
   projectId?: ProjectId
   version: number
+  lock?: ProjectLock
 }) {
   const current = await requirePlan(input)
   if (input.version !== current.currentVersion)
@@ -88,6 +90,7 @@ export function createPlanDomain(options: { pool: Pool }) {
         readPlanVersion({
           client,
           identity,
+          lock: 'shared',
           ...parseCommand(OperationSchemas.getPlanVersion.input, input)
         })
       ),
@@ -100,7 +103,7 @@ export function createPlanDomain(options: { pool: Pool }) {
     }) =>
       execute(async (client) => {
         const input = parseCommand(OperationSchemas.listPlans.input, raw)
-        await requireProject({ client, identity, projectId: input.projectId })
+        await requireProject({ client, identity, projectId: input.projectId, lock: 'shared' })
         const scope = {
           kind: 'projects' as const,
           subject: identity.subject,
@@ -157,7 +160,7 @@ export function createPlanDomain(options: { pool: Pool }) {
     }) =>
       execute(async (client) => {
         const input = parseCommand(OperationSchemas.listPlanVersions.input, raw)
-        const plan = await requirePlan({ client, identity, planId: input.planId })
+        const plan = await requirePlan({ client, identity, planId: input.planId, lock: 'shared' })
         const scope = {
           kind: 'messages' as const,
           subject: identity.subject,

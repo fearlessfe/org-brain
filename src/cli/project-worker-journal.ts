@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { link, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   ReworkStartSchema,
@@ -9,6 +9,10 @@ import {
 } from '../main/project-assistant/project-execution-contract-bridge'
 import { z } from 'zod'
 import { getDefaultUserDataPath } from './runtime/profile/metadata'
+import {
+  createWindowsCredentialStage,
+  hardenWindowsCredentialPath
+} from '../shared/secure-storage/windows-credential-file-io'
 
 export const hostConnection = z.object({
   hostId: z.string().uuid(),
@@ -60,10 +64,48 @@ export async function readJournal<T>(file: string, schema: z.ZodType<T>) {
     throw error
   }
 }
-export async function writeJournal(file: string, value: unknown, replace: boolean) {
+export async function readWorkerRegistration(file: string) {
+  if (process.platform === 'win32') {
+    try {
+      if (!(await lstat(file)).isFile() || !(await hardenWindowsCredentialPath(file, false))) {
+        throw new Error('Could not restrict the execution host registration to this user.')
+      }
+    } catch (error) {
+      if (fsError(error, 'ENOENT')) {
+        return null
+      }
+      throw error
+    }
+  }
+  return readJournal(file, workerConnection)
+}
+
+export async function prepareWorkerDirectory(root: string) {
+  await journalDirectory(root)
+  if (
+    process.platform === 'win32' &&
+    (!(await lstat(root)).isDirectory() || !(await hardenWindowsCredentialPath(root, true)))
+  ) {
+    throw new Error('Could not restrict the execution host directory to this user.')
+  }
+}
+
+export async function writeJournal(
+  file: string,
+  value: unknown,
+  replace: boolean,
+  options: { credential?: boolean } = {}
+) {
   const temp = `${file}.${randomUUID()}`
   try {
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' })
+    const data = JSON.stringify(value)
+    if (options.credential && process.platform === 'win32') {
+      if (!(await createWindowsCredentialStage(temp, data, true))) {
+        throw new Error('Could not verify the private execution host registration.')
+      }
+    } else {
+      await writeFile(temp, data, { mode: 0o600, flag: 'wx' })
+    }
     await (replace ? rename(temp, file) : link(temp, file))
     return true
   } catch (error) {

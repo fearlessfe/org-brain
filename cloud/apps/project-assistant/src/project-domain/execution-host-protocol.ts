@@ -118,13 +118,11 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             await executionAccess(client, actor, r.plan_id, true)
           } catch (error) {
             if (!(error instanceof DomainError) || error.detail.code !== 'not-found') throw error
-            if (r.phase === 'queued') {
-              await client.query(
-                "UPDATE project_assistant.execution_runs SET phase='failed',evidence='Dispatch authorization withdrawn' WHERE id=$1",
-                [r.id]
-              )
-              await notify(client, projectId)
-            }
+            await client.query(
+              "UPDATE project_assistant.execution_runs SET phase='failed',verdict='unverifiable',context_digest=NULL,evidence='Dispatch authorization withdrawn' WHERE id=$1",
+              [r.id]
+            )
+            await notify(client, projectId)
             return { job: null }
           }
           const contextToken = createHmac('sha256', token)
@@ -132,7 +130,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             .digest('hex')
           if (r.phase === 'queued') {
             await client.query(
-              "UPDATE project_assistant.execution_runs SET phase='claimed',context_digest=$2 WHERE id=$1",
+              "UPDATE project_assistant.execution_runs SET phase='claimed',verdict='live',last_observed=clock_timestamp(),context_digest=$2 WHERE id=$1",
               [r.id, hostDigest(contextToken)]
             )
             await notify(client, projectId)

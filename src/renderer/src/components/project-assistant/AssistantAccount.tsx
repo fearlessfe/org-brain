@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { teamWorkLabel } from './team-work-labels'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
 export function AssistantAccount({
@@ -17,6 +17,7 @@ export function AssistantAccount({
   subject?: string
   email: string
 }) {
+  const t = useTranslate()
   const id = useId()
   const [editing, setEditing] = useState(false)
   const [password, setPassword] = useState('')
@@ -27,7 +28,7 @@ export function AssistantAccount({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{email}</span>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditing(!editing)}>
-          {translate('projectAssistant.changePassword', 'Change password')}
+          {t('projectAssistant.changePassword', 'Change password')}
         </Button>
         <Button
           variant="ghost"
@@ -36,7 +37,7 @@ export function AssistantAccount({
             void store.auth.signOut()
           }}
         >
-          {translate('projectAssistant.signOut', 'Sign out')}
+          {t('projectAssistant.signOut', 'Sign out')}
         </Button>
       </div>
       {subject && (
@@ -76,7 +77,7 @@ export function AssistantAccount({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor={id}>{translate('projectAssistant.newPassword', 'New password')}</Label>
+            <Label htmlFor={id}>{t('projectAssistant.newPassword', 'New password')}</Label>
             <Input
               id={id}
               type="password"
@@ -88,13 +89,13 @@ export function AssistantAccount({
             />
           </div>
           <Button type="submit" disabled={busy}>
-            {translate('projectAssistant.save', 'Save')}
+            {t('projectAssistant.save', 'Save')}
           </Button>
         </form>
       )}
       {updated && (
         <p role="status" className="text-xs text-muted-foreground">
-          {translate('projectAssistant.passwordUpdated', 'Password updated.')}
+          {t('projectAssistant.passwordUpdated', 'Password updated.')}
         </p>
       )}
     </div>
