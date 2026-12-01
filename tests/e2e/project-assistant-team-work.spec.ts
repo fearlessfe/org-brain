@@ -6,6 +6,7 @@ import { expect } from '@stablyai/playwright-test'
 import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
 import { createAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
 import {
+  openWorkspaceSignIn,
   beginAssistantPlan,
   openAssistantAccount,
   openAssistantWorkspaceDetails,
@@ -36,7 +37,7 @@ async function captureWindow(page: Page, path: string) {
   }
 }
 async function signIn(page: Page, name: string) {
-  const account = page.getByRole('region', { name: 'Workspace account' })
+  const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill(`${name}@example.test`)
   await account.getByLabel('Password', { exact: true }).fill('isolated-test-password')
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()

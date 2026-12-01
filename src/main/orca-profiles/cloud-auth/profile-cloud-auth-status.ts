@@ -12,7 +12,7 @@ export function getOrcaProfileAuthStatusFromProfile(
   const devAuthEnabled = isOrcaCloudDevAuthEnabled()
   const configured = configState.configured || devAuthEnabled
   const cloud = active.profile.cloud
-  if (!cloud) {
+  if (!configured || !cloud) {
     return {
       activeProfileId: active.profile.id,
       configured,
@@ -23,20 +23,6 @@ export function getOrcaProfileAuthStatusFromProfile(
   }
 
   const session = readCloudSession(active.profile.id, userDataPath)
-  if (!configured) {
-    return {
-      activeProfileId: active.profile.id,
-      configured: false,
-      state: 'unconfigured',
-      persistence: session.status === 'found' ? session.persistence : 'none',
-      cloud,
-      credentialError:
-        session.status === 'decrypt-failed' || session.status === 'unreadable'
-          ? session.error
-          : undefined,
-      setupMessage: configState.setupMessage
-    }
-  }
   if (session.status === 'found' && !sessionBelongsToProfile(session.session, cloud)) {
     return {
       activeProfileId: active.profile.id,

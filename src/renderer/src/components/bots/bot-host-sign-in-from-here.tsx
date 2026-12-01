@@ -1,5 +1,6 @@
 // Whether Sign in on <server> can start from this window, and what a server shows where it can't.
 import React from 'react'
+import { useAppStore } from '@/store'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
@@ -30,7 +31,8 @@ export function useBotHostSignInFromHere(hostId: ExecutionHostId): BotHostSignIn
   const approves = useBotHostHas(hostId, ORCA_ACCOUNT_APPROVE_IN_BROWSER_RUNTIME_CAPABILITY)
   const account = useBotHostOrcaAccount(hostId)
   const settled = useBotHostOrcaAccountSettled(hostId)
-  if (!verified) {
+  const configured = useAppStore((state) => state.orcaProfileAuthStatus?.configured)
+  if (!configured || !verified) {
     return null
   }
   if (!approves) {

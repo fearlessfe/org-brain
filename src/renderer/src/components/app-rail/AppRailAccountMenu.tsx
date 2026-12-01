@@ -1,8 +1,11 @@
-import React, { useId, useMemo, useRef, useState } from 'react'
-import { Loader2, LogIn, LogOut, Settings } from 'lucide-react'
+import React, { useId, useRef, useState } from 'react'
+import { LogIn, LogOut, Settings } from 'lucide-react'
 import { useAppStore } from '@/store/index'
 import { cn } from '@/lib/class-names'
-import type { OrcaProfileCloudSummary } from '../../../../shared/orca-profiles/orca-profiles'
+import {
+  useProjectAssistantContext,
+  useWorkspaceAccountSession
+} from '../project-assistant/ProjectAssistantProvider'
 import { useTranslate } from '@/i18n/use-translate'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,20 +27,6 @@ import { OrcaProfileSignOutConfirmDialog } from '@/components/orca-profiles/Orca
 import { getTitlebarSidebarToggle } from '@/app-shell/chrome/titlebar-sidebar-toggle-ref'
 import { refocusTriggerIfFocusLost } from './AppRailCustomizeMenu'
 import { APP_RAIL_ICON_SIZE, APP_RAIL_ICON_STROKE_WIDTH, AppRailButton } from './AppRailButton'
-
-export type AppRailAccount = { name: string; email: string | undefined; initial: string }
-
-/** How the signed-in account reads on the rail: its name (else email, else `fallbackName`) and that name's initial. */
-export function appRailAccount(
-  cloud: OrcaProfileCloudSummary | undefined,
-  fallbackName: string
-): AppRailAccount {
-  const email = cloud?.email.trim() || undefined
-  const name = cloud?.displayName?.trim() || email || fallbackName
-  // Array.from so an initial outside the BMP (an emoji, CJK extension) stays one whole character.
-  const initial = (Array.from(name)[0] ?? '?').toLocaleUpperCase()
-  return { name, email, initial }
-}
 
 function AccountInitial({
   initial,
@@ -80,17 +69,15 @@ export function AppRailAccountMenu({
   tabStop: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-  const signedIn = useAppStore((s) => s.orcaProfileAuthStatus?.state === 'connected')
-  // A stable store reference, so the rail re-renders only when the auth status changes.
-  const cloud = useAppStore((s) => s.orcaProfileAuthStatus?.cloud)
-  const fallbackName = t('auto.components.settings.orcaAccount.account', 'Orca account')
-  const account = useMemo(
-    () => (signedIn ? appRailAccount(cloud, fallbackName) : null),
-    [signedIn, cloud, fallbackName]
-  )
-  const canSignIn = useAppStore((s) => s.orcaProfileAuthStatus?.configured === true)
-  const reconnect = useAppStore((s) => s.orcaProfileAuthStatus?.state === 'reconnect-required')
-  const signingIn = useAppStore((s) => Boolean(s.orcaProfileSignInProgress))
+  const store = useProjectAssistantContext()
+  const session = useWorkspaceAccountSession()
+  const account =
+    session?.kind === 'ready' && session.value.kind === 'signed-in' ? session.value : null
+  const canSignIn = session?.kind === 'ready' && session.value.kind === 'signed-out'
+  const openAccountSettings = () => {
+    useAppStore.getState().openSettingsTarget({ pane: 'orca-account', repoId: null })
+    onOpenSettings()
+  }
   const settingsShortcut = useOptionalShortcutLabel('app.settings')
   const setupDescriptionId = useId()
   // The sign-out dialog opens from a menu row, so it has no trigger of its own to hand focus back to.
@@ -111,15 +98,16 @@ export function AppRailAccountMenu({
       return
     }
     setSigningOut(true)
-    const result = await useAppStore.getState().signOutCurrentOrcaProfile()
+    await store?.auth.signOut()
     setSigningOut(false)
-    if (result) {
-      setSignOutOpen(false)
-    }
+    setSignOutOpen(false)
   }
 
   const face = account ? (
-    <AccountInitial initial={account.initial} className="size-5 text-[10px]" />
+    <AccountInitial
+      initial={Array.from(account.email)[0]?.toLocaleUpperCase() ?? '?'}
+      className="size-5 text-[10px]"
+    />
   ) : (
     <Settings size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
   )
@@ -153,7 +141,7 @@ export function AppRailAccountMenu({
           <TooltipContent side="right" sideOffset={6}>
             <span className="flex max-w-60 items-center gap-1.5">
               {account ? (
-                <span className="truncate">{account.name}</span>
+                <span className="truncate">{account.email}</span>
               ) : (
                 <SettingsTooltipLabel />
               )}
@@ -181,34 +169,15 @@ export function AppRailAccountMenu({
           }}
         >
           {account ? (
-            <div className="flex min-w-0 items-center gap-2 px-1.5 py-1.5">
-              <AccountInitial initial={account.initial} className="size-5 text-[10px]" />
-              <div className="min-w-0">
-                <div className="truncate text-[13px] font-medium" title={account.name}>
-                  {account.name}
-                </div>
-                {account.email && account.email !== account.name ? (
-                  <div className="truncate text-[11px] text-muted-foreground" title={account.email}>
-                    {account.email}
-                  </div>
-                ) : null}
-              </div>
-            </div>
+            <DropdownMenuItem onSelect={openAccountSettings}>
+              <span className="truncate" title={account.email}>
+                {account.email}
+              </span>
+            </DropdownMenuItem>
           ) : canSignIn ? (
-            <DropdownMenuItem
-              disabled={signingIn}
-              onSelect={() => void useAppStore.getState().connectCurrentOrcaProfile()}
-            >
-              {signingIn ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <LogIn className="size-3.5" />
-              )}
-              {signingIn
-                ? t('auto.components.OrcaSignInProgress.signingIn', 'Signing in…')
-                : reconnect
-                  ? t('auto.components.settings.orcaAccount.signInAgain', 'Sign in again')
-                  : t('appRail.signIn', 'Sign in')}
+            <DropdownMenuItem onSelect={openAccountSettings}>
+              <LogIn className="size-3.5" />
+              {t('appRail.signIn', 'Sign in')}
             </DropdownMenuItem>
           ) : null}
           {account || canSignIn ? <DropdownMenuSeparator /> : null}
@@ -249,6 +218,7 @@ export function AppRailAccountMenu({
         open={signOutOpen}
         onOpenChange={setSignOutOpen}
         onConfirm={() => void confirmSignOut()}
+        email={account?.email}
         signingOut={signingOut}
         returnFocusTo={signOutReturnTarget}
       />

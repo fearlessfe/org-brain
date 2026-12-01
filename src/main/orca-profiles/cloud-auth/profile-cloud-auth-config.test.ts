@@ -31,8 +31,7 @@ describe('Orca cloud auth config read from the installed app environment', () =>
       'https://push.onorca.dev'
     )
     expect(getOrcaCloudAuthConfig({})).toMatchObject({
-      configured: true,
-      config: { apiBaseUrl: 'https://login.onorca.dev', clientId: 'orca-desktop' }
+      configured: false
     })
   })
 
@@ -46,6 +45,12 @@ describe('Orca cloud auth config read from the installed app environment', () =>
       config: { apiBaseUrl: 'http://127.0.0.1:8787', clientId: 'local-client' }
     })
     expect(getOrcaCloudAuthConfig({})).toMatchObject({ configured: false })
+  })
+
+  it('ignores inherited cloud credentials in a workspace client', () => {
+    const env = { ...DEV_OVERRIDES, PROJECT_ASSISTANT_AUTH_URL: 'https://auth.example.test' }
+    expect(getOrcaCloudAuthConfig(env, false)).toMatchObject({ configured: false })
+    expect(isOrcaCloudDevAuthEnabled(env, false)).toBe(false)
   })
 
   it('reads as unpackaged when no app environment is installed, as a bare Node import did', () => {

@@ -1,4 +1,7 @@
-import { openAssistantAccount } from './desktop/electron-fixtures/project-assistant-navigation'
+import {
+  openWorkspaceSignIn,
+  openAssistantAccount
+} from './desktop/electron-fixtures/project-assistant-navigation'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { expect } from '@stablyai/playwright-test'
@@ -18,6 +21,7 @@ test.skip(
 
 // oxlint-disable-next-line no-empty-pattern -- This test owns its launches to preserve the pending PKCE flow across restart.
 test('confirms email and resets a password through real mail and the desktop callback handler', async ({}, info) => {
+  // Two email deliveries and a desktop restart precede the password checks.
   test.setTimeout(240_000)
   const session = createRestartSession(info, {
     ...realAssistantEnvironment,
@@ -91,7 +95,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     let page = launched.page
     page.setDefaultTimeout(20_000)
     await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-    let account = page.getByRole('region', { name: 'Workspace account' })
+    let account = await openWorkspaceSignIn(page)
     await account.getByLabel('Email', { exact: true }).fill(email)
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
@@ -104,7 +108,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     page = launched.page
     page.setDefaultTimeout(20_000)
     await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-    account = page.getByRole('region', { name: 'Workspace account' })
+    account = await openWorkspaceSignIn(page)
     await expect(account).toBeVisible()
     const forged = new URL(signupCallback)
     forged.searchParams.set('state', randomUUID())
@@ -115,6 +119,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     await createAssistantWorkspace(page, projectName)
     await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await openWorkspaceSignIn(page)
     await deliver(signupCallback, 'error')
     await expect(account).toBeVisible()
 
@@ -132,6 +137,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     await page.screenshot({ path: info.outputPath('password-recovered.png') })
     await openAssistantAccount(page)
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await openWorkspaceSignIn(page)
     await account.getByLabel('Email', { exact: true }).fill(email)
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)
     await account.getByRole('button', { name: 'Sign in', exact: true }).click()

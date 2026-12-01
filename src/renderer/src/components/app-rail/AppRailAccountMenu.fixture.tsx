@@ -2,28 +2,37 @@
 import React from 'react'
 import { defineFixture } from '../../component-fixtures/component-fixture'
 import { useHelpMenuController, type SetupMilestones } from '../sidebar/chrome/help-menu-controller'
-import type { OrcaProfileAuthStatus } from '../../../../shared/orca-profiles/orca-profiles'
+import { SessionSchema } from '@orca-cloud/project-assistant-contract'
+import { ProjectAssistantProvider } from '../project-assistant/ProjectAssistantProvider'
 import { AppRailAccountMenu } from './AppRailAccountMenu'
 import { AppRail } from './AppRail'
 import { useAppStore } from '@/store'
 import { ConfirmationDialogProvider } from '../dismiss/confirmation/confirmation-dialog'
 
-const SIGNED_OUT: OrcaProfileAuthStatus = {
-  activeProfileId: 'fixture',
-  configured: true,
-  state: 'local',
-  persistence: 'encrypted'
+const ALEX = 'alex@example.com'
+const LONG = 'alexandra.montgomery-whitfield@example.com'
+
+function AccountFixture({ email, children }: { email?: string; children: React.ReactNode }) {
+  const session = SessionSchema.parse(
+    email
+      ? { kind: 'signed-in', email, subject: 'b6b3881e-d282-4701-b287-18c66812ce2c' }
+      : { kind: 'signed-out' }
+  )
+  return (
+    <ProjectAssistantProvider
+      workspaceActive={false}
+      bridge={{
+        ...window.api?.projectAssistant,
+        getSession: async () => ({ kind: 'ok', value: session }),
+        onSessionChanged: () => () => {},
+        signOut: async () => ({ kind: 'ok', value: { kind: 'signed-out' } })
+      }}
+    >
+      {children}
+    </ProjectAssistantProvider>
+  )
 }
-const cloudAccount = (displayName: string, email: string): OrcaProfileAuthStatus => ({
-  ...SIGNED_OUT,
-  state: 'connected',
-  cloud: { cloudProfileId: 'c1', userId: 'u1', email, displayName, linkedAt: 1 }
-})
-const ALEX = cloudAccount('Alex Chen', 'alex@example.com')
-const LONG = cloudAccount(
-  'Alexandra Montgomery-Whitfield',
-  'alexandra.montgomery-whitfield@example.com'
-)
+
 const SETUP: SetupMilestones = { done: 3, total: 5 }
 
 function RailShell({
@@ -61,60 +70,90 @@ function openMenu(frame: HTMLElement): Promise<void> {
 
 export const signedIn = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <RailShell height={120} />
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell height={120} />
+    </AccountFixture>
+  )
 })
 export const signedOut = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: SIGNED_OUT },
-  render: () => <RailShell height={120} />
+  render: () => (
+    <AccountFixture>
+      <RailShell height={120} />
+    </AccountFixture>
+  )
 })
 export const setupSignedIn = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <RailShell height={120} milestones={SETUP} />
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell height={120} milestones={SETUP} />
+    </AccountFixture>
+  )
 })
 export const setupSignedOut = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: SIGNED_OUT },
-  render: () => <RailShell height={120} milestones={SETUP} />
+  render: () => (
+    <AccountFixture>
+      <RailShell height={120} milestones={SETUP} />
+    </AccountFixture>
+  )
 })
 
 export const signedInOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <RailShell />,
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 export const signedOutOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: SIGNED_OUT },
-  render: () => <RailShell />,
+  render: () => (
+    <AccountFixture>
+      <RailShell />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 export const setupOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <RailShell milestones={SETUP} />,
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell milestones={SETUP} />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 export const setupSignedOutOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: SIGNED_OUT },
-  render: () => <RailShell milestones={SETUP} />,
+  render: () => (
+    <AccountFixture>
+      <RailShell milestones={SETUP} />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 export const longNameOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: LONG },
-  render: () => <RailShell />,
+  render: () => (
+    <AccountFixture email={LONG}>
+      <RailShell />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 /** A short window: the menu scrolls within it instead of running off screen. */
 export const shortWindowOpen = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <RailShell height={320} />,
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell height={320} />
+    </AccountFixture>
+  ),
   interact: openMenu
 })
 
@@ -132,13 +171,19 @@ function FullRail({ height }: { height: number }): React.JSX.Element {
 }
 export const railTall = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: ALEX },
-  render: () => <FullRail height={420} />
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <FullRail height={420} />
+    </AccountFixture>
+  )
 })
 export const railShort = defineFixture({
   width: 300,
-  store: { orcaProfileAuthStatus: SIGNED_OUT },
-  render: () => <FullRail height={170} />
+  render: () => (
+    <AccountFixture>
+      <FullRail height={170} />
+    </AccountFixture>
+  )
 })
 
 const SettingsPage = React.lazy(() => import('../settings/Settings'))
@@ -169,12 +214,9 @@ function RailWithPage(): React.JSX.Element {
 /** Signed in; Sign out's IPC is stubbed to sign the window out, the only thing faked here. */
 export const railWithPage = defineFixture({
   width: 900,
-  store: {
-    orcaProfileAuthStatus: ALEX,
-    signOutCurrentOrcaProfile: async () => {
-      useAppStore.setState({ orcaProfileAuthStatus: SIGNED_OUT })
-      return { status: 'signed-out', auth: SIGNED_OUT, activeProfileId: 'fixture', profiles: [] }
-    }
-  },
-  render: () => <RailWithPage />
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailWithPage />
+    </AccountFixture>
+  )
 })

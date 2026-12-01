@@ -168,7 +168,7 @@ export function AssistantAuth({
         </div>
         {mode !== 'reset' && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor={`${id}-password`}>
                 {translate('projectAssistant.password', 'Password')}
               </Label>

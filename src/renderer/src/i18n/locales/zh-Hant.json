@@ -1582,16 +1582,6 @@
       "info": "關於自動更新",
       "saveFailed": "無法儲存自動更新設定。"
     },
-    "cloudConsole": {
-      "manageInBrowser": "在瀏覽器中管理",
-      "openFailed": "無法開啟瀏覽器。請再試一次。",
-      "teamAdmin": {
-        "title": "團隊與管理員",
-        "description": "在瀏覽器中管理你的團隊。"
-      },
-      "signInFailed": "無法讓你登入主控台",
-      "signInFailedDetail": "瀏覽器仍已開啟該頁面。請在該處登入以繼續。"
-    },
     "mobile": {
       "teamDisabledRelay": "你的團隊已關閉 Orca Relay。請使用區域網路。"
     },
@@ -12785,13 +12775,6 @@
           "notificationPlayground": "通知測試面板",
           "notificationPlaygroundDescription": "用於檢查提示版面配置、恢復操作和長文案換行的開發專用觸發器。",
           "devOnly": "僅開發",
-          "orcaCloud": "Orca Cloud",
-          "orcaCloudDescription": "僅限開發環境的第一方雲端登入預覽。在正式環境中隱藏；在開發環境中，設定 ORCA_CLOUD_API_URL 和 ORCA_CLOUD_CLIENT_ID 後也會出現在側邊欄帳戶切換器中。",
-          "orcaCloudStatus": "狀態",
-          "orcaCloudSignOut": "登出",
-          "orcaCloudConnect": "連線設定檔",
-          "orcaCloudRefresh": "重新整理狀態",
-          "orcaCloudNotConfigured": "設定 ORCA_CLOUD_API_URL 和 ORCA_CLOUD_CLIENT_ID 以在此開發版本中預覽 Orca Cloud 登入。",
           "deleteAnywayClicked": "已點選「仍然刪除」"
         },
         "EphemeralVmRecipeRow": {
@@ -13462,37 +13445,12 @@
           "7b2b114099": "開啟成品"
         },
         "orcaAccount": {
-          "connected": "已連線",
-          "reconnectRequired": "你的工作階段已過期。重新登入即可使用雲端功能。",
-          "unavailable": "Orca 登入在此版本中不可用。",
-          "signedOut": "登入以使用成品和 Orca Relay 等雲端功能。",
-          "checking": "檢查帳戶狀態…",
-          "account": "Orca 帳戶",
           "signOut": "登出",
-          "signInAgain": "重新登入",
-          "signIn": "登入 Orca",
-          "title": "Orca 帳戶",
-          "description": "無論你身在何處，都可以立即分享工作並透過 Orca Mobile 存取你的桌面。",
-          "searchDescription": "登入或登出使用成品與 Orca Relay 的帳戶。",
-          "managed": "你的團隊管理部分 Orca 設定。",
-          "deviceReportNamedViewers": "{{teams}} 的擁有者和管理員可以檢視此裝置的報告。",
-          "deviceReportViewers": "團隊擁有者和管理員可以檢視此裝置的報告。",
-          "reportingDetails": "裝置回報詳細資訊",
-          "reportingDisclosure": "「裝置」檢視會顯示你的 Orca 版本、發布頻道、裝置名稱、平台、更新狀態、Orca 無法安裝的必要外掛，以及裝置上次回報的時間。",
-          "benefitsTitle": "包含在你的帳戶中",
-          "artifactsTitle": "成品分享",
-          "artifactsDescription": "發布 HTML 和 Markdown 檔案，並管理 Orca 中的共用連結。",
-          "relayTitle": "Orca Relay",
-          "relayDescription": "透過行動網路或任何 Wi-Fi 將 Orca Mobile 連線到此桌面。",
-          "skillsTitle": "技能分享",
-          "skillsDescription": "透過未公開列出的連結分享單項或整套技能，並安裝到你使用的任何電腦上。",
           "keywordAccount": "帳戶",
           "keywordLogin": "登入",
           "keywordLogout": "登出",
           "keywordSignIn": "登入",
-          "keywordSignOut": "登出",
-          "keywordRelay": "中繼",
-          "keywordCloud": "雲"
+          "keywordSignOut": "登出"
         },
         "automations": {
           "showButtonDescription": "在側邊欄顯示自動化捷徑。",
@@ -19836,8 +19794,6 @@
         "profiles": {
           "signout": {
             "confirm": {
-              "title": "登出 Orca？",
-              "description": "重新登入之前，成品和 Orca Relay 將無法使用。你的本機專案和工作樹不會受到影響。",
               "cancel": "取消",
               "action": "登出"
             }
@@ -19993,9 +19949,7 @@
           "retry": "重試",
           "reconnectHeading": "重新登入 Orca",
           "reconnectCopy": "重新登入即可檢視及管理透過你的帳戶分享的成品。",
-          "signInAgainAction": "重新登入",
-          "unconfiguredCopy": "尚未在此電腦設定 Orca 帳戶登入。",
-          "openAccountSettings": "開啟帳戶設定"
+          "signInAgainAction": "重新登入"
         },
         "copySuccess": "成品連結已複製",
         "copyFailed": "無法複製成品連結",
@@ -23469,13 +23423,6 @@
       "hostScope": {
         "updateHostToChange": "請更新 {{host}} 上的 Orca，才能在該處變更此設定。",
         "updateFailed": "無法更新 {{host}} 上的設定。"
-      },
-      "orcaAccount": {
-        "server": {
-          "sectionDescription": "{{host}} 執行時使用的 Orca 帳戶，供其機器人的 Slack、GitHub、Linear 和 webhook 使用。",
-          "unread": "無法讀取 {{host}} 的 Orca 帳戶。請更新或重新連線 {{host}}。",
-          "signInThere": "在 {{host}} 上執行 `orca auth login` 來登入。"
-        }
       },
       "git": {
         "branchPrefixHostGitUsername": "{{host}} 上的 Git 使用者名稱"

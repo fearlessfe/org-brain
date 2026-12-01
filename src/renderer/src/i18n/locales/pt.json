@@ -2237,16 +2237,6 @@
       "info": "Sobre as atualizações automáticas",
       "saveFailed": "Não foi possível salvar a configuração de atualizações automáticas."
     },
-    "cloudConsole": {
-      "manageInBrowser": "Gerenciar no navegador",
-      "openFailed": "Não foi possível abrir o navegador. Tente novamente.",
-      "teamAdmin": {
-        "title": "Equipe e administração",
-        "description": "Gerencie sua equipe no navegador."
-      },
-      "signInFailed": "Não foi possível fazer login no console",
-      "signInFailedDetail": "O navegador abriu o console mesmo assim. Entre lá para continuar."
-    },
     "mobile": {
       "teamDisabledRelay": "O Orca Relay foi desativado pela sua equipe. Use a LAN."
     },
@@ -6886,13 +6876,6 @@
           "notificationPlayground": "Playground de notificações",
           "notificationPlaygroundDescription": "Acionadores exclusivos para desenvolvedores verificarem o layout do toast, ações de recuperação e quebra de texto longo.",
           "devOnly": "Somente dev",
-          "orcaCloud": "Orca Cloud",
-          "orcaCloudDescription": "Pré-visualização exclusiva para desenvolvedores do login na nuvem próprio. Oculto em produção; em dev também aparece no alternador de conta da barra lateral quando ORCA_CLOUD_API_URL e ORCA_CLOUD_CLIENT_ID estão definidos.",
-          "orcaCloudStatus": "Status",
-          "orcaCloudSignOut": "Sair",
-          "orcaCloudConnect": "Conectar perfil",
-          "orcaCloudRefresh": "Atualizar status",
-          "orcaCloudNotConfigured": "Defina ORCA_CLOUD_API_URL e ORCA_CLOUD_CLIENT_ID para pré-visualizar o login do Orca Cloud nesta versão de dev.",
           "deleteAnywayClicked": "Excluir Assim Mesmo clicado"
         },
         "GeneralEditorSettingsSection": {
@@ -7596,37 +7579,12 @@
           }
         },
         "orcaAccount": {
-          "connected": "Conectado",
-          "reconnectRequired": "Sua sessão expirou. Entre novamente para usar os recursos na nuvem.",
-          "unavailable": "O login do Orca não está disponível nesta versão.",
-          "signedOut": "Entre para estender o Orca com recursos na nuvem, incluindo Artefatos e Orca Relay.",
-          "checking": "Verificando o status da conta…",
-          "account": "Conta do Orca",
           "signOut": "Sair",
-          "signInAgain": "Entrar novamente",
-          "signIn": "Entrar no Orca",
-          "title": "Conta do Orca",
-          "description": "Compartilhe trabalho instantaneamente e acesse seu desktop pelo Orca Mobile de onde estiver.",
-          "searchDescription": "Entre ou saia da conta usada por Artefatos e Orca Relay.",
-          "managed": "Sua equipe gerencia algumas configurações do Orca.",
-          "deviceReportNamedViewers": "Proprietários e administradores de {{teams}} podem ver os relatórios deste dispositivo.",
-          "deviceReportViewers": "Proprietários e administradores da equipe podem ver os relatórios deste dispositivo.",
-          "reportingDetails": "Detalhes do relatório do dispositivo",
-          "reportingDisclosure": "A visualização Dispositivos mostra a versão do Orca, o canal de versão, o nome do dispositivo, a plataforma, o status da atualização, os plugins obrigatórios que o Orca não conseguiu instalar e quando o dispositivo enviou o último relatório.",
-          "benefitsTitle": "Incluído na sua conta",
-          "artifactsTitle": "Compartilhamento de Artefatos",
-          "artifactsDescription": "Publique arquivos HTML e Markdown e depois gerencie todos os links compartilhados a partir do Orca.",
-          "relayTitle": "Orca Relay",
-          "relayDescription": "Conecte o Orca Mobile a este desktop por rede celular ou qualquer Wi-Fi.",
-          "skillsTitle": "Compartilhamento de Skills",
-          "skillsDescription": "Compartilhe uma skill ou um conjunto inteiro por trás de um link não listado, e instale-as em qualquer máquina que você use.",
           "keywordAccount": "conta",
           "keywordLogin": "login",
           "keywordLogout": "logout",
           "keywordSignIn": "entrar",
-          "keywordSignOut": "sair",
-          "keywordRelay": "relay",
-          "keywordCloud": "nuvem"
+          "keywordSignOut": "sair"
         },
         "GeneralUpdateSettingsSection": {
           "8a52ca1d02": "Notas de versão",
@@ -18418,9 +18376,7 @@
           "retry": "Tentar novamente",
           "reconnectHeading": "Entre no Orca novamente",
           "reconnectCopy": "Entre novamente para ver e gerenciar os artefatos compartilhados através da sua conta.",
-          "signInAgainAction": "Entrar novamente",
-          "unconfiguredCopy": "O login da conta do Orca ainda não está configurado nesta máquina.",
-          "openAccountSettings": "Abrir configurações da conta"
+          "signInAgainAction": "Entrar novamente"
         },
         "copySuccess": "Link do artefato copiado",
         "copyFailed": "Não foi possível copiar o link do artefato",
@@ -20344,8 +20300,6 @@
         "profiles": {
           "signout": {
             "confirm": {
-              "title": "Sair do Orca?",
-              "description": "Os artefatos e o Orca Relay ficarão indisponíveis até você entrar novamente. Seus projetos e worktrees locais não serão afetados.",
               "cancel": "Cancelar",
               "action": "Sair"
             }

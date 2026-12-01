@@ -16,21 +16,24 @@ const AssistantStoreContext = createContext<ProjectAssistantStore | null>(null)
 
 export function ProjectAssistantProvider({
   children,
-  bridge = window.api.projectAssistant,
-  enabled = true
+  bridge,
+  workspaceActive = true
 }: {
   children: ReactNode
   bridge?: ProjectAssistantBridge
-  enabled?: boolean
+  workspaceActive?: boolean
 }) {
-  const [store] = useState(() => createProjectAssistantStore(bridge))
+  const [store] = useState(() => {
+    const accountBridge = bridge ?? window.api?.projectAssistant
+    return accountBridge ? createProjectAssistantStore(accountBridge) : null
+  })
   useEffect(() => {
-    if (!enabled) {
+    if (!store) {
       return
     }
-    void store.start()
+    void store.start(workspaceActive)
     return store.dispose
-  }, [store, enabled])
+  }, [store, workspaceActive])
   return <AssistantStoreContext.Provider value={store}>{children}</AssistantStoreContext.Provider>
 }
 
@@ -40,4 +43,14 @@ export function useProjectAssistantContext() {
 
 export function useAssistantState(store: ProjectAssistantStore) {
   return useSyncExternalStore(store.subscribe, store.getState)
+}
+
+const subscribeUnavailable = () => () => {}
+
+export function useWorkspaceAccountSession() {
+  const store = useProjectAssistantContext()
+  return useSyncExternalStore(
+    store?.subscribe ?? subscribeUnavailable,
+    () => store?.getState().session
+  )
 }

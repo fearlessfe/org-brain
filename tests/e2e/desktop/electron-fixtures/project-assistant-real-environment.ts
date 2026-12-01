@@ -1,3 +1,4 @@
+import { openWorkspaceSignIn } from './project-assistant-navigation'
 import { expect, type Page } from '@stablyai/playwright-test'
 
 export const realAssistantEnabled = process.env.ORCA_REAL_PROJECT_ASSISTANT_UI === '1'
@@ -20,7 +21,7 @@ export const realAssistantEnvironment = Object.fromEntries(
 export async function signInToProjectAssistant(page: Page) {
   page.setDefaultTimeout(20_000)
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  const account = page.getByRole('region', { name: 'Workspace account' })
+  const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill(realAssistantAccount.email)
   await account.getByLabel('Password', { exact: true }).fill(realAssistantAccount.password)
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()

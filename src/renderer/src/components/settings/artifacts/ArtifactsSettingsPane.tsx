@@ -100,7 +100,7 @@ export function ArtifactsSettingsPane({
                   )
           }
           checked={sharingEnabled}
-          disabled={isWebClient || teamBlocked}
+          disabled={isWebClient || teamBlocked || !authStatus?.configured}
           onChange={() => void updateSettings({ artifactSharingEnabled: !sharingEnabled })}
         />
         <SettingsSwitchRow
@@ -114,7 +114,7 @@ export function ArtifactsSettingsPane({
             void updateSettings({ showArtifactsButton: !settings.showArtifactsButton })
           }
         />
-        {!signedIn && !teamBlocked ? (
+        {authStatus?.configured && !signedIn && !teamBlocked ? (
           <section data-settings-row="" className="flex flex-wrap items-center gap-4 py-3">
             <div className="min-w-0 flex-1 space-y-1">
               <h3 className="text-sm font-medium">

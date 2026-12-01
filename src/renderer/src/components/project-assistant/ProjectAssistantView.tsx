@@ -110,6 +110,7 @@ function AssistantViewContent({
         <AssistantAccount
           store={store}
           busy={state.pending !== null}
+          onReloadWorkspaces={() => void store.loadProjects()}
           email={state.session.value.email}
           subject={state.session.value.subject}
         />
