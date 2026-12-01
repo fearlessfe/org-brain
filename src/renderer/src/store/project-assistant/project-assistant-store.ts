@@ -29,7 +29,8 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   }
   const { get, set, mutate } = runtime
   let sessionEvents = 0
-  const acceptSession = (session: Session) => {
+  let workspaceActive = true
+  const acceptSession = (session: Session, resumeExisting = false) => {
     sessionEvents++
     const current = get().session
     if (
@@ -38,28 +39,55 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
       (session.kind === 'signed-out' ||
         (current.value.kind === 'signed-in' && current.value.subject === session.subject))
     ) {
+      if (
+        session.kind === 'signed-in' &&
+        current.value.kind === 'signed-in' &&
+        session.email !== current.value.email
+      ) {
+        set({ session: { kind: 'ready', value: session } })
+      }
+      if (workspaceActive && resumeExisting && session.kind === 'signed-in') {
+        void catalog.loadProjects()
+        if (get().projectId) {
+          void catalog.refreshProject()
+          void catalog.watchProject()
+          void turns.restoreLatestTurn()
+        }
+        void probeInteractions()
+      }
       return
     }
     runtime.reset(session)
-    if (session.kind === 'signed-in') {
+    if (workspaceActive && session.kind === 'signed-in') {
       void catalog.loadProjects()
       void probeInteractions()
     }
   }
-  const start = async () => {
+  const start = async (loadWorkspace = workspaceActive) => {
+    workspaceActive = loadWorkspace
     runtime.activate()
-    runtime.retain('session', bridge.onSessionChanged(acceptSession))
+    runtime.retain(
+      'session',
+      bridge.onSessionChanged((session) => acceptSession(session))
+    )
     const valid = runtime.capture('session')
     const revision = sessionEvents
-    set({ session: { kind: 'loading' } })
+    const hadReadySession = get().session.kind === 'ready'
+    if (!hadReadySession) {
+      set({ session: { kind: 'loading' } })
+    }
     const result = await safely(() => bridge.getSession({}))
     if (!valid() || revision !== sessionEvents) {
       return
     }
     if (result.kind === 'error') {
-      set({ session: result })
+      if (!hadReadySession) {
+        set({ session: result })
+      } else {
+        set({ actionError: result.error })
+      }
     } else {
-      acceptSession(result.value)
+      acceptSession(result.value, hadReadySession)
     }
   }
   const auth = {
@@ -88,7 +116,6 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
       ),
     signOut: async () => {
       runtime.reset({ kind: 'signed-out' })
-      runtime.retain('session', bridge.onSessionChanged(acceptSession))
       await mutate(
         'sign-out',
         () => bridge.signOut({}),

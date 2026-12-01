@@ -22,14 +22,16 @@ export type OrcaCloudAuthConfig = {
 }
 
 const DEFAULT_SCOPE = 'openid profile email offline_access'
-const PRODUCTION_API_BASE_URL = 'https://login.onorca.dev'
-const PRODUCTION_CLIENT_ID = 'orca-desktop'
 const PRODUCTION_RELAY_DIRECTOR_URL = 'https://relay.onorca.dev'
 
 // Packaged main omits NODE_ENV; use packaged status to gate development auth overrides.
 // No installed environment (a bare Node import) reads as unpackaged, as Electron's absent `app` did.
 export function isPackagedOrcaBuild(): boolean {
   return hasAppEnvironment() && getAppEnvironment().isPackaged()
+}
+
+function usesWorkspaceAccount(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(process.versions.electron || env.PROJECT_ASSISTANT_AUTH_URL)
 }
 
 function endpoint(baseUrl: string, path: string): string {
@@ -44,15 +46,9 @@ export function getOrcaCloudAuthConfig(
   const allowLoopbackHttp = !packaged
   const cleanEndpointUrl = (value: string | undefined): string | null =>
     cleanUrl(value, allowLoopbackHttp)
-  const configuredApiBaseUrl = env.ORCA_CLOUD_API_URL?.trim()
-  // Packaged builds need defaults; first-party endpoints and public client IDs are not secrets.
-  const apiBaseUrl = configuredApiBaseUrl
-    ? cleanEndpointUrl(configuredApiBaseUrl)
-    : packaged
-      ? PRODUCTION_API_BASE_URL
-      : null
-  const clientId = env.ORCA_CLOUD_CLIENT_ID?.trim() || (packaged ? PRODUCTION_CLIENT_ID : undefined)
-  if (!apiBaseUrl || !clientId) {
+  const apiBaseUrl = cleanEndpointUrl(env.ORCA_CLOUD_API_URL)
+  const clientId = env.ORCA_CLOUD_CLIENT_ID?.trim()
+  if (usesWorkspaceAccount(env) || !apiBaseUrl || !clientId) {
     return {
       configured: false,
       setupMessage: 'Orca Cloud sign-in is not configured for this build.'
@@ -119,5 +115,10 @@ export function isOrcaCloudDevAuthEnabled(
   env: NodeJS.ProcessEnv = process.env,
   packaged: boolean = isPackagedOrcaBuild()
 ): boolean {
-  return env.ORCA_CLOUD_DEV_AUTH === '1' && env.NODE_ENV !== 'production' && !packaged
+  return (
+    !usesWorkspaceAccount(env) &&
+    env.ORCA_CLOUD_DEV_AUTH === '1' &&
+    env.NODE_ENV !== 'production' &&
+    !packaged
+  )
 }

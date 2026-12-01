@@ -34,6 +34,7 @@ RUN pnpm install --prod --frozen-lockfile --filter @orca-cloud/relay... \
   && rm -rf patches /opt/pnpm /usr/local/lib/node_modules /opt/yarn-* /root/.cache /root/.local \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/yarn /usr/local/bin/yarnpkg
+RUN mkdir -p /app/data/relay && chown node:node /app/data/relay
 USER node
 EXPOSE 8080
 CMD ["node", "apps/relay/dist/index.js"]

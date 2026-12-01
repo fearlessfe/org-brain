@@ -1,3 +1,4 @@
+import { openWorkspaceSignIn } from './desktop/electron-fixtures/project-assistant-navigation'
 import { once } from 'node:events'
 import { beginAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
 import { expect } from '@stablyai/playwright-test'
@@ -22,7 +23,8 @@ test.describe('Workspaces hidden desktop entry', () => {
     electronApp
   }, testInfo) => {
     await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
-    const account = orcaPage.getByRole('region', { name: 'Workspace account' })
+    await expect(orcaPage.getByLabel('Email', { exact: true })).toHaveCount(0)
+    const account = await openWorkspaceSignIn(orcaPage)
     await expect(account.getByLabel('Email', { exact: true })).toBeVisible()
     await expect(account.getByLabel('Password', { exact: true })).toBeVisible()
     await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
@@ -130,13 +132,13 @@ accountTest(
   'guides registration and recovery after a delayed service response',
   async ({ orcaPage, electronApp }, info) => {
     await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
-    const account = orcaPage.getByRole('region', { name: 'Workspace account' })
+    const account = await openWorkspaceSignIn(orcaPage)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
     await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
     await account.getByLabel('Password', { exact: true }).fill('a unique password')
-    await orcaPage.getByRole('button', { name: 'Toggle sidebar', exact: true }).click()
     await orcaPage.emulateMedia({ reducedMotion: 'reduce' })
-    for (const width of [320, 375, 414, 768]) {
+    // The desktop Settings window has a 600px minimum width.
+    for (const width of [600, 768, 1024]) {
       await orcaPage.setViewportSize({ width, height: 800 })
       expect(await account.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
@@ -173,7 +175,7 @@ accountTest(
   'returns to sign in when a workspace request rejects the current session',
   async ({ orcaPage: page, electronApp }, info) => {
     await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-    const account = page.getByRole('region', { name: 'Workspace account' })
+    const account = await openWorkspaceSignIn(page)
     const signIn = async () => {
       await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
       await account.getByLabel('Password', { exact: true }).fill('test-password')
@@ -184,6 +186,7 @@ accountTest(
     await beginAssistantWorkspace(page)
     await page.getByLabel('Workspace name', { exact: true }).fill('Expired session')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await openWorkspaceSignIn(page)
     await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(page.getByText('Authentication required')).toHaveCount(0)
     expect(

@@ -1201,16 +1201,6 @@
       "info": "Über automatische Updates",
       "saveFailed": "Die Einstellung für automatische Updates konnte nicht gespeichert werden."
     },
-    "cloudConsole": {
-      "manageInBrowser": "Im Browser verwalten",
-      "openFailed": "Der Browser konnte nicht geöffnet werden. Erneut versuchen.",
-      "teamAdmin": {
-        "title": "Team & Admins",
-        "description": "Das Team im Browser verwalten."
-      },
-      "signInFailed": "Anmeldung an der Konsole fehlgeschlagen",
-      "signInFailedDetail": "Der Browser hat sie trotzdem geöffnet. Dort anmelden, um fortzufahren."
-    },
     "mobile": {
       "teamDisabledRelay": "Orca Relay ist vom Team ausgeschaltet. LAN verwenden."
     },
@@ -11867,13 +11857,6 @@
           "notificationPlayground": "Testbereich für Benachrichtigungen",
           "notificationPlaygroundDescription": "Auslöser nur für die Entwicklung, um das Meldungslayout, Aktionen zur Fehlerbehebung und den Zeilenumbruch langer Texte zu prüfen.",
           "devOnly": "Nur für die Entwicklung",
-          "orcaCloud": "Orca Cloud",
-          "orcaCloudDescription": "Vorschau der Anmeldung beim eigenen Cloud-Dienst nur für die Entwicklung. In der Produktionsversion ausgeblendet; in der Entwicklung erscheint sie auch in der Kontoauswahl der Seitenleiste, sobald ORCA_CLOUD_API_URL und ORCA_CLOUD_CLIENT_ID gesetzt sind.",
-          "orcaCloudStatus": "Status",
-          "orcaCloudSignOut": "Abmelden",
-          "orcaCloudConnect": "Profil verbinden",
-          "orcaCloudRefresh": "Status aktualisieren",
-          "orcaCloudNotConfigured": "ORCA_CLOUD_API_URL und ORCA_CLOUD_CLIENT_ID setzen, um die Anmeldung bei Orca Cloud in dieser Entwicklungsversion als Vorschau zu testen.",
           "deleteAnywayClicked": "„Trotzdem löschen“ angeklickt"
         },
         "EphemeralVmRecipeRow": {
@@ -12528,37 +12511,12 @@
           "7b2b114099": "Artefakte öffnen"
         },
         "orcaAccount": {
-          "connected": "Verbunden",
-          "reconnectRequired": "Die Sitzung ist abgelaufen. Erneut anmelden, um Cloud-Funktionen zu nutzen.",
-          "unavailable": "Die Orca-Anmeldung ist in diesem Build nicht verfügbar.",
-          "signedOut": "Anmelden, um Orca um Cloud-Funktionen wie Artefakte und Orca Relay zu erweitern.",
-          "checking": "Kontostatus wird geprüft…",
-          "account": "Orca-Konto",
           "signOut": "Abmelden",
-          "signInAgain": "Erneut anmelden",
-          "signIn": "Bei Orca anmelden",
-          "title": "Orca-Konto",
-          "description": "Arbeit sofort teilen und von überall über Orca Mobile auf den Desktop zugreifen.",
-          "searchDescription": "Beim Konto für Artefakte und Orca Relay anmelden oder abmelden.",
-          "managed": "Das Team verwaltet einige Orca-Einstellungen.",
-          "deviceReportNamedViewers": "Inhaber und Administratoren von {{teams}} können Berichte dieses Geräts einsehen.",
-          "deviceReportViewers": "Team-Inhaber und -Administratoren können Berichte dieses Geräts einsehen.",
-          "reportingDetails": "Details zur Gerätemeldung",
-          "reportingDisclosure": "Die Geräteansicht zeigt Orca-Version, Update-Kanal, Gerätename, Plattform, Update-Status, erforderliche Plugins, die Orca nicht installieren konnte, und den Zeitpunkt der letzten Meldung des Geräts.",
-          "benefitsTitle": "Im Konto enthalten",
-          "artifactsTitle": "Teilen von Artefakten",
-          "artifactsDescription": "HTML- und Markdown-Dateien veröffentlichen und alle geteilten Links in Orca verwalten.",
-          "relayTitle": "Orca Relay",
-          "relayDescription": "Orca Mobile über Mobilfunk oder ein beliebiges WLAN mit diesem Desktop verbinden.",
-          "skillsTitle": "Teilen von Skills",
-          "skillsDescription": "Einen Skill oder eine ganze Sammlung über einen nicht gelisteten Link teilen und auf allen verwendeten Computern installieren.",
           "keywordAccount": "Konto",
           "keywordLogin": "Anmeldung",
           "keywordLogout": "Abmeldung",
           "keywordSignIn": "anmelden",
-          "keywordSignOut": "abmelden",
-          "keywordRelay": "Relay",
-          "keywordCloud": "Cloud"
+          "keywordSignOut": "abmelden"
         },
         "automations": {
           "showButtonDescription": "Die Verknüpfung zu Automatisierungen in der Seitenleiste anzeigen.",
@@ -18693,8 +18651,6 @@
         "profiles": {
           "signout": {
             "confirm": {
-              "title": "Von Orca abmelden?",
-              "description": "Artefakte und Orca Relay sind bis zur erneuten Anmeldung nicht verfügbar. Lokale Projekte und Worktrees sind davon nicht betroffen.",
               "cancel": "Abbrechen",
               "action": "Abmelden"
             }
@@ -18850,9 +18806,7 @@
           "retry": "Erneut versuchen",
           "reconnectHeading": "Erneut bei Orca anmelden",
           "reconnectCopy": "Erneut anmelden, um die über das Konto geteilten Artefakte anzuzeigen und zu verwalten.",
-          "signInAgainAction": "Erneut anmelden",
-          "unconfiguredCopy": "Die Anmeldung mit einem Orca-Konto ist auf diesem Computer noch nicht eingerichtet.",
-          "openAccountSettings": "Kontoeinstellungen öffnen"
+          "signInAgainAction": "Erneut anmelden"
         },
         "copySuccess": "Artefakt-Link kopiert",
         "copyFailed": "Artefakt-Link konnte nicht kopiert werden",

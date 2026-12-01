@@ -48,6 +48,17 @@ function SignInButton({
   onClick: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const configured = useAppStore((state) => state.orcaProfileAuthStatus?.configured === true)
+  if (!configured) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {t(
+          'projectAssistant.unavailable',
+          'This feature is not available on the connected service yet.'
+        )}
+      </span>
+    )
+  }
   return (
     <Button {...props} type="button" disabled={busy || disabled} onClick={onClick}>
       {busy ? (

@@ -1,3 +1,4 @@
+import { openWorkspaceSignIn } from './desktop/electron-fixtures/project-assistant-navigation'
 import { writeFile } from 'node:fs/promises'
 import { expect } from '@stablyai/playwright-test'
 import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
@@ -14,7 +15,7 @@ test('answers an agent question and retains the answer after switching rooms', a
   electronApp
 }, info) => {
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  const account = page.getByRole('region', { name: 'Workspace account' })
+  const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill('question@example.test')
   await account.getByLabel('Password', { exact: true }).fill('isolated-test-password')
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()

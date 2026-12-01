@@ -15,11 +15,13 @@ export function OrcaProfileSignOutConfirmDialog({
   onOpenChange,
   onConfirm,
   signingOut,
+  email,
   returnFocusTo
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
+  email?: string
   signingOut: boolean
   /**
    * Where focus goes when the dialog closes, for a dialog opened from a menu row rather than its own trigger. Resolved
@@ -52,14 +54,9 @@ export function OrcaProfileSignOutConfirmDialog({
         }
       >
         <DialogHeader>
-          <DialogTitle>
-            {t('auto.components.orca.profiles.signout.confirm.title', 'Sign out of Orca?')}
-          </DialogTitle>
+          <DialogTitle>{t('projectAssistant.signOut', 'Sign out')}</DialogTitle>
           <DialogDescription>
-            {t(
-              'auto.components.orca.profiles.signout.confirm.description',
-              "Artifacts and Orca Relay will be unavailable until you sign in again. Your local projects and worktrees won't be affected."
-            )}
+            {email ?? t('projectAssistant.accountScreen', 'Workspace account')}
           </DialogDescription>
         </DialogHeader>
 

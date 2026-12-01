@@ -65,6 +65,9 @@ bodies, and full host fingerprints never reach a log line.
 
 ## Deployment configuration
 
+To run a single director and cell on your own server, see the
+[standalone HTTPS relay deployment by IP](infra/relay/README.md).
+
 The relay runtime and wire contracts are public. Production and staging Terraform,
 backend configuration, operator tools, runbooks, broker image assembly, and deployment
 workflows live in the private `stablyai/orca-cloud` repository. That repository pins

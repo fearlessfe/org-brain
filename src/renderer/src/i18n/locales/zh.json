@@ -1340,16 +1340,6 @@
       "info": "关于自动更新",
       "saveFailed": "无法保存自动更新设置。"
     },
-    "cloudConsole": {
-      "manageInBrowser": "在浏览器中管理",
-      "openFailed": "无法打开浏览器，请重试",
-      "teamAdmin": {
-        "title": "团队与管理员",
-        "description": "在浏览器中管理你的团队"
-      },
-      "signInFailed": "无法登录控制台",
-      "signInFailedDetail": "浏览器仍然打开了控制台，请在其中登录后继续"
-    },
     "mobile": {
       "teamDisabledRelay": "你的团队已关闭 Orca Relay，请使用局域网"
     },
@@ -12400,13 +12390,6 @@
           "notificationPlayground": "通知测试面板",
           "notificationPlaygroundDescription": "用于检查提示布局、恢复操作和长文案换行的开发触发器",
           "devOnly": "仅开发",
-          "orcaCloud": "Orca Cloud",
-          "orcaCloudDescription": "开发环境云登录预览(生产隐藏)，配置 ORCA_CLOUD_API_URL 与 ORCA_CLOUD_CLIENT_ID 后可出现在账户切换器",
-          "orcaCloudStatus": "状态",
-          "orcaCloudSignOut": "退出登录",
-          "orcaCloudConnect": "连接配置文件",
-          "orcaCloudRefresh": "刷新状态",
-          "orcaCloudNotConfigured": "设置 ORCA_CLOUD_API_URL 和 ORCA_CLOUD_CLIENT_ID 以在此开发版本中预览 Orca Cloud 登录",
           "deleteAnywayClicked": "已点击“仍然删除”"
         },
         "EphemeralVmRecipeRow": {
@@ -13145,37 +13128,12 @@
           "7b2b114099": "打开工件"
         },
         "orcaAccount": {
-          "connected": "已连接",
-          "reconnectRequired": "会话已过期，请重新登录以使用云功能",
-          "unavailable": "此构建不支持 Orca 登录",
-          "signedOut": "登录以启用 Orca 云功能，包括产物和 Orca Relay",
-          "checking": "正在检查账户状态…",
-          "account": "Orca 账户",
           "signOut": "退出登录",
-          "signInAgain": "重新登录",
-          "signIn": "登录 Orca",
-          "title": "Orca 账户",
-          "description": "即时分享工作，并随时通过 Orca Mobile 访问桌面",
-          "searchDescription": "登录或退出产物和 Orca Relay 使用的账户",
-          "managed": "你的团队管理着部分 Orca 设置",
-          "deviceReportNamedViewers": "{{teams}} 的所有者和管理员可以查看此设备的报告",
-          "deviceReportViewers": "团队所有者和管理员可以查看此设备的报告",
-          "reportingDetails": "设备报告详情",
-          "reportingDisclosure": "“设备”视图会显示你的 Orca 版本、发布渠道、设备名称、平台、更新状态、Orca 无法安装的必需插件，以及设备上次报告的时间",
-          "benefitsTitle": "账户已包含",
-          "artifactsTitle": "产物分享",
-          "artifactsDescription": "发布 HTML 和 Markdown 文件，然后在 Orca 中管理所有分享链接",
-          "relayTitle": "Orca Relay",
-          "relayDescription": "通过蜂窝网络或任意 Wi-Fi 将 Orca Mobile 连接到此桌面",
-          "skillsTitle": "技能分享",
-          "skillsDescription": "通过非公开链接分享单个技能或整套技能，并在你使用的任何设备上安装",
           "keywordAccount": "账户",
           "keywordLogin": "登录",
           "keywordLogout": "退出登录",
           "keywordSignIn": "登录",
-          "keywordSignOut": "退出登录",
-          "keywordRelay": "中继",
-          "keywordCloud": "云"
+          "keywordSignOut": "退出登录"
         },
         "automations": {
           "showButtonDescription": "在侧边栏显示自动化快捷入口",
@@ -19430,8 +19388,6 @@
         "profiles": {
           "signout": {
             "confirm": {
-              "title": "退出 Orca？",
-              "description": "重新登录前，产物和 Orca Relay 将不可用，本地项目和工作树不会受到影响",
               "cancel": "取消",
               "action": "退出登录"
             }
@@ -19558,9 +19514,7 @@
           "retry": "重试",
           "reconnectHeading": "重新登录 Orca",
           "reconnectCopy": "重新登录以查看和管理通过账户分享的产物",
-          "signInAgainAction": "重新登录",
-          "unconfiguredCopy": "此机器尚未配置 Orca 账户登录",
-          "openAccountSettings": "打开账户设置"
+          "signInAgainAction": "重新登录"
         },
         "ArtifactPublishButton": {
           "a4a49da6af": "分享为产物",
@@ -23192,13 +23146,6 @@
           "unsupported": "请更新 {{host}} 上的 Orca 以在这里更改其通知设置",
           "enabledDescription": "{{host}} 为其智能体和终端发出的通知，包括发送到你手机的推送",
           "sectionDescription": "{{host}} 为其智能体和终端发出的通知"
-        }
-      },
-      "orcaAccount": {
-        "server": {
-          "sectionDescription": "{{host}} 运行时所用的 Orca 账户，用于其 bots 的 Slack、GitHub、Linear 和 Webhook",
-          "unread": "无法读取 {{host}} 的 Orca 账户。请更新或重新连接 {{host}}",
-          "signInThere": "在 {{host}} 上运行 `orca auth login` 以登录"
         }
       },
       "hostScope": {
@@ -31161,6 +31108,7 @@
       "older": "加载更早的发言"
     },
     "accountScreen": "工作空间账号",
+    "openAccountSettings": "前往账号设置",
     "signInTitle": "登录工作空间",
     "signingIn": "正在登录…",
     "signUpDescription": "使用邮箱和密码创建工作空间账号，验证邮箱后即可开始使用。",

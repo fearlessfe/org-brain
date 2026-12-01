@@ -70,7 +70,9 @@ test('synchronizes context and archive changes between real clients, then clears
     })
     await openAssistantAccount(companion.page)
     await companion.page.getByRole('button', { name: 'Sign out', exact: true }).click()
-    await expect(companion.page.getByRole('region', { name: 'Workspace account' })).toBeVisible()
+    await expect(
+      companion.page.getByRole('button', { name: 'Open account settings' })
+    ).toBeVisible()
     await expect(otherContext).toBeHidden()
     await context.getByRole('button', { name: 'Edit', exact: true }).click()
     await context.getByLabel('Context text').fill('退出后的客户端不得显示这条新背景。')

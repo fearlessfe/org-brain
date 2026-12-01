@@ -13,8 +13,12 @@ export function PublishedDeliverablePicker(props: {
   disabled: boolean
 }) {
   const t = useTranslate()
+  const available = useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected')
   const [open, setOpen] = useState(false)
   const title = t('projectAssistant.publishedDeliverables', 'Choose a published artifact')
+  if (!available) {
+    return null
+  }
   return (
     <div className="space-y-2">
       <Button

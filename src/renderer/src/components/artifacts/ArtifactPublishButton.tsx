@@ -228,7 +228,14 @@ export function ArtifactPublishButton({
         </div>
 
         <div className="space-y-3 p-4">
-          {!signedIn ? (
+          {authStatus?.configured !== true ? (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'auto.components.artifacts.artifact-publish-flow.9a078a0c65',
+                'Artifact sharing is unavailable'
+              )}
+            </p>
+          ) : !signedIn ? (
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs font-medium">

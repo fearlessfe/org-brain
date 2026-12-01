@@ -1,5 +1,12 @@
 import { expect, type Page } from '@stablyai/playwright-test'
 
+export async function openWorkspaceSignIn(page: Page) {
+  await page.getByRole('button', { name: 'Open account settings', exact: true }).click()
+  return page
+    .locator('[data-settings-section="orca-account"]')
+    .getByRole('region', { name: 'Workspace account' })
+}
+
 export async function openAssistantWorkspaceDetails(page: Page) {
   const details = page.getByRole('button', { name: 'Workspace details', exact: true })
   await expect(details).toBeVisible()

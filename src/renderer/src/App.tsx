@@ -113,7 +113,7 @@ function App(): React.JSX.Element {
           <LinkRoutingPreferenceDialogProvider>
             <AppBackgroundServices />
             <SpaceWindowStatePublisher />
-            <ProjectAssistantProvider enabled={layout.activeView === 'project-assistant'}>
+            <ProjectAssistantProvider workspaceActive={layout.activeView === 'project-assistant'}>
               <AppWorkspaceShell layout={layout} floatingWorkspace={floatingWorkspace} />
             </ProjectAssistantProvider>
             <AppRootSurfaces

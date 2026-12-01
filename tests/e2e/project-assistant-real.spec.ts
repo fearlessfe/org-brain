@@ -1,4 +1,5 @@
 import {
+  openWorkspaceSignIn,
   beginAssistantPlan,
   openAssistantAccount,
   selectAssistantSection
@@ -24,13 +25,14 @@ test.skip(
 )
 
 test('real project assistant desktop journey', async ({ orcaPage: page, electronApp }, info) => {
+  // The journey waits for real model responses and persisted plan revisions.
   test.setTimeout(900_000)
   page.setDefaultTimeout(20_000)
   expect(email).not.toBe('')
   expect(password).not.toBe('')
   const projectName = `Desktop MVP ${randomUUID().slice(0, 8)}`
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  const account = page.getByRole('region', { name: 'Workspace account' })
+  const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill(email)
   await account.getByLabel('Password', { exact: true }).fill(password)
   if (process.env.PROJECT_ASSISTANT_E2E_REGISTER === '1') {
@@ -133,6 +135,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
 
   await openAssistantAccount(page)
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await openWorkspaceSignIn(page)
   await expect(account).toBeVisible()
   await expect(page.getByRole('heading', { name: projectName })).toHaveCount(0)
   await account.getByLabel('Email', { exact: true }).fill(email)
@@ -161,6 +164,7 @@ test('keeps the project assistant session across an Electron restart', async ({}
   try {
     const page = launched.page
     await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await openWorkspaceSignIn(page)
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()

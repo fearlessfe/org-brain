@@ -3,6 +3,7 @@ import { expect } from '@stablyai/playwright-test'
 import { assistantUiTest } from './desktop/electron-fixtures/project-assistant-ui-test'
 import { createAssistantWorkspace } from './desktop/electron-fixtures/project-assistant-real-environment'
 import {
+  openWorkspaceSignIn,
   beginAssistantPlan,
   selectAssistantSection
 } from './desktop/electron-fixtures/project-assistant-navigation'
@@ -18,7 +19,7 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
   const page = await electronApp.firstWindow()
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  const account = page.getByRole('region', { name: 'Workspace account' })
+  const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill('question@example.test')
   await account.getByLabel('Password', { exact: true }).fill('isolated-test-password')
   await account.getByRole('button', { name: 'Sign in', exact: true }).click()
