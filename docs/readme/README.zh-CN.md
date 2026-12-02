@@ -1,6 +1,12 @@
-<h1 align="center">
+# 结绳
+
+**让 Agent 替团队记住每件事的来龙去脉。**
+
+「结绳」取自《周易·系辞下》：“上古结绳而治，后世圣人易之以书契”。团队在工作空间里讨论，Agent 把讨论、决定和后续进展连起来。后来接手的人也能追溯一件事为何这样定、之后怎样发展。
+
+<h2 align="center">
   <a href="https://orca.dev"><img src="../../resources/build/icon.png" alt="Orca" width="64" valign="middle" /></a> Orca
-</h1>
+</h2>
 
 <p align="center">
   <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/github/stars/stablyai/orca?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub Star 数" /></a>

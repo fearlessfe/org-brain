@@ -1,3 +1,4 @@
+import { JieshengIntroduction } from './JieshengIntroduction'
 import { useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
@@ -40,6 +41,7 @@ export function WorkspaceCatalog({ bridge, subject }: Props) {
   }
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
+      <JieshengIntroduction />
       <QueryFeedback query={page} />
       {projects.map((p) => (
         <Action key={p.id} label={p.name} onPress={() => select(p.id)} />
@@ -116,9 +118,7 @@ function Workspace({
     <View style={styles.screen}>
       <View style={styles.composer}>
         <Action
-          label={
-            '‹ ' + (room || plan ? project.name : t('home.cloudWorkspaces', 'Cloud workspaces'))
-          }
+          label={'‹ ' + (room || plan ? project.name : t('home.cloudWorkspaces', 'Jiesheng'))}
           onPress={goBack}
         />
         <Text style={styles.title}>

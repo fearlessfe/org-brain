@@ -64,7 +64,7 @@ test('shares a room, dispatches work, accepts the delivery and resolves a peer r
   const page = await electronApp.firstWindow()
   await page.setViewportSize({ width: 1280, height: 800 })
   page.setDefaultTimeout(15_000)
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   await signIn(page, 'question')
   await createAssistantWorkspace(page, 'Release team')
   await openAssistantWorkspaceDetails(page)

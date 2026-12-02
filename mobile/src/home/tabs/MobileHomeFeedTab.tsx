@@ -42,7 +42,7 @@ export function MobileHomeFeedTab(props: {
         <>
           <MobileHomeTabHeaderButton
             icon={PanelsTopLeft}
-            accessibilityLabel={t('home.cloudWorkspaces', 'Cloud workspaces')}
+            accessibilityLabel={t('home.cloudWorkspaces', 'Jiesheng')}
             onPress={() => data.router.push('/workspaces')}
           />
           <MobileHomeTabHeaderButton

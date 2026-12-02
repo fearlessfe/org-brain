@@ -58,7 +58,7 @@ export function AssistantWorkspaces({
   return (
     <aside
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scrollbar-sleek p-3"
-      aria-label={t('projectAssistant.title', 'Workspaces')}
+      aria-label={t('projectAssistant.title', 'Jiesheng')}
     >
       <div className="flex items-center gap-2">
         <DropdownMenu>

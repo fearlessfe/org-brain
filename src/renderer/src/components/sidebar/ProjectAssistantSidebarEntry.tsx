@@ -25,7 +25,7 @@ export function ProjectAssistantSidebarEntry() {
         className={cn('size-4 shrink-0', !active && SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME)}
         strokeWidth={active ? 2.25 : 1.75}
       />
-      {t('projectAssistant.title', 'Workspaces')}
+      {t('projectAssistant.title', 'Jiesheng')}
     </button>
   )
 }

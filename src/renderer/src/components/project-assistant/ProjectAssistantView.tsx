@@ -1,3 +1,4 @@
+import { JieshengWelcome } from './JieshengIntroduction'
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, Ellipsis, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -30,7 +31,7 @@ import { AssistantProposals } from './AssistantProposals'
 import { MemberInput } from './TeamMembership'
 import { teamWorkLabel as teamLabel } from './team-work-labels'
 import { AssistantPlans } from './AssistantPlans'
-import { AssistantEmpty, AssistantError, AssistantResource } from './AssistantFeedback'
+import { AssistantError, AssistantResource } from './AssistantFeedback'
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantSnapshot } from './AssistantSnapshot'
 
@@ -122,9 +123,9 @@ function AssistantViewContent({
     <main
       key={state.session.value.subject}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
-      aria-label={t('projectAssistant.title', 'Workspaces')}
+      aria-label={t('projectAssistant.title', 'Jiesheng')}
     >
-      <h1 className="sr-only">{t('projectAssistant.title', 'Workspaces')}</h1>
+      <h1 className="sr-only">{t('projectAssistant.title', 'Jiesheng')}</h1>
       {state.actionError && (
         <div className="border-b border-border p-4">
           <AssistantError error={state.actionError} />
@@ -150,12 +151,7 @@ function AssistantViewContent({
           ) : (
             <>
               <div className="flex shrink-0 justify-end">{account}</div>
-              <AssistantEmpty>
-                {t(
-                  'projectAssistant.chooseWorkspace',
-                  'Choose a workspace or create one to get started.'
-                )}
-              </AssistantEmpty>
+              <JieshengWelcome />
             </>
           )}
         </div>

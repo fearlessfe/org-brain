@@ -18,7 +18,7 @@ test('reviews the discussion and accepts a revised manual delivery', async ({
 }, info) => {
   const page = await electronApp.firstWindow()
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill('question@example.test')
   await account.getByLabel('Password', { exact: true }).fill('isolated-test-password')

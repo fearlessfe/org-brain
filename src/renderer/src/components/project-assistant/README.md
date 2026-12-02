@@ -1,4 +1,4 @@
-# Workspaces renderer
+# Jiesheng (结绳) workspace renderer
 
 `ProjectAssistantView` is a standalone desktop entry. Mount it outside folder/worktree-dependent routes:
 

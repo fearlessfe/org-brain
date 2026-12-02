@@ -1,3 +1,4 @@
+import { JieshengIntroduction } from '../src/workspaces/JieshengIntroduction'
 import { Stack } from 'expo-router'
 import { useEffect, useState } from 'react'
 import {
@@ -87,9 +88,7 @@ export default function WorkspaceRoute() {
   }
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
-      <Stack.Screen
-        options={{ title: t('home.cloudWorkspaces', 'Cloud workspaces'), headerShown: true }}
-      />
+      <Stack.Screen options={{ title: t('home.cloudWorkspaces', 'Jiesheng'), headerShown: true }} />
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -112,8 +111,9 @@ export default function WorkspaceRoute() {
             {session ? (
               <>
                 <Text style={styles.title}>
-                  {t('projectAssistant.signInTitle', 'Sign in to Workspaces')}
+                  {t('projectAssistant.signInTitle', 'Sign in to Jiesheng')}
                 </Text>
+                <JieshengIntroduction />
                 <TextField
                   label={t('projectAssistant.email', 'Email')}
                   value={email}

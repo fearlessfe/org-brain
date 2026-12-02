@@ -23,6 +23,7 @@ test('clears the open project after real membership revocation without signing o
   orcaPage: page,
   electronApp
 }, info) => {
+  // The live membership change must propagate to the open desktop session.
   test.setTimeout(120_000)
   const configPath = process.env.PROJECT_ASSISTANT_E2E_MEMBERSHIP_CONFIG
   if (!configPath) {
@@ -82,7 +83,7 @@ test('clears the open project after real membership revocation without signing o
     await page.screenshot({ path: info.outputPath('membership-revoked.png') })
   })
   await page.reload()
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   await openAssistantWorkspace(page, projectName)
   await selectAssistantSection(page, 'Context')
   await expect(context.getByText(text, { exact: true })).toBeVisible()

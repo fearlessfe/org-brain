@@ -14,7 +14,7 @@ test('answers an agent question and retains the answer after switching rooms', a
   orcaPage: page,
   electronApp
 }, info) => {
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill('question@example.test')
   await account.getByLabel('Password', { exact: true }).fill('isolated-test-password')

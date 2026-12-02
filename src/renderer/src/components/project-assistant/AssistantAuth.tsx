@@ -1,3 +1,4 @@
+import { JieshengIntroduction } from './JieshengIntroduction'
 import { useEffect, useId, useRef, useState } from 'react'
 import { AuthOperationSchemas } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
@@ -64,11 +65,8 @@ export function AssistantAuth({
   }
   const copy = {
     'sign-in': {
-      title: t('projectAssistant.signInTitle', 'Sign in to Workspaces'),
-      description: t(
-        'projectAssistant.accountDescription',
-        'Discuss ideas, keep workspace context, and develop plans. Sign in with your workspace account.'
-      ),
+      title: t('projectAssistant.signInTitle', 'Sign in to Jiesheng'),
+      description: null,
       action: t('projectAssistant.signIn', 'Sign in'),
       pending: t('projectAssistant.signingIn', 'Signing in…')
     },
@@ -98,7 +96,11 @@ export function AssistantAuth({
     >
       <div className="space-y-2">
         <h1 className="text-lg font-semibold">{copy.title}</h1>
-        <p className="text-sm text-muted-foreground">{copy.description}</p>
+        {copy.description ? (
+          <p className="text-sm text-muted-foreground">{copy.description}</p>
+        ) : (
+          <JieshengIntroduction />
+        )}
       </div>
       <form
         className="space-y-4"

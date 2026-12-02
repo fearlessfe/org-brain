@@ -19,9 +19,9 @@ The Node commands `pnpm rpc:diff` and `pnpm rpc:record` use a development depend
 - Expo Go on your phone, or a development client build when native modules are needed
 - Phone and desktop on the same LAN when testing a physical phone
 
-## Cloud workspaces
+## Jiesheng (结绳)
 
-Open **Feed → Cloud workspaces** and sign in with your desktop Workspaces account. Conversations, context, plans and execution history belong to that cloud workspace. To run an approved task, choose a paired execution computer and an agent, then confirm the dispatch. The computer must run the workspace’s `orca project worker` to collect the job and return its result. Cloud chat works while the computer is offline.
+Open **Feed → Jiesheng** and sign in with your desktop Jiesheng account. Conversations, context, plans and execution history belong to that cloud workspace. To run an approved task, choose a paired execution computer and an agent, then confirm the dispatch. The computer must run the workspace’s `orca project worker` to collect the job and return its result. Cloud chat works while the computer is offline.
 
 Set these Expo environment variables when building the app or starting Metro:
 

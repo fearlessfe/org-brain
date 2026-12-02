@@ -1,6 +1,12 @@
-<h1 align="center">
+# Jiesheng · 结绳
+
+**Agents remember the story behind your team’s work.**
+
+Jiesheng means “knotting cords.” The name comes from the Book of Changes (Xici II): “上古结绳而治，后世圣人易之以书契”. Agents connect team discussions, decisions, and subsequent work so the next person can pick up the thread.
+
+<h2 align="center">
   <a href="https://orca.dev"><img src="resources/build/icon.png" alt="Orca" width="64" valign="middle" /></a> Orca
-</h1>
+</h2>
 
 <p align="center">
   <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/github/stars/stablyai/orca?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub stars" /></a>

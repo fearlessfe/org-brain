@@ -732,7 +732,7 @@
     }
   },
   "home": {
-    "cloudWorkspaces": "Cloud workspaces",
+    "cloudWorkspaces": "Jiesheng",
     "workspaceServiceMissing": "The workspace service is not configured for this build.",
     "appUpdateCard": {
       "title": "Orca {{version}} is available",
@@ -8708,7 +8708,9 @@
     "servers": "Servers"
   },
   "projectAssistant": {
-    "signInTitle": "Sign in to Workspaces",
+    "signInTitle": "Sign in to Jiesheng",
+    "brandSlogan": "Agents remember the story behind your team’s work.",
+    "nameOrigin": "Jiesheng means “knotting cords.” The name comes from the Book of Changes (Xici II): “上古结绳而治，后世圣人易之以书契”.",
     "email": "Email",
     "password": "Password",
     "signIn": "Sign in",

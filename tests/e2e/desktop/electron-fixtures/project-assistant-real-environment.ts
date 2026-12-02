@@ -20,7 +20,7 @@ export const realAssistantEnvironment = Object.fromEntries(
 
 export async function signInToProjectAssistant(page: Page) {
   page.setDefaultTimeout(20_000)
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill(realAssistantAccount.email)
   await account.getByLabel('Password', { exact: true }).fill(realAssistantAccount.password)

@@ -94,7 +94,7 @@ test('confirms email and resets a password through real mail and the desktop cal
   try {
     let page = launched.page
     page.setDefaultTimeout(20_000)
-    await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     let account = await openWorkspaceSignIn(page)
     await account.getByLabel('Email', { exact: true }).fill(email)
     await account.getByLabel('Password', { exact: true }).fill(oldPassword)
@@ -107,7 +107,7 @@ test('confirms email and resets a password through real mail and the desktop cal
     launched = await session.launch({ onStderr })
     page = launched.page
     page.setDefaultTimeout(20_000)
-    await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     account = await openWorkspaceSignIn(page)
     await expect(account).toBeVisible()
     const forged = new URL(signupCallback)

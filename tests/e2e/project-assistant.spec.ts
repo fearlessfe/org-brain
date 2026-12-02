@@ -22,7 +22,7 @@ test.describe('Workspaces hidden desktop entry', () => {
     orcaPage,
     electronApp
   }, testInfo) => {
-    await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await orcaPage.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     await expect(orcaPage.getByLabel('Email', { exact: true })).toHaveCount(0)
     const account = await openWorkspaceSignIn(orcaPage)
     await expect(account.getByLabel('Email', { exact: true })).toBeVisible()
@@ -66,7 +66,7 @@ test.describe('Workspaces missing configuration', () => {
   test.use({ orcaAppExtraEnv: { ...developmentConfiguration, PROJECT_ASSISTANT_API_URL: '' } })
 
   test('shows a persistent unavailable message and a retry action', async ({ orcaPage }) => {
-    await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await orcaPage.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     const alert = orcaPage.getByRole('alert')
     await expect(alert).toContainText('This feature is not available on the connected service yet.')
     await alert.getByRole('button', { name: 'Reload', exact: true }).click()
@@ -131,7 +131,7 @@ const accountTest = test.extend({
 accountTest(
   'guides registration and recovery after a delayed service response',
   async ({ orcaPage, electronApp }, info) => {
-    await orcaPage.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await orcaPage.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     const account = await openWorkspaceSignIn(orcaPage)
     await account.getByRole('button', { name: 'Create account', exact: true }).click()
     await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')
@@ -174,7 +174,7 @@ accountTest(
 accountTest(
   'returns to sign in when a workspace request rejects the current session',
   async ({ orcaPage: page, electronApp }, info) => {
-    await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     const account = await openWorkspaceSignIn(page)
     const signIn = async () => {
       await account.getByLabel('Email', { exact: true }).fill('desktop@example.test')

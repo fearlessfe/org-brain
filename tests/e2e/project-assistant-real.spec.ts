@@ -31,7 +31,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   expect(email).not.toBe('')
   expect(password).not.toBe('')
   const projectName = `Desktop MVP ${randomUUID().slice(0, 8)}`
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   const account = await openWorkspaceSignIn(page)
   await account.getByLabel('Email', { exact: true }).fill(email)
   await account.getByLabel('Password', { exact: true }).fill(password)
@@ -145,7 +145,7 @@ test('real project assistant desktop journey', async ({ orcaPage: page, electron
   await selectAssistantSection(page, 'Context')
   await expect(context.getByText(corrected, { exact: true })).toBeVisible()
   await page.reload()
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
   await selectAssistantSection(page, 'Plans')
   await plans.getByRole('button', { name: '客户端 MVP 验收方案', exact: true }).click()
@@ -163,7 +163,7 @@ test('keeps the project assistant session across an Electron restart', async ({}
   let launched = await session.launch()
   try {
     const page = launched.page
-    await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     await openWorkspaceSignIn(page)
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
@@ -171,7 +171,7 @@ test('keeps the project assistant session across an Electron restart', async ({}
     await expect(page.getByRole('button', { name: 'Switch workspace', exact: true })).toBeVisible()
     await session.close(launched.app)
     launched = await session.launch()
-    await launched.page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await launched.page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
     await expect(
       launched.page.getByRole('button', { name: 'Switch workspace', exact: true })
     ).toBeVisible()

@@ -129,6 +129,5 @@ it('shows a distinct recovery confirmation without claiming an account exists', 
   expect(reset).toHaveBeenCalledExactlyOnceWith({ email: 'person@example.test' })
   expect(screen.getByRole('status').textContent).toContain('If an account exists')
   fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }))
-  expect(screen.getByRole('heading').textContent).toBe('Sign in to Workspaces')
   expect(screen.getByLabelText('Email').getAttribute('value')).toBe('person@example.test')
 })

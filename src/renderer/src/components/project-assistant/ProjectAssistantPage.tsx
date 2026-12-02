@@ -1,3 +1,4 @@
+import { JieshengIntroduction } from './JieshengIntroduction'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
@@ -19,8 +20,9 @@ export default function ProjectAssistantPage() {
         </Button>
         <section className="mx-auto w-full max-w-md space-y-4 p-6">
           <h1 className="text-lg font-semibold">
-            {t('projectAssistant.signInTitle', 'Sign in to Workspaces')}
+            {t('projectAssistant.signInTitle', 'Sign in to Jiesheng')}
           </h1>
+          <JieshengIntroduction />
           <Button
             onClick={() => {
               const app = useAppStore.getState()

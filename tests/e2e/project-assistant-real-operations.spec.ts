@@ -45,7 +45,7 @@ test('manages context history, project archive and concurrent edits in two clien
 
   // A fresh project visit removes the history preview before editing current entries.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Switch workspace' })).toHaveText(projectName)
   await selectAssistantSection(page, 'Context')
   await context.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -107,6 +107,7 @@ test('manages context history, project archive and concurrent edits in two clien
 test('saves chat context, reviews a proposal, stops and explicitly retries generation', async ({
   orcaPage: page
 }, info) => {
+  // This flow waits for multiple live model responses, including a stopped and retried turn.
   test.setTimeout(900_000)
   await signInToProjectAssistant(page)
   await createAssistantWorkspace(page, `Desktop chat ${randomUUID().slice(0, 8)}`)

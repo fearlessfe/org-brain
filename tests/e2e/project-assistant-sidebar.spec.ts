@@ -139,8 +139,8 @@ test('opens recent workspace room history and creates rooms from the workspace p
     }
   )
 
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
-  const sidebar = page.getByRole('complementary', { name: 'Workspaces', exact: true })
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
+  const sidebar = page.getByRole('complementary', { name: 'Jiesheng', exact: true })
   const picker = sidebar.getByRole('button', { name: 'Switch workspace' })
   const rooms = sidebar.getByRole('navigation', { name: 'Conversations' })
   const agent = rooms.getByRole('button', { name: 'Cloud agent', exact: true })
@@ -230,7 +230,7 @@ test('opens recent workspace room history and creates rooms from the workspace p
   await expect(discussion).toHaveAttribute('aria-current', 'page')
   await expect(input).toBeEnabled()
   await page.getByRole('button', { name: 'Tasks', exact: true }).click()
-  await page.getByRole('button', { name: 'Workspaces', exact: true }).click()
+  await page.getByRole('button', { name: 'Jiesheng', exact: true }).click()
   await expect(discussion).toHaveAttribute('aria-current', 'page')
   const addRoom = sidebar.getByRole('button', { name: 'New room', exact: true })
   await addRoom.click()
