@@ -47,11 +47,25 @@ export function DeliveryInspectionDialog({
   disabled: boolean
 }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  const draftKey = `${version.planId}:${submission}`
+  const open =
+    state.openInspection?.planId === version.planId &&
+    state.openInspection?.submission === submission
   const [tried, setTried] = useState(false)
-  const [checks, setChecks] = useState(() =>
-    criteria.map((criterion) => ({ criterion, passed: false, note: '' }))
-  )
+  const storedDraft = state.inspectionDrafts[draftKey]
+  const checks =
+    storedDraft &&
+    storedDraft.length === criteria.length &&
+    storedDraft.every((item, index) => item.criterion === criteria[index])
+      ? storedDraft
+      : criteria.map((criterion) => ({ criterion, passed: false, note: '' }))
+  const updateChecks = (
+    updater: (
+      list: { criterion: string; passed: boolean; note: string }[]
+    ) => { criterion: string; passed: boolean; note: string }[]
+  ) => {
+    store.setInspectionDraft(draftKey, updater(checks))
+  }
   const review = t('projectAssistant.reviewDelivery', 'Review delivery')
   const event =
     events.find((item) => item.revision === submission) ??
@@ -70,19 +84,15 @@ export function DeliveryInspectionDialog({
         if (busy) {
           return
         }
-        setOpen(next)
+        store.setOpenInspection(next ? { planId: version.planId, submission } : null)
         if (next) {
           setTried(false)
           store.clearError()
-          setChecks((current) =>
-            current.length === criteria.length &&
-            current.every((item, index) => item.criterion === criteria[index])
-              ? current
-              : criteria.map((criterion) => ({ criterion, passed: false, note: '' }))
-          )
           if (!delivery) {
             void loadDelivery()
           }
+        } else {
+          store.clearError()
         }
       }}
     >
@@ -140,7 +150,8 @@ export function DeliveryInspectionDialog({
             }
             setTried(true)
             if (await act({ kind: 'inspect', submission, checks })) {
-              setOpen(false)
+              store.setInspectionDraft(draftKey, null)
+              store.setOpenInspection(null)
             }
           }}
         >
@@ -157,7 +168,7 @@ export function DeliveryInspectionDialog({
                 <Checkbox
                   checked={check.passed}
                   onCheckedChange={(passed) =>
-                    setChecks((list) =>
+                    updateChecks((list) =>
                       list.map((item, i) =>
                         i === index ? { ...item, passed: passed === true } : item
                       )
@@ -170,7 +181,7 @@ export function DeliveryInspectionDialog({
                 title={planWorkLabel('result')}
                 value={check.note}
                 set={(note) =>
-                  setChecks((list) =>
+                  updateChecks((list) =>
                     list.map((item, i) => (i === index ? { ...item, note } : item))
                   )
                 }

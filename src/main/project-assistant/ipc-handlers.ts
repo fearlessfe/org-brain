@@ -24,7 +24,14 @@ export function registerProjectAssistantIpc(input: {
 }) {
   const client = input.client
   const channels = PROJECT_ASSISTANT_IPC
-  const owners = new Map<number, { event: IpcMainInvokeEvent; cleanup(): void }>()
+  const owners = new Map<
+    number,
+    {
+      event: IpcMainInvokeEvent
+      cleanup(): void
+      onNavigate(details?: { isMainFrame?: boolean; isSameDocument?: boolean }): void
+    }
+  >()
   const watches = new Map<string, { owner: number; unsubscribe(): void }>()
   const pending = new Map<string, number>()
   const methods: Record<string, (raw: unknown) => Promise<unknown>> = client
@@ -116,7 +123,8 @@ export function registerProjectAssistantIpc(input: {
   function clearOwner(id: number) {
     const owner = owners.get(id)
     owner?.event.sender.removeListener('destroyed', owner.cleanup)
-    owner?.event.sender.removeListener('did-start-navigation', owner.cleanup)
+    owner?.event.sender.removeListener('render-process-gone', owner.cleanup)
+    owner?.event.sender.removeListener('did-start-navigation', owner.onNavigate)
     owners.delete(id)
     for (const [key, watch] of watches) {
       if (watch.owner === id) {
@@ -150,10 +158,17 @@ export function registerProjectAssistantIpc(input: {
     }
     if (!owners.has(event.sender.id)) {
       const cleanup = () => clearOwner(event.sender.id)
-      owners.set(event.sender.id, { event, cleanup })
+      const onNavigate = (details?: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
+        if (!details || (details.isMainFrame && !details.isSameDocument)) {
+          cleanup()
+        }
+      }
+      owners.set(event.sender.id, { event, cleanup, onNavigate })
       event.sender.on('destroyed', cleanup)
-      event.sender.on('did-start-navigation', cleanup)
+      event.sender.on('render-process-gone', cleanup)
+      event.sender.on('did-start-navigation', onNavigate)
     }
+    return client
   }
   input.ipcMain.handle(channels.invoke, async (event, name: unknown, raw: unknown) => {
     try {
@@ -169,6 +184,7 @@ export function registerProjectAssistantIpc(input: {
   function registerWatch<T>(
     channel: string,
     subscribe: (
+      client: ProjectAssistantClient,
       raw: unknown,
       listener: (value: Result<T>) => void
     ) => Promise<Result<{ unsubscribe(): void }>>,
@@ -176,10 +192,7 @@ export function registerProjectAssistantIpc(input: {
   ) {
     input.ipcMain.handle(channel, (event, raw: unknown) =>
       resultOf(async () => {
-        authorize(event)
-        if (!client) {
-          throw clientError('unsupported-capability', 'Project assistant is not configured')
-        }
+        const authorizedClient = authorize(event)
         const request = SubscriptionRequestSchema.parse(raw)
         const key = `${event.sender.id}:${request.subscriptionId}`
         if (watches.size + pending.size >= 64) {
@@ -191,7 +204,7 @@ export function registerProjectAssistantIpc(input: {
         pending.set(key, event.sender.id)
         let finished = false
         try {
-          const result = await subscribe(request.input, (value) => {
+          const result = await subscribe(authorizedClient, request.input, (value) => {
             if ((pending.has(key) || watches.has(key)) && permitted(event)) {
               event.sender.send(channels.event, {
                 subscriptionId: request.subscriptionId,
@@ -225,22 +238,12 @@ export function registerProjectAssistantIpc(input: {
   }
   registerWatch(
     channels.watchTurn,
-    (raw, listener) => {
-      if (!client) {
-        throw clientError('unsupported-capability', 'Project assistant is not configured')
-      }
-      return client.bridge.watchTurn(WatchTurnSchema.parse(raw), listener)
-    },
+    (client, raw, listener) => client.bridge.watchTurn(WatchTurnSchema.parse(raw), listener),
     isTerminalTurnEvent
   )
   registerWatch<ProjectChange>(
     channels.watchProject,
-    (raw, listener) => {
-      if (!client) {
-        throw clientError('unsupported-capability', 'Project assistant is not configured')
-      }
-      return client.bridge.watchProject(WatchProjectSchema.parse(raw), listener)
-    },
+    (client, raw, listener) => client.bridge.watchProject(WatchProjectSchema.parse(raw), listener),
     () => false
   )
   input.ipcMain.handle(channels.unwatch, (event, raw: unknown) =>

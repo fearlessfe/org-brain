@@ -7,14 +7,16 @@ import type { PoolClient } from 'pg'
 export async function officialMemoryStatus(
   client: PoolClient,
   projectId: string,
+  subject: string,
   codeGraph = false
 ) {
   const rows = await client.query(
     `SELECT c.id AS "conversationId",t.task_id,
       c.resource_id = 'project-assistant:workspace-agent:' || c.project_id::text AS workspace_agent FROM project_assistant.conversations c
+    JOIN project_assistant.visible_room_members reader ON reader.conversation_id=c.id AND reader.subject=$2
     LEFT JOIN project_assistant.tencent_proxy_tasks t ON t.conversation_id=c.id
     WHERE c.project_id=$1 ORDER BY c.id`,
-    [projectId]
+    [projectId, subject]
   )
   return OfficialMemoryStatusSchema.parse({
     protocol: 'orca-tencent-agent-memory-v1',

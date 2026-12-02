@@ -1,3 +1,4 @@
+import { workspaceRelayIssuer } from './authentication/workspace-relay-token.js'
 import { AssignmentRequestSchema, ResolveRequestSchema } from '@orca-cloud/relay-contract/director-messages'
 import { IdleRegionalRehomeRequestSchema, type IdleRegionalRehomeRequest, type IdleRegionalRehomeResult } from '@orca-cloud/relay-contract/idle-regional-rehome'
 import type { RegionCorrectionResponse } from '@orca-cloud/relay-contract/region-correction'
@@ -385,6 +386,9 @@ export function createRelayApp(
   })
 
   // Google Front End reserves /healthz. Report drain cap before isolation so an unsupported pace refuses without touching the cell.
+  if (config.workspaceIssuer) {
+    app.route('/', workspaceRelayIssuer(config.workspaceIssuer, config.authIssuer))
+  }
   app.get('/health', (context) =>
     context.json({
       ok: true,

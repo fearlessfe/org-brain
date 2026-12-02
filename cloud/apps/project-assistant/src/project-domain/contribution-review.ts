@@ -1,6 +1,9 @@
 import {
   ContributionReviewOperations as ops,
   type ContributionAction,
+  type ConversationId,
+  type RequestId,
+  type Result,
   type Identity,
   type MemberTarget,
   type OperationInput,
@@ -12,7 +15,7 @@ import type { AccountDirectory } from '../identity/account-directory.js'
 import type { Pool, PoolClient } from 'pg'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
-import { domainResult, fail, parseCommand } from './domain-error.js'
+import { DomainError, domainResult, fail, parseCommand } from './domain-error.js'
 import { requirePlan } from './plans.js'
 import { requireConversation, requireProject } from './project-access.js'
 import { activeRoomMembers, grantRoomMember, readPlanRoles, requirePlanRoom } from './plan-roles.js'
@@ -22,7 +25,7 @@ import {
   pendingDrafts,
   visibleReview
 } from './contribution-evidence.js'
-import { withOperationReceipt } from './operation-receipts.js'
+import { readOperationReceipt, withOperationReceipt } from './operation-receipts.js'
 
 type Args<N extends keyof typeof ops> = { identity: Identity; input: OperationInput<N> }
 type Scope = {
@@ -31,9 +34,10 @@ type Scope = {
 }
 
 async function scopeOf(client: PoolClient, identity: Identity, scope: Scope, write = false) {
-  const plan = await requirePlan({ client, identity, planId: scope.planId })
+  const lock = write ? 'exclusive' : 'shared'
+  const plan = await requirePlan({ client, identity, planId: scope.planId, lock })
   if (plan.projectId !== scope.projectId) fail('not-found')
-  const project = await requireProject({ client, identity, projectId: plan.projectId, write })
+  const project = await requireProject({ client, identity, projectId: plan.projectId, write, lock })
   const roomId = await requirePlanRoom(client, plan.id, plan.currentVersion, identity.subject)
   const roles = await readPlanRoles(client, plan.id, project.owner)
   return {
@@ -158,10 +162,9 @@ async function expireExecutorAccess(
     [projectId, subject, planId ?? null]
   )
 }
-async function resolveInvite(target: MemberTarget, directory?: AccountDirectory) {
-  if ('subject' in target) return target.subject
+async function resolveInvite(email: string, directory?: Pick<AccountDirectory, 'findByEmail'>) {
   if (!directory) fail('unsupported-capability')
-  const subject = await directory.findByEmail(target.email)
+  const subject = await directory.findByEmail(email)
   if (!subject) fail('not-found')
   return subject
 }
@@ -169,8 +172,7 @@ async function prepareWrite(
   client: PoolClient,
   identity: Identity,
   access: Access,
-  action: ContributionAction,
-  directory?: AccountDirectory
+  action: Exclude<ContributionAction, { kind: 'add-member' | 'add-member-by-email' }>
 ) {
   if (action.kind === 'confirm-drafts') {
     if (![access.owner, access.reviewer].includes(identity.subject)) fail('not-found')
@@ -201,14 +203,6 @@ async function prepareWrite(
   if (action.kind === 'dispute' || action.kind === 'resolve')
     return revisionWrite(client, identity, access, action)
   if (identity.subject !== access.owner) fail('not-found')
-  if (action.kind === 'add-member' || action.kind === 'add-member-by-email')
-    return async () =>
-      grantRoomMember(
-        client,
-        access.projectId,
-        access.roomId,
-        await resolveInvite(action, directory)
-      )
   if (action.kind === 'revoke-member') {
     if (action.subject === access.owner) fail('invalid-input')
     return async () => {
@@ -241,42 +235,77 @@ async function prepareWrite(
 
 export function createContributionDomain(
   pool: Pool,
-  directory?: AccountDirectory,
+  directory?: Pick<AccountDirectory, 'findByEmail'>,
   modelEnabled = true
 ) {
   function transact<T>(run: (client: PoolClient) => Promise<T>) {
     return domainResult(() => domainTransaction(pool, run))
   }
-  return {
-    shareProjectRoom: ({ identity, input: raw }: Args<'shareProjectRoom'>) =>
-      transact(async (client) => {
-        const input = parseCommand(ops.shareProjectRoom.input, raw)
+  async function invite(
+    identity: Identity,
+    command: (Scope | { projectId: ProjectId; conversationId: ConversationId }) & {
+      requestId: RequestId
+    },
+    target: MemberTarget
+  ) {
+    const roomShare = 'conversationId' in command
+    const receipt = {
+      subject: identity.subject,
+      requestId: command.requestId,
+      payload: command,
+      operation: roomShare ? 'shareProjectRoom' : 'updateContributionReview',
+      response: ops.shareProjectRoom.output,
+      authorizeReplay: async () => {}
+    }
+    async function authorizedRoom(client: PoolClient) {
+      if ('conversationId' in command) {
         const { project } = await requireConversation({
           client,
           identity,
-          conversationId: input.conversationId,
+          conversationId: command.conversationId,
           write: true
         })
-        if (project.id !== input.projectId || project.owner !== identity.subject) fail('not-found')
+        if (project.id !== command.projectId || identity.subject !== project.owner)
+          fail('not-found')
+        return command.conversationId
+      }
+      const access = await scopeOf(client, identity, command, true)
+      if (access.owner !== identity.subject) fail('not-found')
+      return access.roomId
+    }
+    async function write(resolution: Result<Subject>, expectedRoom?: ConversationId) {
+      return domainTransaction(pool, async (client) => {
+        const roomId = await authorizedRoom(client)
         return withOperationReceipt({
+          ...receipt,
           client,
-          subject: identity.subject,
-          requestId: input.requestId,
-          operation: 'shareProjectRoom',
-          payload: input,
-          response: ops.shareProjectRoom.output,
-          authorizeReplay: async () => {},
           execute: async () => {
-            await grantRoomMember(
+            if (expectedRoom && expectedRoom !== roomId) fail('version-conflict')
+            if (resolution.kind === 'error') throw new DomainError(resolution.error)
+            await grantRoomMember(client, command.projectId, roomId, resolution.value)
+            await recordProjectChange({
               client,
-              project.id,
-              input.conversationId,
-              await resolveInvite(input, directory)
-            )
-            await recordProjectChange({ client, projectId: project.id, kind: 'conversation' })
+              projectId: command.projectId,
+              kind: roomShare ? 'conversation' : 'plan'
+            })
             return { ok: true }
           }
         })
+      })
+    }
+    if ('subject' in target) return write({ kind: 'ok', value: target.subject })
+    const { roomId, previous } = await domainTransaction(pool, async (client) => {
+      const roomId = await authorizedRoom(client)
+      return { roomId, previous: await readOperationReceipt({ ...receipt, client }) }
+    })
+    if (previous) return previous.value
+    return write(await domainResult(() => resolveInvite(target.email, directory)), roomId)
+  }
+  return {
+    shareProjectRoom: ({ identity, input: raw }: Args<'shareProjectRoom'>) =>
+      domainResult(async () => {
+        const input = parseCommand(ops.shareProjectRoom.input, raw)
+        return invite(identity, input, input)
       }),
     getContributionReview: ({ identity, input: raw }: Args<'getContributionReview'>) =>
       transact(async (client) => {
@@ -325,23 +354,28 @@ export function createContributionDomain(
         })
       }),
     updateContributionReview: ({ identity, input: raw }: Args<'updateContributionReview'>) =>
-      transact(async (client) => {
+      domainResult(async () => {
         const input = parseCommand(ops.updateContributionReview.input, raw)
-        const access = await scopeOf(client, identity, input, true)
-        const write = await prepareWrite(client, identity, access, input.action, directory)
-        return withOperationReceipt({
-          client,
-          subject: identity.subject,
-          requestId: input.requestId,
-          operation: 'updateContributionReview',
-          payload: input,
-          response: ops.updateContributionReview.output,
-          authorizeReplay: async () => {},
-          execute: async () => {
-            await write()
-            await recordProjectChange({ client, projectId: access.projectId, kind: 'plan' })
-            return { ok: true }
-          }
+        const action = input.action
+        if (action.kind === 'add-member' || action.kind === 'add-member-by-email')
+          return invite(identity, input, action)
+        return domainTransaction(pool, async (client) => {
+          const access = await scopeOf(client, identity, input, true)
+          const write = await prepareWrite(client, identity, access, action)
+          return withOperationReceipt({
+            client,
+            subject: identity.subject,
+            requestId: input.requestId,
+            operation: 'updateContributionReview',
+            payload: input,
+            response: ops.updateContributionReview.output,
+            authorizeReplay: async () => {},
+            execute: async () => {
+              await write()
+              await recordProjectChange({ client, projectId: access.projectId, kind: 'plan' })
+              return { ok: true }
+            }
+          })
         })
       }),
     listContributionHistory: ({ identity, input: raw }: Args<'listContributionHistory'>) =>

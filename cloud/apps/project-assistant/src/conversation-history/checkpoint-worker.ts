@@ -74,7 +74,8 @@ export function createCheckpointWorker(options: {
       const row = await client.query<Record<string, unknown>>(
         `UPDATE project_assistant.conversation_checkpoint_state SET worker_id=$2,generation=generation+1,
          lease_until=clock_timestamp()+$3::int*interval '1 millisecond'
-         WHERE conversation_id=$1 AND requested AND (lease_until IS NULL OR lease_until<=clock_timestamp()) RETURNING epoch,cursor,generation`,
+         WHERE conversation_id=$1 AND requested AND next_attempt_at<=clock_timestamp()
+         AND (lease_until IS NULL OR lease_until<=clock_timestamp()) RETURNING epoch,cursor,generation`,
         [selected.conversationId, workerId, leaseMs]
       )
       if (!row.rows[0]) return null
@@ -165,7 +166,7 @@ export function createCheckpointWorker(options: {
         await client.query(
           `UPDATE project_assistant.conversation_checkpoint_state SET cursor=$2,checkpoint_id=$3,worker_id=NULL,lease_until=NULL,
            requested=EXISTS(SELECT 1 FROM project_assistant.conversation_completion_events WHERE conversation_id=$1 AND valid AND id>$2),
-           urgent=false,next_attempt_at=clock_timestamp() WHERE conversation_id=$1`,
+           consecutive_failures=0,urgent=false,next_attempt_at=clock_timestamp() WHERE conversation_id=$1`,
           [selected.conversationId, last.id, checkpoint.id]
         )
         return true
@@ -173,7 +174,9 @@ export function createCheckpointWorker(options: {
     } catch {
       await options.pool.query(
         `UPDATE project_assistant.conversation_checkpoint_state
-        SET worker_id=NULL,lease_until=NULL,next_attempt_at=clock_timestamp()+interval '10 seconds'
+        SET worker_id=NULL,lease_until=NULL,
+        requested=consecutive_failures<4,consecutive_failures=(consecutive_failures+1)%5,
+        next_attempt_at=clock_timestamp()+interval '10 seconds'*(consecutive_failures+1)
         WHERE conversation_id=$1 AND worker_id=$2 AND generation=$3`,
         [selected.conversationId, workerId, claimed.generation]
       )

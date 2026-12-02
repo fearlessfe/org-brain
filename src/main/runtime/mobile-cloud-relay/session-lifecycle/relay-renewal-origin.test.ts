@@ -194,3 +194,19 @@ describe('relay token renewal without an authOrigin', () => {
     expect(auth.relayTokenUrls).toEqual([PRIMARY_TOKEN_URL, PRIMARY_TOKEN_URL, PRIMARY_TOKEN_URL])
   })
 })
+
+it('keeps Workspace access tokens on the configured issuer during renewal', async () => {
+  const auth = fakeAuth({})
+  await renewRelayAuthorization(
+    {
+      authConfig: { ...authConfig, workspace: true },
+      keypair,
+      isCurrent: () => true,
+      refreshAccessToken: auth.refreshAccessToken,
+      fetch: auth.fetch
+    },
+    FRONT_DOOR
+  )
+  expect(auth.refreshes).toEqual([undefined])
+  expect(auth.relayTokenUrls).toEqual([PRIMARY_TOKEN_URL])
+})

@@ -1,4 +1,5 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { unrefTimer } from '../../shared/timers/unref-timer'
+import { delayUnlessAborted } from '../../shared/concurrency/abort-aware-delay'
 import {
   API_PREFIX,
   OperationSchemas,
@@ -36,7 +37,7 @@ async function readFrames(
         idle = true
         void reader.cancel().catch(() => undefined)
       }, 30_000)
-      deadline.unref()
+      unrefTimer(deadline)
       const chunk = await reader.read().finally(() => clearTimeout(deadline))
       if (idle) {
         // A silent connection says nothing about generation; replay the same persisted cursor.
@@ -186,7 +187,8 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
           if (++retries > 3) {
             throw clientError('service-unavailable', 'Event stream disconnected', true)
           }
-          await delay(250 * retries, undefined, { signal })
+          await delayUnlessAborted(250 * retries, signal)
+          signal.throwIfAborted()
         }
       }
       void consume().catch((error: unknown) => {

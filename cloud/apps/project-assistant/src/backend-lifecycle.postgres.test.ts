@@ -3,21 +3,18 @@ import { describe, expect, it } from 'vitest'
 import {
   API_PREFIX,
   CapabilitiesSchema,
-  IdentitySchema,
   OperationSchemas
 } from '@orca-cloud/project-assistant-contract'
 import { createTestDatabase } from '../test-support/project-database.js'
 import {
   createBackendHttpFixture,
   fixtureEnvironment,
-  fixtureIssuer,
   fixtureToken
 } from '../test-support/backend-http-fixture.js'
 import { applyMigrations } from './postgres/apply-migrations.js'
 import { migrations } from './postgres/migrations.js'
 import { loadConfig } from './config.js'
 import { startServer } from './server.js'
-import { createProjectDomain } from './project-domain/project-domain.js'
 
 describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'production backend migration and lifecycle',
@@ -36,19 +33,15 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           (await database.pool.query('SELECT version FROM public.project_assistant_migrations'))
             .rows
         ).toEqual([{ version: 1 }])
-        const identity = IdentitySchema.parse({
-          kind: 'project-assistant-user',
-          issuer: fixtureIssuer,
-          subject
-        })
-        const created = await createProjectDomain({
-          pool: database.applicationPool,
-          assertProjectCanArchive: async () => {}
-        }).createProject({
-          identity,
-          input: { name: 'Preserved from version one', requestId: randomUUID() }
-        })
-        if (created.kind !== 'ok') throw new Error('Fixture project failed')
+        const projectId = randomUUID()
+        await database.pool.query(
+          `WITH original AS (
+             INSERT INTO project_assistant.projects(id, owner_subject, name) VALUES ($1, $2, $3)
+             RETURNING id, owner_subject
+           ) INSERT INTO project_assistant.project_members(project_id, subject, role)
+             SELECT id, owner_subject, 'owner' FROM original`,
+          [projectId, subject, 'Preserved from version one']
+        )
         await applyMigrations(database.pool, migrations)
         await database.grantRuntime()
         await applyMigrations(database.pool, migrations)
@@ -68,18 +61,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const listed = OperationSchemas.listProjects.output.parse(
           (await call('listProjects', {})).body
         )
-        expect(listed.items).toMatchObject([
-          { id: created.value.id, name: 'Preserved from version one' }
-        ])
+        expect(listed.items).toMatchObject([{ id: projectId, name: 'Preserved from version one' }])
         expect(
           OperationSchemas.getContext.output.parse(
-            (await call('getContext', { projectId: created.value.id })).body
+            (await call('getContext', { projectId: projectId })).body
           )
         ).toMatchObject({ version: 0, entries: [] })
         const conversation = OperationSchemas.createConversation.output.parse(
           (
             await call('createConversation', {
-              projectId: created.value.id,
+              projectId: projectId,
               requestId: randomUUID(),
               title: 'Disabled model'
             })
@@ -128,31 +119,53 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       }
     }, 10000)
 
-    it('stops the HTTP listener and sibling workers when a background loop fails', async () => {
+    it('serves reads during a worker outage and resumes queued generation after recovery', async () => {
       const fixture = await createBackendHttpFixture()
       try {
         await fixture.database.pool.query(
           'ALTER TABLE project_assistant.generation_attempts RENAME TO unavailable_attempts'
         )
-        await expect.poll(() => fixture.service.server.listening, { timeout: 5000 }).toBe(false)
-        await fixture.service.stop()
-        expect(fixture.didWorkerFail()).toBe(true)
-        const role = new URL(fixture.database.runtimeUrl).username
-        // pool.end() initiates client disconnects before PostgreSQL removes their activity rows.
+        await expect.poll(fixture.didWorkerFail, { timeout: 5000 }).toBe(true)
+        expect((await fixture.call('listProjects', {})).status).toBe(200)
+        await fixture.database.pool.query(
+          'ALTER TABLE project_assistant.unavailable_attempts RENAME TO generation_attempts'
+        )
+        const project = OperationSchemas.createProject.output.parse(
+          (
+            await fixture.call('createProject', {
+              name: 'Worker recovery',
+              requestId: randomUUID()
+            })
+          ).body
+        )
+        const room = OperationSchemas.createConversation.output.parse(
+          (
+            await fixture.call('createConversation', {
+              projectId: project.id,
+              title: 'Recovered room',
+              requestId: randomUUID()
+            })
+          ).body
+        )
+        const turn = OperationSchemas.submitTurn.output.parse(
+          (
+            await fixture.call('submitTurn', {
+              conversationId: room.id,
+              text: 'Continue after recovery',
+              mode: { kind: 'chat' },
+              requestId: randomUUID()
+            })
+          ).body
+        )
         await expect
           .poll(
             async () =>
-              Number(
-                (
-                  await fixture.database.pool.query(
-                    'SELECT count(*) FROM pg_stat_activity WHERE usename=$1',
-                    [role]
-                  )
-                ).rows[0]?.count
-              ),
-            { timeout: 5000 }
+              OperationSchemas.getTurn.output.parse(
+                (await fixture.call('getTurn', { turnId: turn.id })).body
+              ).attempt.state.kind,
+            { timeout: 10_000 }
           )
-          .toBe(0)
+          .toBe('completed')
       } finally {
         await fixture.close()
       }

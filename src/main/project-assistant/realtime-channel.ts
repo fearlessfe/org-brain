@@ -2,7 +2,7 @@ import WebSocket from 'ws'
 import { z } from 'zod'
 import { ProjectChangeSchema, type ProjectId } from '@orca-cloud/project-assistant-contract'
 import { clientError } from './client-protocol'
-import type { ClientConfig } from './client-config'
+import type { WorkspaceConnection } from './client-config'
 
 const FrameSchema = z.object({
   topic: z.string(),
@@ -21,7 +21,7 @@ const BroadcastSchema = z.object({
 })
 
 export function openPrivateProjectChannel(input: {
-  config: ClientConfig
+  config: WorkspaceConnection
   projectId: ProjectId
   token: string
   signal: AbortSignal
@@ -29,6 +29,9 @@ export function openPrivateProjectChannel(input: {
 }) {
   if (!input.config.realtimeUrl) {
     throw clientError('unsupported-capability', 'Project notifications are not configured')
+  }
+  if (input.signal.aborted) {
+    throw clientError('cancelled', 'Project subscription cancelled')
   }
   const url = new URL(`${input.config.realtimeUrl}/websocket`)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -46,6 +49,7 @@ export function openPrivateProjectChannel(input: {
   let pendingHeartbeat: string | undefined
   let currentToken = input.token
   const timeout = setTimeout(() => socket.terminate(), input.config.timeoutMs)
+  timeout.unref()
   const close = () => socket.terminate()
   input.signal.addEventListener('abort', close, { once: true })
   if (input.signal.aborted) {
@@ -147,9 +151,12 @@ export function openPrivateProjectChannel(input: {
             close
           })
         } else if (frame.event === 'broadcast' && joined) {
-          const payload = BroadcastSchema.parse(frame.payload)
-          const change = ProjectChangeSchema.parse(payload.payload)
-          if (change.projectId !== input.projectId) {
+          const payload = BroadcastSchema.safeParse(frame.payload)
+          if (!payload.success) {
+            return
+          }
+          const change = ProjectChangeSchema.safeParse(payload.data.payload)
+          if (change.success && change.data.projectId !== input.projectId) {
             throw new Error('Notification scope mismatch')
           }
           input.wake()

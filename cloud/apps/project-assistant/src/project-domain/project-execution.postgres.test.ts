@@ -137,7 +137,12 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const firstContext = await ctx()
         expect(firstContext.status).toBe(200)
         const dispatched = JSON.parse((await firstContext.json()).result.content[0].text)
-        expect(dispatched.checkout).toEqual({ repositoryUrl, branch: 'release/edge' })
+        expect(dispatched).not.toHaveProperty('checkout')
+        const manual = OperationSchemas.connectExecutionAgent.output.parse(
+          (await f.call('connectExecutionAgent', { planId: plan.id, expectedRevision: revision })).body
+        )
+        const manualContext = await (await ctx(manual.token)).json()
+        expect(JSON.parse(manualContext.result.content[0].text)).not.toHaveProperty('checkout')
         expect(dispatched).not.toHaveProperty('rework')
         expect((await hostCall({ kind: 'poll', workerId: randomUUID() })).status).toBe(404)
         expect(await (await hostCall({ kind: 'poll' })).json()).toEqual(a)
@@ -268,10 +273,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(retry.job.start).toEqual({ kind: 'worktree', runId })
         expect(retry.job.runId).not.toBe(runId)
         const returnedContext = await (await ctx(retry.job.contextToken)).json()
-        expect(JSON.parse(returnedContext.result.content[0].text).checkout).toEqual({
-          repositoryUrl,
-          branch: 'release/edge'
-        })
+        expect(JSON.parse(returnedContext.result.content[0].text)).not.toHaveProperty('checkout')
         expect(JSON.parse(returnedContext.result.content[0].text).rework).toEqual({
           submission: submitted.revision,
           artifact: result.artifact,

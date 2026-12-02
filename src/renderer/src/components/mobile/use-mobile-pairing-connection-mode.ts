@@ -1,3 +1,4 @@
+import { useMobileRelayStatus } from './use-mobile-relay-status'
 import { useState } from 'react'
 import { useAppStore } from '@/store'
 import { useOrcaTeamFeatureBlocked } from '@/lib/orca-team-policy'
@@ -10,10 +11,13 @@ import {
 /** Resolve persisted mode and sign-in consistently across MobilePage and MobilePane. */
 export function useMobilePairingConnectionMode(): [
   MobilePairingConnectionMode,
-  React.Dispatch<React.SetStateAction<MobilePairingConnectionMode>>
+  React.Dispatch<React.SetStateAction<MobilePairingConnectionMode>>,
+  boolean
 ] {
   const savedConnectionMode = useAppStore((s) => s.settings?.mobilePairingConnectionMode)
-  const signedIn = useAppStore((s) => s.orcaProfileAuthStatus?.state === 'connected')
+  const { workspaceSignedIn } = useMobileRelayStatus()
+  const cloudSignedIn = useAppStore((s) => s.orcaProfileAuthStatus?.state === 'connected')
+  const signedIn = workspaceSignedIn ?? cloudSignedIn
   const relayBlocked = useOrcaTeamFeatureBlocked(ORCA_CLOUD_TEAM_POLICY_FLAGS.mobileRelay)
   const [connectionMode, setConnectionMode] = useState<MobilePairingConnectionMode>(() =>
     resolveMobilePairingConnectionMode(savedConnectionMode, { signedIn })
@@ -26,5 +30,5 @@ export function useMobilePairingConnectionMode(): [
     setResolvedFrom({ savedConnectionMode, signedIn })
     setConnectionMode(resolveMobilePairingConnectionMode(savedConnectionMode, { signedIn }))
   }
-  return [relayBlocked ? 'local-only' : connectionMode, setConnectionMode]
+  return [relayBlocked ? 'local-only' : connectionMode, setConnectionMode, signedIn]
 }

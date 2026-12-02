@@ -20,7 +20,12 @@ export function createOfficialMemoryControl(options: { pool: Pool; codeGraph?: b
             identity: input.identity,
             projectId: ProjectIdSchema.parse(input.projectId)
           })
-          return officialMemoryStatus(client, input.projectId, options.codeGraph)
+          return officialMemoryStatus(
+            client,
+            input.projectId,
+            input.identity.subject,
+            options.codeGraph
+          )
         })
       )
     },

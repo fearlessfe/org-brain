@@ -121,11 +121,10 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     )
   }
   const loadProposals = (more = false) => {
-    const projectId = get().projectId
+    const { projectId, proposals: previous } = get()
     if (!projectId) {
       return Promise.resolve()
     }
-    const previous = get().proposals
     const page = more && previous.kind === 'ready' ? previous.value : null
     return read(
       'proposals',
@@ -151,11 +150,10 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
   const { loadPlanVersions, readPlanVersion, loadPlanVersion } =
     createAssistantPlanVersions(runtime)
   const loadPlans = (more = false) => {
-    const projectId = get().projectId
+    const { projectId, plans: previous } = get()
     if (!projectId) {
       return Promise.resolve()
     }
-    const previous = get().plans
     const page = more && previous.kind === 'ready' ? previous.value : null
     return read(
       'plans',
@@ -205,7 +203,9 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadPlans,
     loadConversations,
     loadMessages,
-    loadMemoryStatus
+    loadMemoryStatus,
+    loadExecutionHosts: teamWork.loadExecutionHosts,
+    loadReviews: teamWork.loadReviews
   })
   const selectProject = async (projectId: ProjectId) => {
     recent.record(projectId)
@@ -221,6 +221,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       projectId,
       selectedProject,
       conversationId: null,
+      activeTab: 'chat',
       conversations: { kind: 'idle' },
       messages: { kind: 'idle' },
       messageHistory: 'latest',
@@ -239,6 +240,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       planExecution: { kind: 'idle' },
       planVersion: { kind: 'idle' },
       planSelection: null,
+      openInspection: null,
+      inspectionDrafts: {},
       source: { kind: 'idle' },
       snapshot: { kind: 'idle' },
       turn: null,
@@ -261,6 +264,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     runtime.close('turn')
     set({
       conversationId,
+      activeTab: 'chat',
+      openInspection: null,
       messages: { kind: 'idle' },
       messageHistory: 'latest',
       turn: null,

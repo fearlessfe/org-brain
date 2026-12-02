@@ -1,10 +1,10 @@
 import { createInterface } from 'node:readline/promises'
 import { spawnProcess } from '@orca/process-host'
-import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
+import { forceTerminateProcessTree } from '@orca/process-host/process-tree-termination'
 import { z } from 'zod'
 import { AcpJsonRpcPeer } from '../main/acp/transport/acp-json-rpc-peer'
 import { AcpRpcError } from '../main/acp/transport/acp-errors'
-import type { TaskConnection } from './project-execution-agent'
+import { resolveExecutionAgentCommand } from './project-execution-agent'
 
 const readPermissions = new Set([
   'mcp__orca_task__get_task_context',
@@ -14,17 +14,15 @@ const readPermissions = new Set([
 
 export async function runKimiTask(
   cwd: string,
-  connection: TaskConnection,
+  endpoint: string,
   prompt: string,
   unattended?: { onText: (text: string) => void }
 ) {
-  const env = { ...process.env }
-  delete env.ELECTRON_RUN_AS_NODE
   const child = spawnProcess({
-    program: await resolveCliCommandAsync('kimi'),
+    ...(await resolveExecutionAgentCommand('kimi')),
     args: ['acp'],
     cwd,
-    env,
+    detached: !unattended && process.platform !== 'win32',
     stdio: 'pipe'
   })
   const terminal = unattended
@@ -83,6 +81,12 @@ export async function runKimiTask(
     }
   })
   child.once('error', (error) => peer.close(error))
+  let stopping: Promise<boolean> | undefined
+  const stopInteractive = () => (stopping ??= forceTerminateProcessTree(child).catch(() => false))
+  if (!unattended) {
+    process.once('SIGINT', stopInteractive)
+    process.once('SIGTERM', stopInteractive)
+  }
   try {
     const init = await peer.request('initialize', {
       protocolVersion: 1,
@@ -116,8 +120,8 @@ export async function runKimiTask(
             {
               type: 'http',
               name: 'orca_task',
-              url: connection.endpoint,
-              headers: [{ name: 'Authorization', value: `Bearer ${connection.token}` }]
+              url: endpoint,
+              headers: []
             }
           ]
         })
@@ -142,6 +146,13 @@ export async function runKimiTask(
     terminal?.close()
     peer.close()
     child.stdin.end()
-    child.kill()
+    if (unattended) {
+      // The worker owns this whole process group. End ACP promptly so it can publish the receipt.
+      child.kill('SIGKILL')
+    } else {
+      process.off('SIGINT', stopInteractive)
+      process.off('SIGTERM', stopInteractive)
+      await stopInteractive()
+    }
   }
 }

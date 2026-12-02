@@ -1,4 +1,5 @@
 // The cloud relay on any host: the desktop app, Electron `orca serve` and orcad.
+import type { readRelayAuthContext } from './authentication/relay-auth-context'
 import { getOrcaCloudAuthConfig } from '../../orca-profiles/cloud-auth/profile-cloud-auth-config'
 import { onTeamFeatureBlockChanged } from '../../orca-profiles/cloud-auth/active-team-capabilities'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../../shared/orca-profiles/orca-cloud-team-policy'
@@ -9,6 +10,7 @@ import { DesktopRelayService } from './desktop-relay-service'
 import { createDesktopRelayServiceInstaller } from './desktop-relay-service-installer'
 
 export type RelayHostOptions = {
+  workspace?: { origin: string; readContext: () => ReturnType<typeof readRelayAuthContext> }
   runtimeRpc: OrcaRuntimeRpcServer
   /** This host's own data folder, so the relay serves its own Orca account and keys. */
   userDataPath: string
@@ -42,6 +44,17 @@ export function installRelayHost(options: RelayHostOptions): RelayHost {
     whenNetworkReady: options.whenNetworkReady,
     isFenced: options.isFenced,
     create: () => {
+      if (options.workspace) {
+        return new DesktopRelayService({
+          ...options,
+          authConfig: {
+            workspace: true,
+            relayDirectorUrl: options.workspace.origin,
+            relayTokenEndpoint: `${options.workspace.origin}/v1/desktop/auth/relay-token`
+          },
+          readContext: options.workspace.readContext
+        })
+      }
       const cloudAuth = getOrcaCloudAuthConfig()
       return cloudAuth.configured
         ? new DesktopRelayService({

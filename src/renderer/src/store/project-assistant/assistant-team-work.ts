@@ -185,12 +185,15 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     await read(
       'reviewMessages',
       async () => {
-        const result = await bridge.listMessages({
+        const base = {
           conversationId: roomId,
           limit: 50,
-          direction: 'latest',
           cursor: page?.nextCursor ?? undefined
-        })
+        }
+        let result = await bridge.listMessages({ ...base, direction: 'latest' })
+        if (result.kind === 'error' && result.error.code === 'invalid-input') {
+          result = await bridge.listMessages(base)
+        }
         if (result.kind === 'error') {
           return result
         }

@@ -209,13 +209,15 @@ export function createOpenCombinedDiff(
       const contentOwner = editorOpenOwner(get(), worktreeId, options)
       const commitCompare = toCommitCompareSnapshot(compare, subject, message)
       const id = qualifyEditorContentId(
-        `${worktreeId}::all-diffs::commit::${commitCompare.commitOid}`,
+        `${worktreeId}::all-diffs::commit::${commitCompare.commitOid}${compare.rangeBaseOid ? `::base::${compare.rangeBaseOid}` : ''}`,
         contentOwner.runtimeEnvironmentId,
         contentOwner.operationProvenance?.generation.route.executionHostId ?? undefined
       )
-      const label = subject
-        ? `Commit ${commitCompare.compareRef}: ${subject}`
-        : `Commit ${commitCompare.compareRef}`
+      const label = compare.rangeBaseOid
+        ? `Delivery (${compare.baseRef} → ${compare.compareRef})`
+        : subject
+          ? `Commit ${commitCompare.compareRef}: ${subject}`
+          : `Commit ${commitCompare.compareRef}`
       const placementId = options?.placementWorkspaceId ?? worktreeId
       const intent = editorPlacementIntent(get, placementId)
       const groupId = resolveEditorOpenTargetGroupId(get(), placementId, options?.targetGroupId)

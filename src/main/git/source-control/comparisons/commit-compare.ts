@@ -12,7 +12,8 @@ import { resolveRefOid } from './compare-ref-oids'
 export async function getCommitCompare(
   worktreePath: string,
   commitId: string,
-  options: GitRuntimeOptions = {}
+  options: GitRuntimeOptions = {},
+  baseOid?: string
 ): Promise<GitCommitCompareResult> {
   let commitOid = ''
   try {
@@ -42,17 +43,20 @@ export async function getCommitCompare(
   }
 
   try {
-    const { stdout } = await gitExecFileAsync(
-      ['rev-list', '--parents', '-n', '1', commitOid],
-      gitOptionsForWorktree(worktreePath, options)
-    )
-    const firstParent = parseGitRevListFirstParentOid(stdout)
-    summary.parentOid = firstParent
-    summary.baseRef = firstParent ? firstParent.slice(0, 7) : 'empty tree'
+    if (baseOid) {
+      summary.parentOid = await resolveRefOid(worktreePath, `${baseOid}^{commit}`, options)
+    } else {
+      const { stdout } = await gitExecFileAsync(
+        ['rev-list', '--parents', '-n', '1', commitOid],
+        gitOptionsForWorktree(worktreePath, options)
+      )
+      summary.parentOid = parseGitRevListFirstParentOid(stdout)
+    }
+    summary.baseRef = summary.parentOid?.slice(0, 7) ?? 'empty tree'
 
     const entries = await loadCommitChanges(worktreePath, summary.parentOid, commitOid, options)
     summary.changedFiles = entries.length
-    return { summary, entries }
+    return { summary: baseOid ? { ...summary, rangeBaseOid: baseOid } : summary, entries }
   } catch (error) {
     return {
       summary: {

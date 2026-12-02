@@ -38,11 +38,7 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
       : undefined
   const defaults = configuration && canDispatch && (
     <CheckoutDefaultsEditor
-      key={
-        version.planId +
-        JSON.stringify(configuration.effective) +
-        JSON.stringify(configuration.plan)
-      }
+      key={version.planId}
       saved={configuration.plan}
       effective={configuration.effective}
       candidates={configuration.candidates}

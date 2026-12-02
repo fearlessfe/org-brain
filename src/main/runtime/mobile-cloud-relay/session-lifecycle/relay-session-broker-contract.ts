@@ -22,7 +22,9 @@ export type RelayAccessTokenRefresh =
   | { accessToken: null; hostCloseReason?: RelayHostCloseReason }
 
 export type RelaySessionBrokerOptions = {
-  authConfig: OrcaCloudAuthConfig
+  authConfig: Pick<OrcaCloudAuthConfig, 'relayDirectorUrl' | 'relayTokenEndpoint'> & {
+    workspace?: true
+  }
   accessToken: string
   identity: RelayIdentity
   keypair: E2EEKeypair

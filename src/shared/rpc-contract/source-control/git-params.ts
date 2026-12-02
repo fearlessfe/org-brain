@@ -85,7 +85,8 @@ export const GitCommitCompare = WorktreeSelector.extend({
   commitId: z
     .unknown()
     .transform((v) => (typeof v === 'string' ? v : ''))
-    .pipe(FullGitObjectId)
+    .pipe(FullGitObjectId),
+  baseOid: FullGitObjectId.optional()
 })
 
 export const GitSequencer = WorktreeSelector.extend({

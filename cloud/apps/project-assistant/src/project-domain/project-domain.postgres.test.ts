@@ -11,6 +11,7 @@ import { createProjectDomainRoutes } from '../http/project-domain-routes.js'
 import { createTestDatabase } from '../../test-support/project-database.js'
 import { createProjectDomain } from './project-domain.js'
 import { fail } from './domain-error.js'
+import { listConversations } from './conversations.js'
 
 const identity = IdentitySchema.parse({
   kind: 'project-assistant-user',
@@ -46,6 +47,30 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
     })
     const create = (name: string) =>
       domain.createProject({ identity, input: { requestId: requestId(), name } }).then(ok)
+
+    it('allows project readers to overlap while a membership change still requires exclusive access', async () => {
+      const project = await create('Concurrent readers')
+      const first = await database.applicationPool.connect()
+      const second = await database.applicationPool.connect()
+      try {
+        await first.query('BEGIN')
+        await second.query('BEGIN')
+        await second.query("SET LOCAL lock_timeout='1s'")
+        const page = OperationSchemas.listConversations.input.parse({ projectId: project.id })
+        await listConversations(first, identity, page)
+        await listConversations(second, identity, page)
+        await expect(
+          second.query('SELECT id FROM project_assistant.projects WHERE id=$1 FOR UPDATE NOWAIT', [
+            project.id
+          ])
+        ).rejects.toMatchObject({ code: '55P03' })
+      } finally {
+        await first.query('ROLLBACK')
+        await second.query('ROLLBACK')
+        first.release()
+        second.release()
+      }
+    })
 
     it('runs with a non-owner role that cannot alter tables or migrate', async () => {
       const role = await database.applicationPool.query(

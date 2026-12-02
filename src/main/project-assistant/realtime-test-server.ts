@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { parseClientConfig } from './client-config'
 import { createHttpTransport } from './http-transport'
 import { createSessionOwner } from './session-owner'
-import { createProjectWatcher } from './realtime-subscription'
+import { openPrivateProjectChannel } from './realtime-channel'
+import { createProjectChangeWatcher } from './realtime-subscription'
 import { json, memoryStore, requestJson, stored } from './client-test-fixture'
 import { createProjectAssistantClient } from './project-assistant-client'
 
@@ -99,7 +100,13 @@ export async function realtimeFixture(input: {
     config,
     owner,
     client,
-    watch: createProjectWatcher({ config, owner, http, pollIntervalMs: 20 }),
+    watch: createProjectChangeWatcher({
+      config,
+      owner,
+      http,
+      openChannel: openPrivateProjectChannel,
+      pollIntervalMs: 20
+    }),
     activeSockets: () => ws.clients.size,
     hint(sequence: number, projectId = PROJECT_ID) {
       for (const socket of ws.clients) {

@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { spawnProcess } from '@orca/process-host'
+import { lock } from 'proper-lockfile'
+import { startWorkerRun } from './project-worker-run'
+import { uptime } from 'node:os'
 import { z } from 'zod'
 import { resolveExecutableCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import { readExecutionConnection } from './project-execution-agent'
 import {
+  fsError,
   hostConnection,
   workerConnection,
   jobSchema,
@@ -19,6 +22,7 @@ import {
 } from './project-worker-journal'
 
 class HostRejected extends Error {}
+class RunRetired extends Error {}
 class LegacyHostProtocol extends Error {}
 async function probeHostAgents() {
   const agents = await Promise.all(
@@ -43,7 +47,10 @@ async function post(
   if (res.status === 400 && body.capabilities) {
     throw new LegacyHostProtocol()
   }
-  if ([400, 401, 403, 404, 410].includes(res.status)) {
+  if (body.kind !== 'poll' && [404, 409].includes(res.status)) {
+    throw new RunRetired()
+  }
+  if ([400, 401, 403, 404, 409, 410].includes(res.status)) {
     throw new HostRejected(
       'Host authorization is unavailable. Check the project and use --force to pair a new connection.'
     )
@@ -61,6 +68,16 @@ export async function runProjectWorker(cwd: string, replace = false) {
   cwd = await realpath(cwd)
   const root = workerDirectory(cwd)
   await journalDirectory(root)
+  const stop = new AbortController()
+  const release = await lock(root, { onCompromised: (error) => stop.abort(error) })
+  try {
+    await listenForJobs(cwd, root, replace, stop)
+  } finally {
+    await release()
+  }
+}
+
+async function listenForJobs(cwd: string, root: string, replace: boolean, stop: AbortController) {
   const registrationFile = join(root, 'host.json')
   let connection = replace ? null : await readJournal(registrationFile, workerConnection)
   if (!connection) {
@@ -75,8 +92,10 @@ export async function runProjectWorker(cwd: string, replace = false) {
   if (!connection) {
     throw new Error('Cannot read the execution host registration.')
   }
-  process.stderr.write(`Listening for approved tasks in ${cwd}. Press Ctrl+C to disconnect.\n`)
-  const stop = new AbortController()
+  process.stderr.write(
+    `Listening for approved tasks in ${cwd}. Press Ctrl+C to stop the worker and its active task.\n`
+  )
+  let active: ReturnType<typeof startWorkerRun> | undefined
   const interrupt = () => stop.abort()
   process.once('SIGINT', interrupt)
   process.once('SIGTERM', interrupt)
@@ -107,34 +126,50 @@ export async function runProjectWorker(cwd: string, replace = false) {
           process.stderr.write('Execution host reconnected.\n')
         }
         contact = true
+        if (active && active.id !== job?.runId) {
+          await active.stop()
+          active = undefined
+        }
+        await active?.check()
         if (job) {
           const directory = join(root, connection.hostId, job.runId)
           await journalDirectory(directory)
           const receipt = await readJournal(join(directory, 'result.json'), receiptSchema)
           if (receipt) {
             await post(connection, { ...receipt, runId: job.runId }, stop.signal)
-          } else if ((await journalTime(join(directory, 'started.json'))) === null) {
-            const endpoint = new URL(connection.endpoint)
-            endpoint.pathname = `${endpoint.pathname.slice(0, -'execution-host'.length)}execution-context/mcp`
-            const processHandle = spawnProcess({
-              program: process.execPath,
-              args: [join(__dirname, 'project-worker-supervisor.js')],
-              cwd,
-              env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-              stdio: ['pipe', 'ignore', 'ignore'],
-              detached: true
-            })
-            processHandle.on('error', () => {})
-            processHandle.stdin?.on('error', () => {})
-            processHandle.stdin?.end(
-              JSON.stringify({ job, journal: directory, cwd, endpoint: endpoint.href })
-            )
-            processHandle.unref()
+          } else if (!active && (await journalTime(join(directory, 'started.json'))) === null) {
+            try {
+              active = startWorkerRun(cwd, directory, job, connection.endpoint)
+            } catch {
+              await writeJournal(
+                join(directory, 'result.json'),
+                {
+                  kind: 'fail',
+                  evidence: 'The execution host could not start the task supervisor.'
+                },
+                false
+              )
+            }
           } else {
             const heartbeat = await journalTime(join(directory, 'heartbeat'))
             const verdict =
               heartbeat !== null && Date.now() - heartbeat < 12000 ? 'live' : 'unverifiable'
-            await post(connection, { kind: 'observe', runId: job.runId, verdict }, stop.signal)
+            if (!active && verdict === 'unverifiable' && (await supervisorExited(directory))) {
+              await writeJournal(
+                join(directory, 'result.json'),
+                {
+                  kind: 'fail',
+                  evidence:
+                    'The execution host restarted or its supervisor exited before recording a delivery.'
+                },
+                false
+              )
+            } else if (heartbeat !== null || !active) {
+              await post(connection, { kind: 'observe', runId: job.runId, verdict }, stop.signal)
+              if (verdict === 'live') {
+                active?.renew()
+              }
+            }
           }
         }
       } catch (error) {
@@ -150,6 +185,11 @@ export async function runProjectWorker(cwd: string, replace = false) {
           }
           continue
         }
+        if (error instanceof RunRetired) {
+          await active?.stop()
+          active = undefined
+          continue
+        }
         if (error instanceof HostRejected) {
           throw error
         }
@@ -163,5 +203,25 @@ export async function runProjectWorker(cwd: string, replace = false) {
   } finally {
     process.off('SIGINT', interrupt)
     process.off('SIGTERM', interrupt)
+    await active?.stop()
   }
+}
+
+async function supervisorExited(directory: string) {
+  const path = join(directory, 'started.json')
+  const started = await readJournal(path, z.object({ pid: z.number().int().positive().optional() }))
+  const recordedAt = await journalTime(path)
+  if (recordedAt !== null && recordedAt < Date.now() - uptime() * 1000 - 2_000) {
+    return true
+  }
+  if (started?.pid) {
+    try {
+      process.kill(started.pid, 0)
+      return false
+    } catch (error) {
+      return fsError(error, 'ESRCH')
+    }
+  }
+  // Legacy journals have no PID; only a reboot proves that their writer has gone.
+  return false
 }

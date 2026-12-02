@@ -9,17 +9,20 @@ import { z } from 'zod'
 import { fail } from './domain-error.js'
 import { PositionedProjectSchema, projectColumns } from './domain-rows.js'
 
+export type ProjectLock = 'shared' | 'exclusive'
+
 export async function requireProject(input: {
   client: PoolClient
   identity: Identity
   projectId: ProjectId
   write?: boolean
+  lock?: ProjectLock
 }) {
   const result = await input.client.query<Record<string, unknown>>(
     `SELECT ${projectColumns} FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
      WHERE p.id = $1 AND pm.subject = $2 AND pm.status = 'active'
-     FOR UPDATE OF p FOR SHARE OF pm`,
+     FOR ${input.lock === 'shared' && !input.write ? 'SHARE' : 'UPDATE'} OF p FOR SHARE OF pm`,
     [input.projectId, input.identity.subject]
   )
   if (result.rows.length === 0) fail('not-found')
@@ -33,6 +36,7 @@ export async function requireConversation(input: {
   identity: Identity
   conversationId: ConversationId
   write?: boolean
+  lock?: ProjectLock
 }) {
   const result = await input.client.query<Record<string, unknown>>(
     `SELECT c.project_id AS "projectId" FROM project_assistant.conversations c

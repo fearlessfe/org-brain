@@ -1,4 +1,4 @@
-import { Settings } from 'lucide-react-native'
+import { PanelsTopLeft, Settings } from 'lucide-react-native'
 import { ScrollView } from 'react-native'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
@@ -39,11 +39,18 @@ export function MobileHomeFeedTab(props: {
     <MobileHomeTabHeader
       title={t('home.tabs.feed', 'Feed')}
       trailing={
-        <MobileHomeTabHeaderButton
-          icon={Settings}
-          accessibilityLabel={t('common.settings', 'Settings')}
-          onPress={props.onOpenSettings}
-        />
+        <>
+          <MobileHomeTabHeaderButton
+            icon={PanelsTopLeft}
+            accessibilityLabel={t('home.cloudWorkspaces', 'Cloud workspaces')}
+            onPress={() => data.router.push('/workspaces')}
+          />
+          <MobileHomeTabHeaderButton
+            icon={Settings}
+            accessibilityLabel={t('common.settings', 'Settings')}
+            onPress={props.onOpenSettings}
+          />
+        </>
       }
     />
   )

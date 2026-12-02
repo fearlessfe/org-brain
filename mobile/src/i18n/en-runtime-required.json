@@ -1116,6 +1116,24 @@
         "workers_one": "worker",
         "workers_other": "{{count}} workers"
       }
+    },
+    "workspaceStage": {
+      "accepted": "Accepted",
+      "approved": "Approved",
+      "changes-requested": "Changes requested",
+      "claimed": "Claimed",
+      "deferred": "Deferred",
+      "discussion": "Discussion",
+      "exited": "Exited",
+      "failed": "Failed",
+      "in-progress": "In progress",
+      "live": "Live",
+      "queued": "Queued",
+      "ready": "Ready",
+      "rework": "Rework",
+      "running": "Running",
+      "submitted": "Submitted",
+      "unverifiable": "Unverifiable"
     }
   },
   "hostScreen": {

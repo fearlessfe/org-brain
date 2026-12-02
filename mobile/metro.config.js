@@ -4,15 +4,24 @@ const { getDefaultConfig } = require('expo/metro-config')
 const projectRoot = __dirname
 const sharedRoot = path.resolve(projectRoot, '..', 'src', 'shared')
 
+const workspaceClient = path.resolve(projectRoot, '..', 'src', 'main', 'project-assistant')
+
 const config = getDefaultConfig(projectRoot)
 
 // Watch repo root: mobile source-control uses desktop’s pure prompt builders, outside Metro’s default mobile-only scope.
-config.watchFolders = Array.from(new Set([...(config.watchFolders ?? []), sharedRoot]))
+config.watchFolders = Array.from(
+  new Set([...(config.watchFolders ?? []), sharedRoot, workspaceClient])
+)
 
 // RN 0.88 registers assets through the bare `react-native/asset-registry` import, which Metro resolves from
 // the asset's own folder. Shared assets live outside mobile/, so fall back to mobile's react-native.
 config.resolver.extraNodeModules = {
   ...config.resolver.extraNodeModules,
+  '@orca-cloud/project-assistant-contract': path.join(
+    projectRoot,
+    'node_modules/@orca-cloud/project-assistant-contract'
+  ),
+  zod: path.join(projectRoot, 'node_modules/zod'),
   'react-native': path.join(projectRoot, 'node_modules', 'react-native')
 }
 

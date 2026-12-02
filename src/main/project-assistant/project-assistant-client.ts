@@ -1,163 +1,18 @@
-import {
-  API_PREFIX,
-  MEMBER_LABELS_HEADER,
-  OperationSchemas,
-  type ProjectAssistantBridge,
-  type Result
-} from '@orca-cloud/project-assistant-contract'
 import { parseClientConfig, type ProjectAssistantClientConfig } from './client-config'
-import { createHttpTransport } from './http-transport'
-import { createSessionOwner } from './session-owner'
-import { createAuthActions } from './auth-actions'
-import { createTurnWatcher } from './turn-event-stream'
-import { createProjectWatcher } from './realtime-subscription'
-import {
-  clientError,
-  resultOf,
-  type CredentialStore,
-  type Parser,
-  type PublicSession
-} from './client-protocol'
+import type { CredentialStore } from './client-protocol'
+import { openPrivateProjectChannel } from './realtime-channel'
+import { createWorkspaceClient, type ProjectAssistantClient } from './workspace-client'
 
-export type ProjectAssistantClient = {
-  bridge: ProjectAssistantBridge
-  acceptAuthCallback(input: string): Promise<Result<PublicSession>>
-  dispose(): void
-}
+export type { ProjectAssistantClient } from './workspace-client'
+
 export function createProjectAssistantClient(input: {
   config: ProjectAssistantClientConfig
   credentialStore: CredentialStore
   request?: typeof fetch
 }): ProjectAssistantClient {
-  const config = parseClientConfig(input.config)
-  const http = createHttpTransport(config, input.request)
-  const owner = createSessionOwner(input.credentialStore, http)
-  const auth = createAuthActions(config, http, owner, input.credentialStore)
-  function operation<T>(name: string, schema: { input: Parser<unknown>; output: Parser<T> }) {
-    return (raw: unknown): Promise<Result<T>> =>
-      resultOf(async () => {
-        let body: unknown
-        try {
-          body = schema.input.parse(raw)
-        } catch {
-          throw clientError('invalid-input', 'Invalid project assistant operation')
-        }
-        const ticket = owner.snapshot()
-        const response = await owner.withSession(ticket.generation, (session) =>
-          http.json({
-            kind: 'api',
-            path: `${API_PREFIX}/operations/${name}`,
-            body,
-            ...(name === 'getContributionReview' && { headers: { [MEMBER_LABELS_HEADER]: '1' } }),
-            token: session.accessToken,
-            signal: ticket.signal
-          })
-        )
-        owner.check(ticket.generation)
-        return schema.output.parse(response)
-      })
-  }
-  function connection<T extends { endpoint: string }>(
-    name: string,
-    schema: { input: Parser<unknown>; output: Parser<T> },
-    path: string
-  ) {
-    return async (raw: unknown): Promise<Result<T>> => {
-      const result = await operation(name, schema)(raw)
-      if (result.kind === 'error') {
-        return result
-      }
-      return { kind: 'ok', value: { ...result.value, endpoint: config.apiUrl + API_PREFIX + path } }
-    }
-  }
-  function submitCredential(raw: unknown) {
-    return operation(
-      'submitSecret',
-      OperationSchemas.submitSecret
-    )(raw).then((result) =>
-      result.kind === 'error'
-        ? {
-            kind: 'error' as const,
-            error: { ...result.error, message: 'Credential submission could not be completed' }
-          }
-        : result
-    )
-  }
-  const bridge = {
-    getSession: auth.getSession,
-    signIn: auth.signIn,
-    signUp: auth.signUp,
-    signOut: auth.signOut,
-    requestPasswordReset: auth.requestPasswordReset,
-    updatePassword: auth.updatePassword,
-    getUserRequestCapability: operation(
-      'getUserRequestCapability',
-      OperationSchemas.getUserRequestCapability
-    ),
-    getUserRequest: operation('getUserRequest', OperationSchemas.getUserRequest),
-    answerUserRequest: operation('answerUserRequest', OperationSchemas.answerUserRequest),
-    getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
-    getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
-    submitSecret: submitCredential,
-    resolveSecretRequest: operation('resolveSecretRequest', OperationSchemas.resolveSecretRequest),
-    listProjects: operation('listProjects', OperationSchemas.listProjects),
-    createProject: operation('createProject', OperationSchemas.createProject),
-    updateProject: operation('updateProject', OperationSchemas.updateProject),
-    listConversations: operation('listConversations', OperationSchemas.listConversations),
-    createConversation: operation('createConversation', OperationSchemas.createConversation),
-    listMessages: operation('listMessages', OperationSchemas.listMessages),
-    getMessage: operation('getMessage', OperationSchemas.getMessage),
-    getTurnSnapshot: operation('getTurnSnapshot', OperationSchemas.getTurnSnapshot),
-    submitTurn: operation('submitTurn', OperationSchemas.submitTurn),
-    getTurn: operation('getTurn', OperationSchemas.getTurn),
-    retryTurn: operation('retryTurn', OperationSchemas.retryTurn),
-    cancelTurn: operation('cancelTurn', OperationSchemas.cancelTurn),
-    getContext: operation('getContext', OperationSchemas.getContext),
-    getMemoryStatus: operation('getMemoryStatus', OperationSchemas.getMemoryStatus),
-    patchContext: operation('patchContext', OperationSchemas.patchContext),
-    restoreContext: operation('restoreContext', OperationSchemas.restoreContext),
-    listProposals: operation('listProposals', OperationSchemas.listProposals),
-    resolveProposal: operation('resolveProposal', OperationSchemas.resolveProposal),
-    listPlans: operation('listPlans', OperationSchemas.listPlans),
-    listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
-    shareProjectRoom: operation('shareProjectRoom', OperationSchemas.shareProjectRoom),
-    getContributionReview: operation(
-      'getContributionReview',
-      OperationSchemas.getContributionReview
-    ),
-    updateContributionReview: operation(
-      'updateContributionReview',
-      OperationSchemas.updateContributionReview
-    ),
-    listContributionHistory: operation(
-      'listContributionHistory',
-      OperationSchemas.listContributionHistory
-    ),
-    revokeExecutionHost: operation('revokeExecutionHost', OperationSchemas.revokeExecutionHost),
-    listExecutionHosts: operation('listExecutionHosts', OperationSchemas.listExecutionHosts),
-    dispatchPlanExecution: operation(
-      'dispatchPlanExecution',
-      OperationSchemas.dispatchPlanExecution
-    ),
-    setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
-    getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
-    pairExecutionHost: connection(
-      'pairExecutionHost',
-      OperationSchemas.pairExecutionHost,
-      '/execution-host'
-    ),
-    connectExecutionAgent: connection(
-      'connectExecutionAgent',
-      OperationSchemas.connectExecutionAgent,
-      '/execution-context/mcp'
-    ),
-    getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
-    updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),
-    getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
-    getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
-    watchTurn: createTurnWatcher(owner, http),
-    watchProject: createProjectWatcher({ config, owner, http }),
-    onSessionChanged: owner.subscribe
-  } satisfies ProjectAssistantBridge
-  return { bridge, acceptAuthCallback: auth.acceptAuthCallback, dispose: owner.dispose }
+  return createWorkspaceClient({
+    ...input,
+    config: parseClientConfig(input.config),
+    openChannel: openPrivateProjectChannel
+  })
 }

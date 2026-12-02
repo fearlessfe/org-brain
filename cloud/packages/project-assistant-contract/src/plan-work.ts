@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { GitRepositorySchema } from './execution.js'
 import {
   MessageIdSchema,
   PlanIdSchema,
@@ -88,6 +89,11 @@ export const GitDeliverySchema = z
   .strict()
 export type GitDelivery = z.infer<typeof GitDeliverySchema>
 
+const reviewDeliverySchema = GitDeliverySchema.extend({
+  repositoryUrl: GitRepositorySchema.shape.repositoryUrl.optional()
+})
+export type ReviewGitDelivery = z.infer<typeof reviewDeliverySchema>
+
 const workEvent = z
   .object({
     revision: VersionSchema.min(1),
@@ -95,7 +101,7 @@ const workEvent = z
     actor: SubjectSchema,
     at: TimestampSchema,
     executionContextVersion: VersionSchema.nullable(),
-    gitDelivery: GitDeliverySchema.nullish(),
+    gitDelivery: reviewDeliverySchema.nullish(),
     action: WorkActionSchema
   })
   .strict()
@@ -130,7 +136,8 @@ export const PlanWorkOperations = {
       .extend({
         before: VersionSchema.min(1).optional(),
         includeGitDelivery: z.literal(true).optional(),
-        includeDeliverySnapshot: z.literal(true).optional()
+        includeDeliverySnapshot: z.literal(true).optional(),
+        includeDeliveryRepository: z.literal(true).optional()
       })
       .strict(),
     output: workPage

@@ -13,8 +13,9 @@ export async function executionAccess(
   planId: PlanId,
   write: boolean
 ) {
-  const plan = await requirePlan({ client, identity, planId })
-  const project = await requireProject({ client, identity, projectId: plan.projectId, write })
+  const lock = write ? 'exclusive' : 'shared'
+  const plan = await requirePlan({ client, identity, planId, lock })
+  const project = await requireProject({ client, identity, projectId: plan.projectId, write, lock })
   const state = await client.query(
     'SELECT version::float8 AS version FROM project_assistant.plan_work WHERE plan_id=$1',
     [planId]

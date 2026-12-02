@@ -1,23 +1,33 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { unrefTimer } from '../../shared/timers/unref-timer'
+import { delayUnlessAborted } from '../../shared/concurrency/abort-aware-delay'
 import {
   API_PREFIX,
   ProjectChangePageSchema,
   WatchProjectSchema,
   type ProjectChange,
+  type ProjectId,
   type Result
 } from '@orca-cloud/project-assistant-contract'
 import { clientError, failure, resultOf, AssistantClientError } from './client-protocol'
-import type { ClientConfig } from './client-config'
+import type { WorkspaceConnection } from './client-config'
 import type { HttpTransport } from './http-transport'
 import type { SessionOwner } from './session-owner'
-import { openPrivateProjectChannel } from './realtime-channel'
+export type OpenProjectChannel = (input: {
+  config: WorkspaceConnection
+  projectId: ProjectId
+  token: string
+  signal: AbortSignal
+  wake(): void
+}) => Promise<{ isOpen(): boolean; updateToken(token: string): void; close(): void }>
 
-export function createProjectWatcher(input: {
-  config: ClientConfig
+export function createProjectChangeWatcher(input: {
+  config: WorkspaceConnection
   owner: SessionOwner
   http: HttpTransport
+  openChannel?: OpenProjectChannel
   pollIntervalMs?: number
 }) {
+  const openChannel = input.openChannel
   const pollIntervalMs = input.pollIntervalMs ?? 15_000
   if (!Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 10 || pollIntervalMs > 60_000) {
     throw new Error('Invalid project notification polling interval')
@@ -31,14 +41,14 @@ export function createProjectWatcher(input: {
       let sequence = watch.after
       let dirty = false
       let resume: (() => void) | undefined
-      let channel: Awaited<ReturnType<typeof openPrivateProjectChannel>> | undefined
+      let channel: Awaited<ReturnType<OpenProjectChannel>> | undefined
       function wake() {
         dirty = true
         resume?.()
       }
-      async function connect() {
+      async function connect(open: OpenProjectChannel) {
         const session = await input.owner.fresh(ticket.generation)
-        const connected = await openPrivateProjectChannel({
+        const connected = await open({
           config: input.config,
           projectId: watch.projectId,
           token: session.accessToken,
@@ -102,7 +112,7 @@ export function createProjectWatcher(input: {
             resolve()
           }
           const timer = setTimeout(done, pollIntervalMs)
-          timer.unref()
+          unrefTimer(timer)
           resume = done
           signal.addEventListener('abort', done, { once: true })
           if (signal.aborted || dirty) {
@@ -113,8 +123,8 @@ export function createProjectWatcher(input: {
       async function synchronize() {
         for (let retries = 0; ; retries++) {
           try {
-            if (!channel?.isOpen()) {
-              channel = await connect()
+            if (openChannel && !channel?.isOpen()) {
+              channel = await connect(openChannel)
             }
             await replay()
             return
@@ -128,7 +138,8 @@ export function createProjectWatcher(input: {
             if (retries >= 3) {
               throw clientError('service-unavailable', 'Project notifications disconnected', true)
             }
-            await delay(250 * (retries + 1), undefined, { signal })
+            await delayUnlessAborted(250 * (retries + 1), signal)
+            signal.throwIfAborted()
           }
         }
       }
@@ -140,11 +151,30 @@ export function createProjectWatcher(input: {
         throw error
       }
       async function consume() {
+        let connectedAt = Date.now()
+        let rapidDisconnects = 0
         while (!signal.aborted) {
           await wait()
           dirty = false
-          if (!signal.aborted) {
-            await synchronize()
+          if (signal.aborted) {
+            break
+          }
+          const reconnecting = !!openChannel && !channel?.isOpen()
+          if (reconnecting) {
+            if (Date.now() - connectedAt < 5_000) {
+              rapidDisconnects = Math.min(rapidDisconnects + 1, 6)
+              if (rapidDisconnects > 1) {
+                const base = Math.min(10_000, 250 * 2 ** (rapidDisconnects - 1))
+                await delayUnlessAborted(base + Math.floor(Math.random() * 100), signal)
+                signal.throwIfAborted()
+              }
+            } else {
+              rapidDisconnects = 0
+            }
+          }
+          await synchronize()
+          if (reconnecting) {
+            connectedAt = Date.now()
           }
         }
       }

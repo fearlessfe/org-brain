@@ -2,8 +2,13 @@ import { once } from 'node:events'
 import { dirname, join } from 'node:path'
 import { open, rm, writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
-import { resolveCliCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
-import { prepareExecutionTask, executionMcpArgs } from './project-execution-agent'
+import { openExecutionMcpSession } from './project-execution-mcp-session'
+import { assignHostProcessToStrictKillOnCloseJob } from '../main/windows/windows-pty-job'
+import {
+  prepareExecutionTask,
+  executionMcpArgs,
+  resolveExecutionAgentCommand
+} from './project-execution-agent'
 import { DeliveryReviewUrlSchema } from '../main/project-assistant/project-execution-contract-bridge'
 import { z } from 'zod'
 import {
@@ -20,11 +25,32 @@ import {
   writeJournal
 } from './project-worker-journal'
 
-const agentReportSchema = deliverableSchema.extend({ reviewUrl: z.string().max(2048).optional() })
+const agentReportSchema = deliverableSchema.extend({ reviewUrl: z.string().max(2048).nullish() })
+
+export function parseDeliveryReport(text: string) {
+  const end = text.trimEnd().replace(/```$/, '').trimEnd()
+  for (let i = end.lastIndexOf('{'); i >= 0; i = i > 0 ? end.lastIndexOf('{', i - 1) : -1) {
+    if (!/^\{\s*"(?:artifact|evidence|reviewUrl)"\s*:/.test(end.slice(i))) {
+      continue
+    }
+    try {
+      return agentReportSchema.parse(JSON.parse(end.slice(i)))
+    } catch {
+      // Braces inside a quoted report field can precede the final delimiter.
+    }
+  }
+  throw new Error('The agent did not return a valid deliverable and verification report.')
+}
 
 export async function superviseProjectJob(input: z.infer<typeof supervisorInput>) {
   const { job, journal, cwd, endpoint } = input
-  if (!(await writeJournal(join(journal, 'started.json'), { runId: job.runId }, false))) {
+  if (
+    !(await writeJournal(
+      join(journal, 'started.json'),
+      { runId: job.runId, pid: process.pid },
+      false
+    ))
+  ) {
     return
   }
 
@@ -35,8 +61,9 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
   const timer = setInterval(heartbeat, 3000)
   timer.unref()
   const connection = { endpoint, token: job.contextToken }
+  let session: Awaited<ReturnType<typeof openExecutionMcpSession>> | undefined
   let report = ''
-  let failure = 'The agent did not return a valid deliverable and verification report.'
+  let failure = 'The execution host could not prepare the task or read its execution context.'
   try {
     let start: ExecutionStart | undefined
     if (job.start?.kind === 'worktree') {
@@ -61,15 +88,17 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
           : await executionHead(task.cwd).catch(() => undefined)
         : undefined
     const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. ${baseSha ? 'If this work has an existing pull or merge request, include its HTTPS URL in an optional reviewUrl field.' : 'Include any existing review link in the artifact.'} Return the JSON only.`
+    session = await openExecutionMcpSession(connection)
+    failure = 'The agent could not complete the requested task.'
     if (job.agent === 'kimi') {
       const { runKimiTask } = await import('./project-execution-kimi.js')
-      await runKimiTask(task.cwd, connection, prompt, {
+      await runKimiTask(task.cwd, session.endpoint, prompt, {
         onText: (text) => {
           report = (report + text).slice(-20000)
         }
       })
     } else {
-      const config = executionMcpArgs(job.agent, endpoint)
+      const config = executionMcpArgs(job.agent, session.endpoint)
       const resultFile = join(journal, 'codex-answer.txt')
       const args =
         job.agent === 'codex'
@@ -96,22 +125,17 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
               '--',
               prompt
             ]
-      const childEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        ORCA_TASK_CONTEXT_TOKEN: job.contextToken
-      }
-      delete childEnv.ELECTRON_RUN_AS_NODE
       const child = spawnProcess({
-        program: await resolveCliCommandAsync(job.agent),
+        ...(await resolveExecutionAgentCommand(job.agent)),
         args,
         cwd: task.cwd,
-        env: childEnv,
         stdio: 'pipe'
       })
       child.stdin.end()
       child.stderr.resume()
-      child.stdout.on('data', (chunk) => {
-        report = (report + String(chunk)).slice(-20000)
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        report = (report + chunk).slice(-20000)
       })
       const [code] = await once(child, 'close')
       if (code !== 0) {
@@ -133,9 +157,8 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
         }
       }
     }
-    const reportFields = agentReportSchema.parse(
-      JSON.parse(report.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, ''))
-    )
+    failure = 'The agent did not return a valid deliverable and verification report.'
+    const reportFields = parseDeliveryReport(report)
     const { artifact, evidence, reviewUrl } = reportFields
     const url = DeliveryReviewUrlSchema.safeParse(reviewUrl)
     const gitDelivery = baseSha
@@ -156,7 +179,8 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     }
     if (
       JSON.stringify(reportFields).includes(connection.token) ||
-      JSON.stringify(payload).includes(connection.token)
+      JSON.stringify(payload).includes(connection.token) ||
+      JSON.stringify(payload).includes(new URL(session.endpoint).pathname.slice(1))
     ) {
       throw new Error('Task credential in report')
     }
@@ -170,20 +194,56 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     }
     await writeJournal(join(journal, 'result.json'), { kind: 'fail', evidence: failure }, false)
   } finally {
+    session?.close()
     clearInterval(timer)
   }
 }
 
 async function main() {
   delete process.env.ELECTRON_RUN_AS_NODE
+  if (process.argv.includes('--managed')) {
+    if (!process.connected) {
+      throw new Error('The worker disconnected before startup.')
+    }
+    const ownerDisconnected = () => {
+      if (process.platform !== 'win32') {
+        // Managed supervisors are detached group leaders, including their agent and its children.
+        process.kill(-process.pid, 'SIGKILL')
+      }
+      process.exit(1)
+    }
+    process.once('disconnect', ownerDisconnected)
+    process.channel?.unref()
+    if (!process.connected) {
+      ownerDisconnected()
+    }
+  }
   let raw = ''
+  process.stdin.setEncoding('utf8')
   for await (const chunk of process.stdin) {
     raw += String(chunk)
     if (raw.length > 16384) {
       throw new Error('Invalid execution job')
     }
   }
-  await superviseProjectJob(supervisorInput.parse(JSON.parse(raw)))
+  const input = supervisorInput.parse(JSON.parse(raw))
+  if (
+    process.argv.includes('--managed') &&
+    process.platform === 'win32' &&
+    !assignHostProcessToStrictKillOnCloseJob()
+  ) {
+    await writeJournal(
+      join(input.journal, 'result.json'),
+      {
+        kind: 'fail',
+        evidence:
+          'This Windows execution host could not establish process tree ownership. Check the installed Orca runtime.'
+      },
+      false
+    )
+    return
+  }
+  await superviseProjectJob(input)
 }
 if (require.main === module) {
   void main().catch(() => {

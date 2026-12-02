@@ -1,4 +1,5 @@
 import type { OrcaCloudAuthConfig } from '../../orca-profiles/cloud-auth/profile-cloud-auth-config'
+import type { RelaySessionBrokerOptions } from './session-lifecycle/relay-session-broker-contract'
 import type { MobilePairingConnectionContext } from '../rpc/server/runtime-rpc-pairing-types'
 import type { OrcaRuntimeRpcServer } from '../rpc/server/runtime-rpc'
 import type {
@@ -26,12 +27,17 @@ import { RelayDemandLedger } from './demand/relay-demand-ledger'
 import { createRelayRegionPreferenceReader } from './region-selection/relay-region-preference-reader'
 
 type DesktopRelayServiceOptions = {
-  authConfig: OrcaCloudAuthConfig
   userDataPath: string
   appVersion: string
   runtimeRpc: OrcaRuntimeRpcServer
   onStatus: MobileRelayStatusPublisher
-}
+} & (
+  | { authConfig: OrcaCloudAuthConfig }
+  | {
+      authConfig: RelaySessionBrokerOptions['authConfig']
+      readContext: () => ReturnType<typeof readRelayAuthContext>
+    }
+)
 
 // Revive dead brokers lacking retry timers (sleep/token expiry) without requiring user Retry.
 const RELAY_LIVENESS_INTERVAL_MS = 5 * 60_000
@@ -61,10 +67,13 @@ export class DesktopRelayService {
       revokeOutbox: this.revokeOutbox,
       relayHostId: deriveRelayHostId(keypair.publicKey)
     })
-    const regionPreference = createRelayRegionPreferenceReader(options)
+    const regionPreference =
+      'readContext' in options ? undefined : createRelayRegionPreferenceReader(options)
     this.coordinator = new RelayAuthCoordinator({
-      readContext: (authOrigin) =>
-        readRelayAuthContext(options.authConfig, options.userDataPath, authOrigin),
+      readContext:
+        'readContext' in options
+          ? options.readContext
+          : (origin) => readRelayAuthContext(options.authConfig, options.userDataPath, origin),
       hasDemand: ({ identity }) => this.demandLedger.hasDemand(relayIdentityKey(identity)),
       openBroker: async ({ context, isCurrent, refreshAccessToken }) => {
         const broker = await RelaySessionBroker.connect({
@@ -78,9 +87,9 @@ export class DesktopRelayService {
           refreshAccessToken,
           // A self-closed broker is neither live nor recovering, so this rebuilds it now.
           onSelfClose: () => this.ensureLive(),
-          resolvePreferredRegion: regionPreference.resolvePreferredRegion,
-          measureRegionDecision: regionPreference.measureRegionDecision,
-          onAssignedCellActive: regionPreference.noteAssignedCell,
+          resolvePreferredRegion: regionPreference?.resolvePreferredRegion,
+          measureRegionDecision: regionPreference?.measureRegionDecision,
+          onAssignedCellActive: regionPreference?.noteAssignedCell,
           onStatus: options.onStatus
         })
         void this.flushRevokeOutbox(broker)

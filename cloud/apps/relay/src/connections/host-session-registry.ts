@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { decodeCanonicalBase64, relayHostId } from '../authentication/relay-host-key.js'
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { ASSIGNMENT_LIMITS } from '@orca-cloud/relay-contract/assignment-invariants'
 import { RELAY_DEFAULT_REGION, type RelayRegion } from '@orca-cloud/relay-contract/relay-regions'
 import { AuthRefreshSchema, DeviceRevokeSchema, HostChallengeAckSchema, HostHelloSchema, InviteCreateSchema, RELAY_HOST_CAPABILITY_PENDING_CONN_DETAILS, RELAY_HOST_CAPABILITY_IDLE_REGIONAL_REHOME } from '@orca-cloud/relay-contract/control-messages'
@@ -131,18 +132,6 @@ type ClientAcceptTiming = {
   startedAt: number
   connOpenAt: number
   stageMs: Record<RelayClientAcceptStage, number>
-}
-
-function decodeCanonicalBase64(value: string, bytes: number): Uint8Array | null {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    return null
-  }
-  const decoded = Buffer.from(value, 'base64')
-  return decoded.length === bytes && decoded.toString('base64') === value ? decoded : null
-}
-
-function relayHostId(publicKey: Uint8Array): string {
-  return createHash('sha256').update(publicKey).digest('base64url').slice(0, 16)
 }
 
 function payload(raw: RawData, expectedType: string): unknown {
@@ -288,7 +277,13 @@ export function reregisterInFlightLimit(flag: number | undefined, databasePoolMa
 }
 
 // `attempts` counts refusals from a database that answered; `stalls` paces retries of one that did not.
-type ReregistrationEntry = { key: string; generation: number; attempts: number; stalls?: number; dueAt: number }
+type ReregistrationEntry = {
+  key: string
+  generation: number
+  attempts: number
+  stalls?: number
+  dueAt: number
+}
 
 export class HostSessionRegistry {
   private readonly sessions = new Map<string, HostSession>()

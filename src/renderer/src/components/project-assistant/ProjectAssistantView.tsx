@@ -204,11 +204,6 @@ function WorkspaceContent({
   account: ReactNode
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [tab, setTab] = useState({ conversationId: state.conversationId, value: 'chat' })
-  if (tab.conversationId !== state.conversationId) {
-    setTab({ conversationId: state.conversationId, value: 'chat' })
-    setDetailsOpen(false)
-  }
   const [composer, setComposer] = useState<{
     conversationId: typeof state.conversationId
     mode: TurnMode
@@ -218,6 +213,9 @@ function WorkspaceContent({
   })
   if (composer.conversationId !== state.conversationId) {
     setComposer({ conversationId: state.conversationId, mode: { kind: 'chat' } })
+    if (detailsOpen) {
+      setDetailsOpen(false)
+    }
   }
   const setMode = (mode: TurnMode) => setComposer({ conversationId: state.conversationId, mode })
   const project = state.selectedProject
@@ -300,18 +298,25 @@ function WorkspaceContent({
       )}
       <Tabs
         className="min-h-0 flex-1"
-        value={tab.value}
+        value={state.activeTab}
         onValueChange={(value) => {
-          setTab({ conversationId: state.conversationId, value })
-          if (value === 'chat') {
-            setDetailsOpen(false)
-          }
-          if (value === 'context') {
-            void store.loadMemoryStatus()
+          if (
+            value === 'chat' ||
+            value === 'context' ||
+            value === 'proposals' ||
+            value === 'plans'
+          ) {
+            store.setActiveTab(value)
+            if (value === 'chat') {
+              setDetailsOpen(false)
+            }
+            if (value === 'context') {
+              void store.loadMemoryStatus()
+            }
           }
         }}
       >
-        {detailsOpen && (
+        {(detailsOpen || state.activeTab !== 'chat') && (
           <TabsList variant="line">
             <TabsTrigger value="chat">
               {translate('projectAssistant.conversation', 'Conversation')}
@@ -367,10 +372,10 @@ function WorkspaceContent({
               store={store}
               state={state}
               readOnly={readOnly}
-              active={tab.value === 'plans'}
+              active={state.activeTab === 'plans'}
               compose={(mode) => {
                 setMode(mode)
-                setTab({ conversationId: state.conversationId, value: 'chat' })
+                store.setActiveTab('chat')
               }}
             />
           </div>

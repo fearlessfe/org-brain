@@ -732,6 +732,8 @@
     }
   },
   "home": {
+    "cloudWorkspaces": "Cloud workspaces",
+    "workspaceServiceMissing": "The workspace service is not configured for this build.",
     "appUpdateCard": {
       "title": "Orca {{version}} is available",
       "updateAccessibilityLabel": "Orca {{version}} is available, tap to update",
@@ -841,6 +843,37 @@
         "items_one": "item",
         "items_other": "{{count}} items"
       }
+    },
+    "workspacePlanHint": "Generate a plan from a conversation to create a task.",
+    "workspacePairedFolder": "Paired working folder",
+    "workspaceDispatch": "Dispatch task",
+    "workspaceTask": "Task",
+    "workspaceReason": "Approval reason",
+    "workspaceCriteria": "Acceptance criteria (one per line)",
+    "workspaceApprove": "Approve plan",
+    "workspaceCreateTask": "Create task",
+    "workspaceStart": "Start work",
+    "workspaceComputer": "Execution computer",
+    "workspaceNoHosts": "Pair a computer in this workspace’s execution host settings and start orca project worker on that computer.",
+    "workspaceNoAgent": "This computer reports no available agents.",
+    "workspaceFresh": "This dispatch starts a new checkout from the base branch.",
+    "workspaceStage": {
+      "discussion": "Discussion",
+      "approved": "Approved",
+      "deferred": "Deferred",
+      "ready": "Ready",
+      "submitted": "Submitted",
+      "rework": "Rework",
+      "accepted": "Accepted",
+      "queued": "Queued",
+      "claimed": "Claimed",
+      "running": "Running",
+      "failed": "Failed",
+      "live": "Live",
+      "unverifiable": "Unverifiable",
+      "exited": "Exited",
+      "changes-requested": "Changes requested",
+      "in-progress": "In progress"
     }
   },
   "hooks": {
@@ -8673,5 +8706,31 @@
     "workspacesAllButCount": "All but {{count}}",
     "headerMissing": "Fill in {{header}} to add this server.",
     "servers": "Servers"
+  },
+  "projectAssistant": {
+    "signInTitle": "Sign in to Workspaces",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "olderMessages": "Older messages",
+    "generating": "Generating…",
+    "planTitle": "Plan title",
+    "message": "Message",
+    "cancel": "Cancel",
+    "generatePlan": "Generate a plan",
+    "stop": "Stop",
+    "send": "Send",
+    "loadMore": "Load more",
+    "workspaceName": "Workspace name",
+    "newWorkspace": "New workspace",
+    "signOut": "Sign out",
+    "workspaceAgent": "Cloud agent",
+    "conversations": "Conversations",
+    "context": "Context",
+    "plans": "Plans",
+    "roomName": "Room name",
+    "newRoom": "New room",
+    "background": "Background",
+    "save": "Save"
   }
 }

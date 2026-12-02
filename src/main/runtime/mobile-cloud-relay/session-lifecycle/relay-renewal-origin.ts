@@ -66,16 +66,19 @@ export async function renewRelayAuthorization(
   >,
   authOrigin: string | undefined
 ): Promise<RelayRenewal> {
-  const refresh = await options.refreshAccessToken(authOrigin)
+  const renewalOrigin = options.authConfig.workspace ? undefined : authOrigin
+  const refresh = await options.refreshAccessToken(renewalOrigin)
   if (refresh.accessToken === null) {
     return { kind: 'refused', hostCloseReason: refresh.hostCloseReason }
   }
   if (!options.isCurrent()) {
     throw new StaleRelayBrokerError()
   }
-  const config = authOrigin ? relayAuthConfigAt(options.authConfig, authOrigin) : options.authConfig
+  const endpoint = renewalOrigin
+    ? new URL('/v1/desktop/auth/relay-token', renewalOrigin).href
+    : options.authConfig.relayTokenEndpoint
   const authorization = await exchangeRelayAuthorization({
-    endpoint: config.relayTokenEndpoint,
+    endpoint,
     accessToken: refresh.accessToken,
     keypair: options.keypair,
     fetch: options.fetch

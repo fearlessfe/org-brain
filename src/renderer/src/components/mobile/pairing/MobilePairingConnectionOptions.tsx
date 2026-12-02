@@ -57,10 +57,10 @@ export function MobilePairingConnectionOptions({
   const authStatus = useAppStore((state) => state.orcaProfileAuthStatus)
   const relayBlocked = useOrcaTeamFeatureBlocked(ORCA_CLOUD_TEAM_POLICY_FLAGS.mobileRelay)
   const relayStatus = useMobileRelayStatus()
-  const signedIn = authStatus?.state === 'connected'
+  const signedIn = relayStatus.workspaceSignedIn ?? authStatus?.state === 'connected'
   const reconnectRequired = authStatus?.state === 'reconnect-required'
   // Unconfigured builds have no Relay sign-in endpoint; mark unavailable instead of offering a dead CTA.
-  const configured = authStatus?.configured !== false
+  const configured = relayStatus.workspaceSignedIn !== undefined || authStatus?.configured !== false
   const needsSignIn = value === 'automatic' && !signedIn && configured
   // Availability is a property of the build, not of the current selection.
   const relayUnavailable = relayBlocked || (!signedIn && !configured)
@@ -155,7 +155,14 @@ export function MobilePairingConnectionOptions({
             ) : null
           }
         />
-        {needsSignIn ? <MobileRelaySignInPanel reconnectRequired={reconnectRequired} /> : null}
+        {needsSignIn &&
+          (relayStatus.workspaceSignedIn === false ? (
+            <p className="px-3 py-2 text-sm text-muted-foreground">
+              {t('projectAssistant.signInTitle', 'Sign in to Workspaces')}
+            </p>
+          ) : (
+            <MobileRelaySignInPanel reconnectRequired={reconnectRequired} />
+          ))}
         {signedIn &&
         value === 'automatic' &&
         !relayMintFailed &&

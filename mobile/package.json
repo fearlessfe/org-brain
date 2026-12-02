@@ -8,7 +8,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "native": "node scripts/native-client.mjs",
-    "postinstall": "node scripts/build-terminal-webview-engine.mjs && node scripts/build-mermaid-page-engine.mjs && node scripts/build-katex-page-style.mjs && node scripts/build-terminal-document-script.mjs",
+    "postinstall": "node scripts/build-workspace-contract.mjs && node scripts/build-terminal-webview-engine.mjs && node scripts/build-mermaid-page-engine.mjs && node scripts/build-katex-page-style.mjs && node scripts/build-terminal-document-script.mjs",
     "test": "vitest run",
     "typecheck": "node ../config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=mobile/tsconfig.json",
     "typecheck:tests": "node ../config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=mobile/tsconfig.test.json",
@@ -25,6 +25,7 @@
   "dependencies": {
     "@formatjs/intl-pluralrules": "6.3.16",
     "@noble/hashes": "1.8.0",
+    "@orca-cloud/project-assistant-contract": "file:../cloud/packages/project-assistant-contract",
     "@orca/expo-two-way-audio": "file:./packages/expo-two-way-audio",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@tanstack/query-persist-client-core": "5.107.1",

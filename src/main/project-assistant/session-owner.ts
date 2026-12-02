@@ -126,7 +126,11 @@ export function createSessionOwner(store: CredentialStore, http: HttpTransport):
         })
         return accept(raw, ticket, previous.subject)
       } catch (error) {
-        if (ticket === generation) {
+        if (
+          ticket === generation &&
+          error instanceof AssistantClientError &&
+          error.error.code === 'unauthenticated'
+        ) {
           replace()
         }
         throw error

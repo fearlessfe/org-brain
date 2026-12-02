@@ -42,6 +42,8 @@ const EnvSchema = z.object({
   ORCA_RELAY_CELL_URL: z.string().url(),
   ORCA_RELAY_AUTH_ISSUER: z.string().url(),
   ORCA_RELAY_AUTH_AUDIENCE: z.literal('orca-relay').default('orca-relay'),
+  ORCA_RELAY_WORKSPACE_USER_URL: z.string().url().optional(),
+  ORCA_RELAY_WORKSPACE_KEY_FILE: z.string().min(1).optional(),
   ORCA_RELAY_JWKS_URL: z.string().url(),
   ORCA_RELAY_ASSIGNMENT_SIGNING_KEY: z.string().min(32),
   ORCA_RELAY_ROLE: z.enum(['combined', 'director', 'cell']).default('combined'),
@@ -218,6 +220,7 @@ export type RelayCellConfig = Omit<z.infer<typeof RelayCellConfigSchema>, 'regio
 }
 
 export type RelayConfig = {
+  workspaceIssuer?: { userUrl: string; keyFile: string }
   port: number
   publicUrl: string
   cellUrl: string
@@ -285,6 +288,13 @@ function canonicalOrigin(value: string, name: string): string {
 
 export function loadRelayConfig(env: NodeJS.ProcessEnv = process.env): RelayConfig {
   const parsed = EnvSchema.parse(env)
+  const userUrl = parsed.ORCA_RELAY_WORKSPACE_USER_URL
+  const keyFile = parsed.ORCA_RELAY_WORKSPACE_KEY_FILE
+  if (Boolean(userUrl) !== Boolean(keyFile) || (keyFile && parsed.ORCA_RELAY_ROLE !== 'combined')) {
+    throw new Error(
+      'Workspace issuer requires a combined relay, account user endpoint and signing key file'
+    )
+  }
   const adminServiceAccounts = [
     parsed.ORCA_RELAY_DEPLOY_SERVICE_ACCOUNT,
     parsed.ORCA_RELAY_CAPACITY_SERVICE_ACCOUNT,
@@ -375,6 +385,7 @@ export function loadRelayConfig(env: NodeJS.ProcessEnv = process.env): RelayConf
     throw new Error('the relay edge cell id and URL must not be a configured cell')
   }
   return {
+    ...(userUrl && keyFile ? { workspaceIssuer: { userUrl, keyFile } } : {}),
     port: parsed.PORT,
     publicUrl,
     cellUrl: ownCell.url,

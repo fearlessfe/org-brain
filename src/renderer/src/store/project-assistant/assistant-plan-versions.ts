@@ -56,7 +56,17 @@ export function createAssistantPlanVersions(runtime: AssistantRuntime) {
     )
   }
   const loadPlanVersion = (planId: PlanId, version: number, followLatest = false) => {
-    set({ planSelection: { planId, version: followLatest ? 'latest' : version } })
+    const previousPlanId = get().planSelection?.planId
+    set({
+      planSelection: { planId, version: followLatest ? 'latest' : version },
+      ...(previousPlanId !== planId
+        ? {
+            planWork: { kind: 'loading' },
+            contributionReview: { kind: 'loading' },
+            planExecution: { kind: 'loading' }
+          }
+        : {})
+    })
     return readPlanVersion(planId, version)
   }
   return { loadPlanVersions, readPlanVersion, loadPlanVersion }

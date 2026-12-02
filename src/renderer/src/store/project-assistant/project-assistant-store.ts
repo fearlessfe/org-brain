@@ -12,7 +12,13 @@ import { createAssistantCatalog } from './assistant-catalog'
 import { createAssistantTurns } from './assistant-turns'
 import { createSourceReader } from './assistant-source'
 import { createAssistantSecrets } from './assistant-secrets'
-import { safely, type Session } from './assistant-state'
+import {
+  safely,
+  type AssistantState,
+  type AssistantTab,
+  type DeliveryCheckDraft,
+  type Session
+} from './assistant-state'
 
 export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   const runtime = createAssistantRuntime(bridge)
@@ -135,6 +141,18 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     ...catalog,
     ...turns,
     clearError: () => set({ actionError: null }),
+    setActiveTab: (activeTab: AssistantTab) => set({ activeTab }),
+    setOpenInspection: (openInspection: AssistantState['openInspection']) =>
+      set({ openInspection }),
+    setInspectionDraft: (key: string, checks: DeliveryCheckDraft[] | null) => {
+      const next = { ...get().inspectionDrafts }
+      if (checks === null) {
+        delete next[key]
+      } else {
+        next[key] = checks
+      }
+      set({ inspectionDrafts: next })
+    },
     closeSource: () => {
       runtime.cancelRead('source')
       set({ source: { kind: 'idle' } })

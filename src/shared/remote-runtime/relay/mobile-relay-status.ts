@@ -11,6 +11,7 @@ export type MobileRelayStatus = (typeof MOBILE_RELAY_STATUSES)[number]
 /** cellUrl is absent offline or from paired-web local stubs, which hold no assignment. */
 export type MobileRelayStatusDetail = {
   status: MobileRelayStatus
+  workspaceSignedIn?: boolean
   cellUrl?: string
   /** Local clock minus Relay issuedAt; positive means the computer is ahead. */
   clockOffsetMs?: number

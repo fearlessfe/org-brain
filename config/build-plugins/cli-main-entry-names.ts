@@ -40,5 +40,6 @@ export const CLI_MAIN_ENTRY_NAMES = [
   // `orca mcp connect` gets the MCP SDK (a devDependency) bundled in; the packaged CLI can't resolve it.
   'mcp-servers/agent-files/mcp-connect-bridge',
   // `orca project worker|execute` gets the workspace contract bundled in for packaged plain-Node CLI runs.
-  'project-assistant/project-execution-contract-bridge'
+  'project-assistant/project-execution-contract-bridge',
+  'windows/windows-pty-job'
 ] as const

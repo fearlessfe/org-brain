@@ -40,7 +40,12 @@ export function createProjectNotifications(options: { pool: Pool }) {
       return domainResult(() =>
         domainTransaction(options.pool, async (client) => {
           const input = parseCommand(WatchProjectSchema, args.input)
-          await requireProject({ client, identity: args.identity, projectId: input.projectId })
+          await requireProject({
+            client,
+            identity: args.identity,
+            projectId: input.projectId,
+            lock: 'shared'
+          })
           const head = await client.query<Record<string, unknown>>(
             `SELECT COALESCE((SELECT sequence FROM project_assistant.project_change_counters
                WHERE project_id = $1), 0)::text AS sequence`,

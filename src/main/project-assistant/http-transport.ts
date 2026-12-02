@@ -1,6 +1,7 @@
+import { unrefTimer } from '../../shared/timers/unref-timer'
 import { readFetchResponseTextWithinLimit } from '../../shared/network/fetch-response-body'
 import { AssistantClientError, clientError, parseApiError } from './client-protocol'
-import type { ClientConfig } from './client-config'
+import type { WorkspaceConnection } from './client-config'
 import {
   DISCUSSION_MEMORY_CAPABILITY,
   RESPONSE_PARTS_HEADER,
@@ -8,7 +9,7 @@ import {
   MEMORY_SOURCES_HEADER
 } from '@orca-cloud/project-assistant-contract'
 
-export function createHttpTransport(config: ClientConfig, request: typeof fetch = fetch) {
+export function createHttpTransport(config: WorkspaceConnection, request: typeof fetch = fetch) {
   async function open(input: {
     kind: 'auth' | 'api'
     path: string
@@ -20,7 +21,7 @@ export function createHttpTransport(config: ClientConfig, request: typeof fetch 
   }): Promise<Response> {
     const deadline = new AbortController()
     const timer = setTimeout(() => deadline.abort(), config.timeoutMs)
-    timer.unref()
+    unrefTimer(timer)
     try {
       const base = input.kind === 'auth' ? config.authUrl : config.apiUrl
       const response = await request(`${base}${input.path}`, {

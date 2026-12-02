@@ -32,6 +32,8 @@ export type TurnView = {
   savedContextVersion: number | null
   streamError: ApiError | null
 }
+export type AssistantTab = 'chat' | 'context' | 'proposals' | 'plans'
+export type DeliveryCheckDraft = { criterion: string; passed: boolean; note: string }
 export type AssistantState = {
   session: Resource<Session>
   secretCapability?: Resource<OperationOutput<'getSecretCapability'>>
@@ -41,9 +43,12 @@ export type AssistantState = {
   selectedProject: Project | null
   conversations: Resource<OperationOutput<'listConversations'>>
   conversationId: ConversationId | null
+  activeTab: AssistantTab
   messages: Resource<OperationOutput<'listMessages'>>
   messageHistory: 'latest' | 'legacy'
   planSelection: { planId: PlanId; version: 'latest' | number } | null
+  openInspection: { planId: PlanId; submission: number } | null
+  inspectionDrafts: Record<string, DeliveryCheckDraft[]>
   context: Resource<ContextVersion>
   memoryStatus: Resource<OperationOutput<'getMemoryStatus'>>
   contextHistory: Resource<ContextVersion>
@@ -82,9 +87,12 @@ export function initialAssistantState(): AssistantState {
     selectedProject: null,
     conversations: { kind: 'idle' },
     conversationId: null,
+    activeTab: 'chat',
     messages: { kind: 'idle' },
     messageHistory: 'latest',
     planSelection: null,
+    openInspection: null,
+    inspectionDrafts: {},
     context: { kind: 'idle' },
     memoryStatus: { kind: 'idle' },
     contextHistory: { kind: 'idle' },

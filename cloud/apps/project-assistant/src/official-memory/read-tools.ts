@@ -58,6 +58,7 @@ export function createTencentReadTools(options: {
   config: OfficialMemoryConfiguration
   binding: TencentBinding
   signal: AbortSignal
+  visibleRecall: (data: unknown) => Promise<unknown>
   transport?: typeof fetch
 }) {
   const executed: Array<{
@@ -69,7 +70,8 @@ export function createTencentReadTools(options: {
   async function read(tool: (typeof catalog)[number], input: unknown, id: string | undefined) {
     if (!id || executed.some((call) => call.id === id))
       throw new Error('Invalid memory tool invocation')
-    const receipt = await requestTencentRead(tool, input, options)
+    const raw = await requestTencentRead(tool, input, options)
+    const receipt = { kind: raw.kind, data: await options.visibleRecall(raw.data) }
     executed.push({ id, name: tool.name, input, receipt })
     return receipt
   }

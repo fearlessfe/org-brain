@@ -133,7 +133,10 @@ it('creates an isolated task worktree from a paired subdirectory branch and reje
       canonicalCloneKey('https://github.com/team/repo/')
     )
     expect(canonicalCloneKey('git@gitlab.example.test:group/sub/project.git')).toBe(
-      canonicalCloneKey('https://gitlab.example.test/Group/Sub/Project')
+      canonicalCloneKey('https://gitlab.example.test/group/sub/project')
+    )
+    expect(canonicalCloneKey('https://git.example/Team/App.git')).not.toBe(
+      canonicalCloneKey('https://git.example/team/app.git')
     )
 
     await expect(

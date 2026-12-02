@@ -1,3 +1,5 @@
+import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
+import type { RelayAuthContext } from '../runtime/mobile-cloud-relay/authentication/relay-auth-identity'
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
 import { isTrustedBrowserRenderer } from '../ipc/browser/browser-renderer-trust'
@@ -84,6 +86,28 @@ export function captureProjectAssistantAuthCallback(value: string): boolean {
 
 export function captureProjectAssistantAuthArguments(argv: readonly string[]): boolean {
   return argv.some(captureProjectAssistantAuthCallback)
+}
+
+export function getWorkspaceRelayAccount() {
+  const workspace = client
+  const origin = cleanCloudServiceOrigin(process.env.PROJECT_ASSISTANT_RELAY_URL, false)
+  if (!workspace || !origin) {
+    return undefined
+  }
+  return {
+    origin,
+    subscribe: workspace.bridge.onSessionChanged,
+    async readContext(): Promise<RelayAuthContext | null> {
+      const session = await workspace.readRelaySession()
+      return (
+        session && {
+          identity: { userId: session.subject, profileId: session.subject, organizationId: '' },
+          accessToken: session.accessToken,
+          relayEntitled: true
+        }
+      )
+    }
+  }
 }
 
 export function registerProjectAssistantDesktop(): void {

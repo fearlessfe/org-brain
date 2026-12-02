@@ -60,3 +60,22 @@ curl --fail https://203.0.113.10:8443/ready
 `/health` 检查进程，`/ready` 检查数据库和公钥集地址是否可访问。首次启动两者都应返回 HTTP 200。`docker compose down` 会保留数据卷，下次启动可继续使用。备份时同时保存数据卷、`.env` 和证书配置。
 
 这套服务可以独立启动。桌面主机要实际注册，需要签发方提供 `aud=orca-relay`、`purpose=host-control` 且绑定主机身份的有效令牌。当前 Workspaces 桌面端需要另行接入该签发流程才能通过自建 Relay 配对。
+
+## 使用 Workspaces 账号配对 Android
+
+单机 Relay 可以直接向现有 Supabase Auth 的用户接口验证桌面会话。为 `relay` 容器增加以下环境变量，并将前面生成的 `issuer.pem` 只读挂载到指定路径。私钥须允许容器运行用户读取。账号接口使用部署者配置的可信地址，在公网传输时使用 HTTPS。
+
+```yaml
+services:
+  relay:
+    environment:
+      ORCA_RELAY_WORKSPACE_USER_URL: http://auth:9999/user
+      ORCA_RELAY_WORKSPACE_KEY_FILE: /run/secrets/issuer.pem
+      ORCA_RELAY_JWKS_URL: http://127.0.0.1:8080/.well-known/workspace-relay-jwks.json
+    volumes:
+      - ${RELAY_CONFIG_DIR:-/etc/orca-relay}/issuer.pem:/run/secrets/issuer.pem:ro
+```
+
+示例中的 `auth` 需要在该容器网络上解析到现有的 Workspaces Auth。桌面开发配置 `client.json` 设置 `PROJECT_ASSISTANT_RELAY_URL` 为手机也能访问的 HTTPS 源地址。Relay 会签发有效期十分钟、绑定账号和主机公钥的令牌。桌面端使用同一 Workspaces 会话续期，建立主机连接时还要证明持有对应私钥。
+
+在电脑上登录 Workspaces，打开手机配对，选择支持跨网络的连接模式。用 Android 客户端扫描二维码。验收时让手机使用移动数据，在手机上读取电脑状态，断开后重新连接。手机通过二维码和设备凭据连接电脑；原生 Workspaces 页面的账号登录和业务 API 地址由移动构建单独配置。

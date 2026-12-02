@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto'
 import {
   AuthOperationSchemas,
   type ProjectAssistantBridge,
@@ -13,7 +12,7 @@ import {
   type PendingAuth,
   type PublicSession
 } from './client-protocol'
-import type { ClientConfig } from './client-config'
+import type { WorkspaceConnection } from './client-config'
 import type { HttpTransport } from './http-transport'
 import type { SessionOwner } from './session-owner'
 
@@ -22,7 +21,7 @@ type AuthActions = Pick<ProjectAssistantBridge, keyof typeof AuthOperationSchema
   acceptAuthCallback(input: string): Promise<Result<PublicSession>>
 }
 export function createAuthActions(
-  config: ClientConfig,
+  config: WorkspaceConnection,
   http: HttpTransport,
   owner: SessionOwner,
   store: CredentialStore
@@ -44,9 +43,17 @@ export function createAuthActions(
       pending = { ...flow, generation: owner.snapshot().generation }
     }
   }
-  function begin(generation: number) {
-    const verifier = randomBytes(32).toString('base64url')
-    const state = randomBytes(32).toString('base64url')
+  function base64url(bytes: Uint8Array) {
+    return btoa(String.fromCharCode(...bytes))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/, '')
+  }
+  async function begin(generation: number) {
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+    const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+    owner.check(generation)
     const flow = { verifier, state, expiresAt: Date.now() + 10 * 60_000 }
     store.writePendingAuth(flow)
     restored = true
@@ -56,7 +63,7 @@ export function createAuthActions(
     return {
       pathQuery: `?redirect_to=${encodeURIComponent(redirect.href)}`,
       challenge: {
-        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge: base64url(new Uint8Array(digest)),
         code_challenge_method: 's256'
       }
     }
@@ -90,7 +97,7 @@ export function createAuthActions(
       resultOf(async () => {
         const credentials = parseInput(AuthOperationSchemas.signUp.input, input)
         const ticket = owner.replace()
-        const flow = begin(ticket.generation)
+        const flow = await begin(ticket.generation)
         const raw = await http.json({
           kind: 'auth',
           path: `/signup${flow.pathQuery}`,
@@ -125,7 +132,7 @@ export function createAuthActions(
       resultOf(async () => {
         const request = parseInput(AuthOperationSchemas.requestPasswordReset.input, input)
         const ticket = owner.replace()
-        const flow = begin(ticket.generation)
+        const flow = await begin(ticket.generation)
         await http.json({
           kind: 'auth',
           path: `/recover${flow.pathQuery}`,

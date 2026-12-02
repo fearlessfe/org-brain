@@ -2199,6 +2199,8 @@
     }
   },
   "home": {
+    "cloudWorkspaces": "云端工作区",
+    "workspaceServiceMissing": "此版本尚未配置工作区服务。",
     "appUpdateCard": {
       "dismissAccessibilityLabel": "关闭 Orca {{version}} 更新提示",
       "update": "更新",
@@ -2298,6 +2300,37 @@
       "offServerBody": "要开启 bots，请在 {{desktop}} 上打开 Orca，然后前往“设置 › Bots › 在 {{host}} 上启用 bots”",
       "offManyTitle": "你各台电脑上的 Bots 都已关闭",
       "offManyBody": "要开启 bots，请在每台电脑上打开 Orca，然后前往“设置 › Bots › 启用 bots”"
+    },
+    "workspacePlanHint": "在对话中生成计划后，即可创建任务。",
+    "workspacePairedFolder": "绑定电脑的工作目录",
+    "workspaceDispatch": "派发任务",
+    "workspaceTask": "任务",
+    "workspaceReason": "批准理由",
+    "workspaceCriteria": "验收标准（每行一条）",
+    "workspaceApprove": "批准计划",
+    "workspaceCreateTask": "创建任务",
+    "workspaceStart": "开始执行",
+    "workspaceComputer": "执行电脑",
+    "workspaceNoHosts": "请在桌面端此工作区的执行主机设置中绑定电脑，并在该电脑上启动 orca project worker。",
+    "workspaceNoAgent": "这台电脑没有可用的 Agent。",
+    "workspaceFresh": "此次派发将从基础分支创建新的工作副本。",
+    "workspaceStage": {
+      "discussion": "讨论中",
+      "approved": "已批准",
+      "deferred": "已暂缓",
+      "ready": "已就绪",
+      "submitted": "已提交",
+      "rework": "待返工",
+      "accepted": "已验收",
+      "queued": "已排队",
+      "claimed": "电脑已领取",
+      "running": "执行中",
+      "failed": "失败",
+      "live": "运行中",
+      "unverifiable": "状态待确认",
+      "exited": "已退出",
+      "changes-requested": "需修改",
+      "in-progress": "进行中"
     }
   },
   "hooks": {
@@ -8334,5 +8367,31 @@
   },
   "mcpServers": {
     "agentBlocked": "已被你所在组织的 Claude 设置阻止"
+  },
+  "projectAssistant": {
+    "signInTitle": "登录工作区",
+    "email": "邮箱",
+    "password": "密码",
+    "signIn": "登录",
+    "olderMessages": "查看更早的消息",
+    "generating": "正在生成…",
+    "planTitle": "计划标题",
+    "message": "消息",
+    "cancel": "取消",
+    "generatePlan": "生成计划",
+    "stop": "停止",
+    "send": "发送",
+    "loadMore": "加载更多",
+    "workspaceName": "工作区名称",
+    "newWorkspace": "新建工作区",
+    "signOut": "退出登录",
+    "workspaceAgent": "云端助手",
+    "conversations": "对话",
+    "context": "上下文",
+    "plans": "计划",
+    "roomName": "对话名称",
+    "newRoom": "新建对话",
+    "background": "背景信息",
+    "save": "保存"
   }
 }

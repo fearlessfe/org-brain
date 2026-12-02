@@ -67,3 +67,5 @@ export function parseClientConfig(input: ProjectAssistantClientConfig) {
   }
 }
 export type ClientConfig = ReturnType<typeof parseClientConfig>
+
+export type WorkspaceConnection = Omit<ClientConfig, 'allowDevelopmentLoopback' | 'serviceKey'>
