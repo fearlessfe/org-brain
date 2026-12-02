@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readConversationContinuation } from '../conversation-history/conversation-history.js'
+import { domainTransaction } from '../postgres/domain-transaction.js'
+import { readCompletedTurns } from './turn-events.js'
+import { completedHistory } from '../project-context/snapshot-input.js'
 import { createGenerationDomain } from './generation-domain.js'
 import {
   generationFixture,
@@ -43,6 +47,101 @@ databaseSuite('P05 PostgreSQL lifecycle', () => {
     expect(
       await fixture.domain.submitTurn({ identity, input: { ...input, requestId: randomUUID() } })
     ).toMatchObject({ kind: 'error', error: { code: 'active-turn' } })
+  })
+  it('admits different speakers while the first runs, but claims and assembles their replies in room order', async () => {
+    const { project } = await fixture.conversation()
+    const room = ok(
+      await fixture.projects.listConversations({ identity, input: { projectId: project.id } })
+    ).items.find((item) => item.title === 'General')
+    if (!room) throw new Error('Missing General room')
+    await fixture.database.pool.query(
+      "INSERT INTO project_assistant.project_members(project_id, subject, role) VALUES ($1,$2,'member')",
+      [project.id, stranger.subject]
+    )
+    const domain = createGenerationDomain({
+      pool: fixture.database.applicationPool,
+      hooks: { ...fixture.hooks, piChatEnabled: true }
+    })
+    const send = (speaker: typeof identity, text: string) =>
+      domain
+        .submitTurn({
+          identity: speaker,
+          input: { conversationId: room.id, requestId: randomUUID(), text, mode: { kind: 'chat' } }
+        })
+        .then(ok)
+    const first = await send(identity, 'First question')
+    const claim = ok(
+      await domain.claim({ identity, turnId: first.id, workerId: 'first', leaseMs: 30000 })
+    )
+    const second = await send(stranger, 'Second question')
+    const claimSecond = () =>
+      domain.claim({ identity: stranger, turnId: second.id, workerId: 'second', leaseMs: 30000 })
+    expect(await claimSecond()).toMatchObject({ kind: 'error', error: { code: 'active-turn' } })
+    const continuation = (beforeSequence: number) =>
+      domainTransaction(fixture.database.applicationPool, (client) =>
+        readConversationContinuation({ client, identity, conversationId: room.id, beforeSequence })
+      )
+    expect((await continuation(1)).history).toEqual([])
+    const snapshot = await fixture.snapshot(first)
+    ok(await domain.commit({ claim, change: { kind: 'snapshot', snapshot } }))
+    ok(
+      await domain.commit({
+        claim,
+        change: {
+          kind: 'checkpoint',
+          event: {
+            kind: 'checkpoint',
+            text: 'First answer',
+            state: { kind: 'streaming', checkpoint: 0, snapshotId: snapshot.id }
+          }
+        }
+      })
+    )
+    ok(
+      await domain.commit({
+        claim,
+        change: {
+          kind: 'complete',
+          text: 'First answer',
+          usage: { inputTokens: 1, outputTokens: 1 },
+          plan: null
+        }
+      })
+    )
+    expect(ok(await claimSecond()).turnId).toBe(second.id)
+    const { items } = ok(
+      await fixture.projects.listMessages({
+        identity: stranger,
+        input: { conversationId: room.id }
+      })
+    )
+    expect(items.map((item) => item.text)).toEqual([
+      'First question',
+      'Second question',
+      'First answer'
+    ])
+    const current = items.find((item) => item.id === second.messageId)
+    if (!current) throw new Error('Missing second message')
+    expect(current.author).toMatchObject({ kind: 'user', subject: stranger.subject })
+    const eligible = await domainTransaction(fixture.database.applicationPool, (client) =>
+      readCompletedTurns({
+        client,
+        identity: stranger,
+        conversationId: room.id,
+        contextVersion: 0,
+        beforeSequence: current.sequence,
+        limit: 10
+      })
+    )
+    expect((await continuation(current.sequence)).history.map((message) => message.text)).toEqual([
+      'First question',
+      'First answer'
+    ])
+    expect(
+      completedHistory(eligible, eligible, current)
+        .flat()
+        .map((item) => item.text)
+    ).toEqual(['First question', 'First answer'])
   })
   it('serializes claims and fences old worker, old stop, and duplicate retries', async () => {
     const { turn } = await fixture.queued()

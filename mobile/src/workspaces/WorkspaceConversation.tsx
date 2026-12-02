@@ -1,51 +1,70 @@
 import { useEffect, useRef, useState } from 'react'
 import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  isWorkspaceAgentConversation,
+  supportsRoomChatQueue
+} from '@orca-cloud/project-assistant-contract'
 import type {
   Conversation,
   ProjectAssistantBridge,
-  Turn,
   TurnEvent,
   TurnId,
   TurnMode
 } from '@orca-cloud/project-assistant-contract'
+import { isActiveTurn, listRoomMessages } from '../../../src/shared/project-assistant-room-turn'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, QueryFeedback, styles } from './WorkspaceControls'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
-function active(turn?: Turn) {
-  return !!turn && ['queued', 'extracting', 'streaming'].includes(turn.attempt.state.kind)
-}
 export function WorkspaceConversation({
   bridge,
   room,
+  subject,
   writable
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
+  subject: string
   writable: boolean
 }) {
   const t = useMobileTranslation()
   const cache = useQueryClient()
   const conversationId = room.id
+  const capabilities = useQuery({
+    queryKey: ['workspace-capabilities'],
+    queryFn: () => valueOf(bridge.getCapabilities({})),
+    staleTime: 60_000
+  })
+  const queueEnabled =
+    !isWorkspaceAgentConversation(room) && supportsRoomChatQueue(capabilities.data)
   const page = useWorkspacePage(
-    ['messages', conversationId],
-    (cursor) => bridge.listMessages({ conversationId, cursor, direction: 'latest', limit: 30 }),
+    ['messages', conversationId, queueEnabled ? 'queue' : 'latest'],
+    (cursor) =>
+      listRoomMessages(bridge, {
+        conversationId,
+        cursor,
+        direction: 'latest',
+        limit: 30,
+        ...(queueEnabled && { includeActiveTurn: true })
+      }),
     10000
   )
   const messages = page.data?.pages.toReversed().flatMap((p) => p.items) ?? []
-  const latest = messages.at(-1)
+  const latest = messages.at(-1)?.turnId
   const [sent, setSent] = useState<{ id: TurnId; previous?: TurnId } | null>(null)
-  const turnId = sent && (!latest || latest.turnId === sent.previous) ? sent.id : latest?.turnId
+  const turnId =
+    page.data?.pages[0]?.activeTurnId ??
+    (sent && (!latest || latest === sent.previous) ? sent.id : latest)
   const turn = useQuery({
     queryKey: ['turn', turnId],
     enabled: !!turnId,
     queryFn: () => valueOf(bridge.getTurn({ turnId: turnId! })),
-    refetchInterval: (q) => (active(q.state.data) ? 2500 : false)
+    refetchInterval: (q) => (q.state.data && isActiveTurn(q.state.data) ? 2500 : false)
   })
-  const running = active(turn.data)
+  const running = turn.data && isActiveTurn(turn.data)
   const [event, setEvent] = useState<TurnEvent | null>(null)
   const attempt = turn.data?.attempt.id
   useEffect(() => {
@@ -74,7 +93,7 @@ export function WorkspaceConversation({
     }
   }, [bridge, running, turnId, attempt])
   useEffect(() => {
-    if (turn.data && !active(turn.data)) {
+    if (turn.data && !isActiveTurn(turn.data)) {
       void cache.invalidateQueries({ queryKey: ['messages', conversationId] })
       void cache.invalidateQueries({ queryKey: ['plans', room.projectId] })
     }
@@ -82,6 +101,7 @@ export function WorkspaceConversation({
   const [text, setText] = useState('')
   const [plan, setPlan] = useState(false)
   const [title, setTitle] = useState('')
+  const canQueue = !plan && turn.data?.mode.kind === 'chat' && queueEnabled
   const action = useWorkspaceAction()
   const scroll = useRef<ScrollViewInstance>(null)
   const atBottom = useRef(true)
@@ -92,7 +112,7 @@ export function WorkspaceConversation({
       await action.run(input, async (requestId) => {
         const next = await valueOf(bridge.submitTurn({ ...input, requestId }))
         cache.setQueryData(['turn', next.id], next)
-        setSent({ id: next.id, previous: latest?.turnId })
+        setSent({ id: next.id, previous: latest })
       })
     ) {
       setText('')
@@ -130,6 +150,9 @@ export function WorkspaceConversation({
         {!page.error &&
           messages.map((m) => (
             <View key={m.id} style={m.author.kind === 'user' ? styles.user : undefined}>
+              {m.author.kind === 'user' && m.author.subject !== subject && (
+                <Text style={styles.meta}>{m.author.subject}</Text>
+              )}
               <Text selectable style={styles.body}>
                 {m.text}
               </Text>
@@ -139,7 +162,9 @@ export function WorkspaceConversation({
           <Text style={styles.body}>
             {event?.attemptId === attempt && event?.event.kind === 'checkpoint'
               ? event.event.text
-              : t('projectAssistant.generating', 'Generating…')}
+              : turn.data?.attempt.state.kind === 'queued'
+                ? t('projectAssistant.queued', 'Waiting to generate…')
+                : t('projectAssistant.generating', 'Generating…')}
           </Text>
         )}
         {turn.data?.attempt.state.kind === 'failed' && (
@@ -176,7 +201,7 @@ export function WorkspaceConversation({
               disabled={action.busy || running}
               onPress={() => setPlan(!plan)}
             />
-            {running && turn.data ? (
+            {running && turn.data && (!canQueue || !text.trim()) ? (
               <Action
                 label={t('projectAssistant.stop', 'Stop')}
                 disabled={action.busy}

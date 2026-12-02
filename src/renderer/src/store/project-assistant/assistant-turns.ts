@@ -165,7 +165,10 @@ export function createAssistantTurns(
         })
       },
       (turn) => {
-        void watchTurn(turn)
+        const watching = get().turn
+        if (!watching || !isActiveTurn(watching.turn)) {
+          void watchTurn(turn)
+        }
         void catalog.loadMessages()
       },
       'conversation'
@@ -196,11 +199,11 @@ export function createAssistantTurns(
     ) {
       return
     }
-    const message = messages.value.items.at(-1)
-    if (!message) {
+    const turnId = messages.value.activeTurnId ?? messages.value.items.at(-1)?.turnId
+    if (!turnId) {
       return
     }
-    const result = await safely(() => bridge.getTurn({ turnId: message.turnId }))
+    const result = await safely(() => bridge.getTurn({ turnId }))
     if (!valid() || ticket !== restoration || watcher !== watching || result.kind !== 'ok') {
       return
     }

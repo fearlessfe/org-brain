@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   MessageSchema,
+  TurnIdSchema,
   ConversationIdSchema,
   OperationSchemas,
   type ConversationId,
@@ -88,9 +89,16 @@ export async function listMessages(
       )
     ).rows.map(({ parts, ...message }) => (parts === null ? message : { ...message, parts }))
   )
+  const head =
+    page.includeActiveTurn &&
+    (await client.query<{ turn_id: string }>(
+      'SELECT turn_id FROM project_assistant.room_generation_heads WHERE conversation_id=$1',
+      [page.conversationId]
+    ))
   const items = rows.slice(0, page.limit)
   const last = items.at(-1)
   return {
+    ...(head && { activeTurnId: TurnIdSchema.nullable().parse(head.rows[0]?.turn_id ?? null) }),
     items: latest ? items.toReversed() : items,
     nextCursor:
       rows.length > page.limit && last

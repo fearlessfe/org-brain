@@ -1,3 +1,5 @@
+import { streamClaimedPiChat } from './generation/pi-chat-stream.js'
+import { getContextSnapshot } from './project-context/context-snapshot-store.js'
 import { codeGraphSession } from './official-memory/code-graph-bindings.js'
 import { createCodeGraphPanel, memoryPanelUrl } from './official-memory/code-graph-panel.js'
 import { createCodeGraphTools } from './official-memory/code-graph-tools.js'
@@ -82,6 +84,7 @@ export function createBackendGeneration(options: {
         )
         return {
           conversation: ConversationSchema.parse(conversation),
+          piChat: record.piChat,
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
           workspaceAgentChat:
@@ -185,7 +188,21 @@ export function createBackendGeneration(options: {
       })
       const runner = createGenerationRunner({
         domain: options.domain,
-        model,
+        model: binding.piChat
+          ? {
+              ...model,
+              stream: (request) => {
+                if (!activeClaim || !options.config.piChatDirectory) fail('unsupported-capability')
+                return streamClaimedPiChat({
+                  pool: options.pool,
+                  directory: options.config.piChatDirectory,
+                  claim: activeClaim,
+                  model,
+                  ...request
+                })
+              }
+            }
+          : model,
         workerId,
         leaseMs: options.config.limits.leaseMs,
         prepare: ({ claim, signal }) =>
@@ -205,6 +222,19 @@ export function createBackendGeneration(options: {
             secretSession = binding.secretInteractions
               ? options.secrets?.forClaim(claim)
               : undefined
+            if (binding.piChat && claim.generation > 1) {
+              const original = await domainTransaction(options.pool, async (client) => {
+                const { record } = await requireClaim(client, claim)
+                return record.snapshotId
+                  ? getContextSnapshot({
+                      client,
+                      identity: claim.identity,
+                      input: { snapshotId: record.snapshotId }
+                    })
+                  : null
+              })
+              if (original) return original
+            }
             const readSource = () =>
               domainTransaction(options.pool, async (client) => {
                 const { record } = await requireClaim(client, claim)

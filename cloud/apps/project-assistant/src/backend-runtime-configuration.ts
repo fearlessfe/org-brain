@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import {
   loadOfficialMemoryConfiguration,
   type OfficialMemoryConfiguration
@@ -80,7 +81,14 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
     if (model.kind === 'enabled' && !officialMemory) {
       throw new Error('TencentDB-Agent-Memory is required for generation')
     }
-    return { model, realtime, limits, ...result }
+    const piChatDirectory = z
+      .string()
+      .min(1)
+      .refine(isAbsolute)
+      .optional()
+      .parse(env.PROJECT_ASSISTANT_PI_CHAT_DIRECTORY)
+    if (piChatDirectory && model.kind !== 'enabled') throw new Error('Pi chat requires a model')
+    return { model, realtime, limits, ...result, ...(piChatDirectory && { piChatDirectory }) }
   } catch {
     throw new Error('Invalid project assistant model, memory, realtime or generation configuration')
   }

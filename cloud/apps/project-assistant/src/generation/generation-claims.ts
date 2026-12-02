@@ -30,6 +30,12 @@ export async function claimTurn(input: {
     workerId = z.string().min(1).max(200).parse(input.workerId)
   const { record } = await authorizeTurn({ ...input, write: true })
   if (record.turn.attempt.state.kind !== 'queued') fail('attempt-conflict')
+  if (record.piChat && !input.hooks.piChatEnabled) fail('unsupported-capability')
+  const head = await input.client.query(
+    'SELECT 1 FROM project_assistant.room_generation_heads WHERE conversation_id=$1 AND turn_id=$2',
+    [record.turn.conversationId, record.turn.id]
+  )
+  if (!head.rowCount) fail('active-turn')
   await input.client.query(
     `UPDATE project_assistant.generation_attempts SET worker_id=$2,generation=generation+1,
     lease_expires_at=clock_timestamp()+$3::int*interval '1 millisecond' WHERE id=$1`,
@@ -94,14 +100,22 @@ export async function renewClaim(
   if (!record.leaseExpiresAt) fail('attempt-conflict')
   return { ...claim, leaseExpiresAt: record.leaseExpiresAt.toISOString() }
 }
+const mayRunInRoom = `EXISTS (
+  SELECT 1 FROM project_assistant.visible_room_members m
+  JOIN project_assistant.projects p ON p.id=m.project_id
+  WHERE m.conversation_id=t.conversation_id AND m.subject=t.requested_by AND p.status='active'
+)`
+
 export async function recoverExpired(pool: Pool, hooks: GenerationHooks, limit: number) {
   const rows = z.array(z.object({ turnId: TurnIdSchema, projectId: ProjectIdSchema })).parse(
     (
       await pool.query<Record<string, unknown>>(
         `SELECT t.id AS "turnId",t.project_id AS "projectId" FROM project_assistant.turns t
       JOIN project_assistant.generation_attempts a ON a.id=t.current_attempt_id
-      WHERE t.active AND a.lease_expires_at<=clock_timestamp() ORDER BY a.lease_expires_at LIMIT $1`,
-        [z.number().int().min(1).max(100).parse(limit)]
+      WHERE t.active AND ((a.lease_expires_at<=clock_timestamp() AND (NOT t.pi_chat OR $2)) OR
+        (t.pi_chat AND a.state->>'kind'='queued' AND NOT ${mayRunInRoom}))
+      ORDER BY a.lease_expires_at NULLS LAST,t.id LIMIT $1`,
+        [z.number().int().min(1).max(100).parse(limit), Boolean(hooks.piChatEnabled)]
       )
     ).rows
   )
@@ -112,13 +126,36 @@ export async function recoverExpired(pool: Pool, hooks: GenerationHooks, limit: 
         row.projectId
       ])
       const record = await readGeneration(client, row.turnId)
-      if (!isActive(record.turn.attempt.state) || record.leaseLive || !record.leaseExpiresAt)
+      if (!isActive(record.turn.attempt.state) || record.leaseLive) return 0
+      const visible =
+        record.piChat &&
+        (
+          await client.query(
+            `SELECT 1 FROM project_assistant.turns t WHERE t.id=$1 AND ${mayRunInRoom}`,
+            [row.turnId]
+          )
+        ).rows.length > 0
+      if (record.piChat && !visible) {
+        await setGenerationState(client, record, {
+          kind: 'cancelled',
+          checkpoint: record.checkpoint
+        })
+      } else if (!record.leaseExpiresAt) {
         return 0
-      await setGenerationState(client, record, {
-        kind: 'interrupted',
-        checkpoint: record.checkpoint,
-        reason: 'lease-expired'
-      })
+      } else if (record.piChat && hooks.piChatEnabled) {
+        await client.query(
+          `UPDATE project_assistant.generation_attempts SET worker_id=NULL,lease_expires_at=NULL
+           WHERE id=$1`,
+          [record.turn.attempt.id]
+        )
+        await setGenerationState(client, record, { kind: 'queued' })
+      } else {
+        await setGenerationState(client, record, {
+          kind: 'interrupted',
+          checkpoint: record.checkpoint,
+          reason: 'lease-expired'
+        })
+      }
       await hooks.recordChange?.({ client, projectId: row.projectId, kind: 'turn' })
       return 1
     })

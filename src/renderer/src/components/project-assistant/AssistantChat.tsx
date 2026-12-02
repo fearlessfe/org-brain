@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
+import { actorLabel } from './TeamMembership'
 import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantResponse } from './AssistantResponse'
@@ -88,6 +89,13 @@ export function AssistantChat({
                     >
                       {page.items.map((message) => {
                         const fromUser = message.author.kind === 'user'
+                        const otherAuthor =
+                          message.author.kind === 'user' &&
+                          state.session.kind === 'ready' &&
+                          state.session.value.kind === 'signed-in' &&
+                          message.author.subject !== state.session.value.subject
+                            ? actorLabel(message.author.subject, state)
+                            : null
                         return (
                           <article
                             key={message.id}
@@ -100,7 +108,7 @@ export function AssistantChat({
                             <div className="sr-only">
                               <span>
                                 {fromUser
-                                  ? t('projectAssistant.you', 'You')
+                                  ? (otherAuthor ?? t('projectAssistant.you', 'You'))
                                   : workspaceAgent
                                     ? t('projectAssistant.workspaceAgent', 'Cloud agent')
                                     : t('projectAssistant.assistant', 'Assistant')}
@@ -109,6 +117,11 @@ export function AssistantChat({
                                 {new Date(message.createdAt).toLocaleString(intlLocale)}
                               </time>
                             </div>
+                            {otherAuthor && (
+                              <span aria-hidden="true" className="text-xs text-muted-foreground">
+                                {otherAuthor}
+                              </span>
+                            )}
                             {fromUser ? (
                               <p className="min-w-0 max-w-[85%] rounded-3xl bg-primary px-5 py-3 text-sm break-words whitespace-pre-wrap text-primary-foreground">
                                 {message.text}
@@ -148,6 +161,7 @@ export function AssistantChat({
             store={store}
             state={state}
             readOnly={readOnly}
+            sharedRoom={room !== undefined && !workspaceAgent}
             mode={mode}
             setMode={setMode}
           />

@@ -36,6 +36,9 @@ export type TurnView = {
 export type AssistantTab = 'chat' | 'context' | 'proposals' | 'plans'
 export type DeliveryCheckDraft = { criterion: string; passed: boolean; note: string }
 export type AssistantState = {
+  capabilities?: Resource<
+    Extract<Awaited<ReturnType<ProjectAssistantBridge['getCapabilities']>>, { kind: 'ok' }>['value']
+  >
   session: Resource<Session>
   secretCapability?: Resource<OperationOutput<'getSecretCapability'>>
   userRequestCapability?: Resource<OperationOutput<'getUserRequestCapability'>>
@@ -128,6 +131,4 @@ export async function safely<T>(request: () => Promise<Result<T>>): Promise<Resu
     return { kind: 'error', error: connectionError }
   }
 }
-export function isActiveTurn(turn: Turn): boolean {
-  return ['queued', 'extracting', 'streaming'].includes(turn.attempt.state.kind)
-}
+export { isActiveTurn } from '../../../../shared/project-assistant-room-turn'

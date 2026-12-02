@@ -1,7 +1,7 @@
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { ArrowUp, Plus, Square } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { TurnMode } from '@orca-cloud/project-assistant-contract'
+import { supportsRoomChatQueue, type TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -20,12 +20,14 @@ export function AssistantComposer({
   store,
   state,
   readOnly,
+  sharedRoom,
   mode,
   setMode
 }: {
   store: ProjectAssistantStore
   state: AssistantState
   readOnly: boolean
+  sharedRoom?: boolean
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
@@ -51,9 +53,17 @@ export function AssistantComposer({
     state.turn.turn.conversationId === state.conversationId &&
     isActiveTurn(state.turn.turn)
   const busy = state.pending !== null || active
+  const canQueue =
+    sharedRoom &&
+    mode.kind === 'chat' &&
+    state.turn?.turn.mode.kind === 'chat' &&
+    state.capabilities?.kind === 'ready' &&
+    supportsRoomChatQueue(state.capabilities.value)
+  const sendBusy = state.pending !== null || (active && !canQueue)
+  const showStop = active && (!canQueue || !text.trim())
   const submit = async () => {
     if (
-      busy ||
+      sendBusy ||
       readOnly ||
       staleRevision ||
       !text.trim() ||
@@ -184,7 +194,7 @@ export function AssistantComposer({
         />
         <Tooltip>
           <TooltipTrigger asChild>
-            {active ? (
+            {showStop ? (
               <Button
                 type="button"
                 variant="conversation"
@@ -204,7 +214,7 @@ export function AssistantComposer({
                 size="icon-round"
                 aria-label={t('projectAssistant.send', 'Send')}
                 disabled={
-                  busy ||
+                  sendBusy ||
                   readOnly ||
                   staleRevision ||
                   !text.trim() ||
@@ -216,7 +226,7 @@ export function AssistantComposer({
             )}
           </TooltipTrigger>
           <TooltipContent>
-            {active ? t('projectAssistant.stop', 'Stop') : t('projectAssistant.send', 'Send')}
+            {showStop ? t('projectAssistant.stop', 'Stop') : t('projectAssistant.send', 'Send')}
           </TooltipContent>
         </Tooltip>
       </div>

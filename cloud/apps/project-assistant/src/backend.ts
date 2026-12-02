@@ -7,7 +7,11 @@ import { createUserRequestStore } from './user-requests/request-store.js'
 import { createUserRequests } from './user-requests/user-requests.js'
 import { createOfficialServiceClient } from './official-memory/service-client.js'
 import { createOfficialMemoryControl } from './official-memory/control.js'
-import { CapabilitiesSchema, CONTRACT_VERSION } from '@orca-cloud/project-assistant-contract'
+import {
+  CapabilitiesSchema,
+  CONTRACT_VERSION,
+  PI_ROOM_CHAT_REVISION
+} from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import type { BackendConfig } from './config.js'
 import { createSupabaseIdentityVerifier } from './identity/supabase-identity.js'
@@ -98,6 +102,7 @@ export function createProjectAssistantBackend(options: {
   const generation = createGenerationDomain({
     pool,
     hooks: {
+      piChatEnabled: Boolean(config.piChatDirectory),
       assertSnapshotSources: async ({ client, claim, snapshotId }) => {
         await assertSnapshotSources({ client, identity: claim.identity, snapshotId })
       },
@@ -162,6 +167,7 @@ export function createProjectAssistantBackend(options: {
       run: createGenerationWorker({
         pool,
         domain: generation,
+        piChatEnabled: Boolean(config.piChatDirectory),
         run: runTurn,
         issuer: config.identity.issuer
       })
@@ -220,7 +226,10 @@ export function createProjectAssistantBackend(options: {
     capabilitiesVersion: 1,
     model:
       config.model.kind === 'enabled'
-        ? { kind: 'supported', revision: `mastra:${config.model.configuration.model}` }
+        ? {
+            kind: 'supported',
+            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}`
+          }
         : { kind: 'unsupported', reason: 'Model is not configured' },
     memory: officialServices
       ? { kind: 'supported', revision: 'tencent-agent-memory-v1' }

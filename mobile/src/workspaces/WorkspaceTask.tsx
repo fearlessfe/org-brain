@@ -12,7 +12,7 @@ import {
   getPlanExecution,
   listExecutionHosts
 } from '../../../src/shared/project-assistant-execution'
-import { ExecutionAgentSchema } from '@orca-cloud/project-assistant-contract'
+import { LegacyExecutionAgents } from '@orca-cloud/project-assistant-contract'
 import { MobileSegmentedControl } from '../components/controls/MobileSegmentedControl'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -20,7 +20,7 @@ import { Action, QueryFeedback, styles } from './WorkspaceControls'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
-const names = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi Code' }
+const names = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi Code', pi: 'Pi' }
 type Agent = keyof typeof names
 export function WorkspaceTask({
   bridge,
@@ -71,7 +71,8 @@ export function WorkspaceTask({
   const action = useWorkspaceAction()
   const state = work.error ? undefined : work.data
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
-  const available = host?.capabilities?.agents ?? (host ? ExecutionAgentSchema.options : [])
+  const available: readonly Agent[] =
+    host?.capabilities?.agents ?? (host ? LegacyExecutionAgents : [])
   const selected = agent && available.includes(agent) ? agent : available[0]
   const change = (step: WorkAction) => {
     if (!state) {

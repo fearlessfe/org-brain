@@ -170,9 +170,18 @@ export async function commitGeneration(input: {
     )
       fail('not-found')
     if (record.turn.attempt.state.kind !== 'extracting') fail('attempt-conflict')
+    if (record.piChat && record.snapshotId && record.snapshotId !== snapshot.id)
+      fail('attempt-conflict')
     if (snapshot.context.version !== project.contextVersion)
       fail('version-conflict', project.contextVersion)
     await hooks.persistSnapshot({ client, claim, snapshot })
+    if (record.piChat && record.snapshotId === snapshot.id) {
+      // A new execution lease republishes the complete Pi projection, starting at offset zero.
+      await client.query(
+        "UPDATE project_assistant.generation_attempts SET checkpoint_text='' WHERE id=$1",
+        [claim.attemptId]
+      )
+    }
     await requireClaim(client, claim)
     await client.query(
       'UPDATE project_assistant.generation_attempts SET snapshot_id=$2,context_version=$3 WHERE id=$1',

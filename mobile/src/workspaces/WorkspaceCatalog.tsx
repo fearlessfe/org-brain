@@ -130,7 +130,13 @@ function Workspace({
         </Text>
       </View>
       {room ? (
-        <WorkspaceConversation key={room.id} bridge={bridge} room={room} writable={writable} />
+        <WorkspaceConversation
+          key={room.id}
+          bridge={bridge}
+          room={room}
+          subject={subject}
+          writable={writable}
+        />
       ) : plan ? (
         <WorkspaceTask
           key={plan.id}

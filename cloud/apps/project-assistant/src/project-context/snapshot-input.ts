@@ -126,7 +126,9 @@ export function completedHistory(
       seen.has(message.id) ||
       message.id === currentMessage.id ||
       message.turnId === currentMessage.turnId ||
-      (!includeLaterCompleted && message.sequence >= currentMessage.sequence) ||
+      (!includeLaterCompleted &&
+        message.author.kind === 'user' &&
+        message.sequence >= currentMessage.sequence) ||
       message.conversationId !== currentMessage.conversationId ||
       proven.get(message.id) !== JSON.stringify(message)
     )

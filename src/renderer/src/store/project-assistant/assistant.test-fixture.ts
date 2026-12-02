@@ -123,6 +123,7 @@ export function createAssistantFixture(): AssistantFixture {
   const turnListeners = new Set<Parameters<ProjectAssistantBridge['watchTurn']>[1]>()
   const projectListeners = new Set<Parameters<ProjectAssistantBridge['watchProject']>[1]>()
   const bridge: ProjectAssistantBridge = {
+    getCapabilities: async () => unsupported(),
     getSession: async () => ok(session),
     signIn: async () => ok(session),
     signUp: async () => ok({ kind: 'confirmation-required' }),

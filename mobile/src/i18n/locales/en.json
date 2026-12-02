@@ -8733,6 +8733,7 @@
     "roomName": "Room name",
     "newRoom": "New room",
     "background": "Background",
-    "save": "Save"
+    "save": "Save",
+    "queued": "Waiting to generate…"
   }
 }

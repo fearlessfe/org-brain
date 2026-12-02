@@ -1,3 +1,4 @@
+import { loadRoomChatCapabilities } from './assistant-messages'
 import { createAssistantUserRequests } from './assistant-user-requests'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type {
@@ -59,6 +60,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
         } else {
           void catalog.loadProjects()
         }
+        void loadRoomChatCapabilities(runtime, catalog.loadMessages)
         void probeInteractions()
       }
       return
@@ -66,6 +68,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     runtime.reset(session)
     if (workspaceActive && session.kind === 'signed-in') {
       void catalog.loadProjects()
+      void loadRoomChatCapabilities(runtime, catalog.loadMessages)
       void probeInteractions()
     }
   }

@@ -30,7 +30,7 @@ Tokens pair a **surface** with a **foreground** that meets contrast on it; alway
 
 ### Workspace conversation
 
-Workspace conversations use `primary` / `primary-foreground` for right-aligned user bubbles. Assistant replies and streaming text use `foreground` directly on the conversation canvas. Keep the transcript independently scrollable with a bottom composer. Use the `Textarea` `composer` variant and the `Button` `conversation` variant with `icon-round` size for the send control. Enter sends. Shift+Enter inserts a line break. While a request is active, the send control becomes Stop in the composer. Plan creation belongs in the composer action menu, and workspace management stays behind Workspace details.
+Workspace conversations use `primary` / `primary-foreground` for right-aligned user bubbles. Assistant replies and streaming text use `foreground` directly on the conversation canvas. Keep the transcript independently scrollable with a bottom composer. Use the `Textarea` `composer` variant and the `Button` `conversation` variant with `icon-round` size for the send control. Enter sends. Shift+Enter inserts a line break. While a request is active, the send control becomes Stop in the composer. In shared rooms that support queued chat, entering a new message switches the control to Send. Clearing the draft restores Stop. Plan creation belongs in the composer action menu, and workspace management stays behind Workspace details.
 
 - `background` = app canvas; `card` = panels lifted off it; `popover` = floating menus; `input` = form field background only.
 - `primary` = the single affirmative action in a flow, never decoration, hover, or secondary actions. `secondary` = lower-emphasis sibling.

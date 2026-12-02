@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { IdentitySchema, type Result } from '@orca-cloud/project-assistant-contract'
+import {
+  IdentitySchema,
+  ProjectIdSchema,
+  type Result
+} from '@orca-cloud/project-assistant-contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestDatabase } from '../../test-support/project-database.js'
 import { createProjectDomain } from './project-domain.js'
@@ -136,39 +140,40 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)('workspace def
         previous.pool,
         migrations.filter((migration) => migration.version < 10)
       )
-      await previous.grantRuntime()
+      const projectId = ProjectIdSchema.parse(randomUUID())
+      const originalId = randomUUID()
+      await previous.pool.query(
+        `WITH project AS (
+           INSERT INTO project_assistant.projects(id,owner_subject,name) VALUES($1,$2,'Existing') RETURNING id
+         ), member AS (
+           INSERT INTO project_assistant.project_members(project_id,subject,role) SELECT id,$2,'owner' FROM project RETURNING project_id
+         ), original AS (
+           INSERT INTO project_assistant.conversations(id,project_id,title,thread_id,resource_id)
+           SELECT $3::uuid,project_id,'Original','project-assistant:thread:' || $3::uuid::text,'project-assistant:conversation:' || $3::uuid::text FROM member
+           RETURNING id, project_id
+         )
+         INSERT INTO project_assistant.conversation_participants(id,conversation_id,project_id,kind,subject)
+         SELECT gen_random_uuid(), id, project_id, 'user', $2 FROM original`,
+        [projectId, identity.subject, originalId]
+      )
       const oldDomain = createProjectDomain({
         pool: previous.applicationPool,
         assertProjectCanArchive: async () => {}
       })
-      const project = ok(
-        await oldDomain.createProject({
-          identity,
-          input: { name: 'Existing', requestId: randomUUID() }
-        })
-      )
-      const original = ok(
-        await oldDomain.createConversation({
-          identity,
-          input: { projectId: project.id, title: 'Original', requestId: randomUUID() }
-        })
-      )
       await previous.migrate()
       await previous.migrate()
-      const rooms = ok(
-        await oldDomain.listConversations({ identity, input: { projectId: project.id } })
-      )
+      const rooms = ok(await oldDomain.listConversations({ identity, input: { projectId } }))
       expect(rooms.items.map((room) => room.title)).toEqual([
         'Workspace agent',
         'Original',
         'General'
       ])
-      expect(rooms.items[1]?.id).toBe(original.id)
+      expect(rooms.items[1]?.id).toBe(originalId)
       await expect(
         previous.pool.query(
           `INSERT INTO project_assistant.conversations(id, project_id, title, thread_id, resource_id, is_general)
         VALUES ($1::uuid, $2, 'Duplicate', $1::uuid::text, $1::uuid::text, true)`,
-          [randomUUID(), project.id]
+          [randomUUID(), projectId]
         )
       ).rejects.toMatchObject({ code: '23505' })
     } finally {

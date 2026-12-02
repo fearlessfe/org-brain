@@ -1,5 +1,6 @@
 import {
   ApiErrorSchema,
+  GetCapabilitiesSchema,
   AuthOperationSchemas,
   OperationSchemas,
   SessionSchema,
@@ -159,6 +160,7 @@ export function createProjectAssistantBridge(
     }
   }
   return {
+    getCapabilities: operation('getCapabilities', GetCapabilitiesSchema),
     getSession: operation('getSession', AuthOperationSchemas.getSession),
     getUserRequestCapability: operation(
       'getUserRequestCapability',

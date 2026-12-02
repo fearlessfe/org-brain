@@ -1,6 +1,7 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import {
   AuthOperationSchemas,
+  GetCapabilitiesSchema,
   OperationSchemas,
   WatchProjectSchema,
   type Result,
@@ -37,6 +38,8 @@ export function registerProjectAssistantIpc(input: {
   const pending = new Map<string, number>()
   const methods: Record<string, (raw: unknown) => Promise<unknown>> = client
     ? {
+        getCapabilities: (raw) =>
+          client.bridge.getCapabilities(parseInput(GetCapabilitiesSchema.input, raw)),
         getSession: (raw) =>
           client.bridge.getSession(parseInput(AuthOperationSchemas.getSession.input, raw)),
         ...userRequestIpcOperations(client),

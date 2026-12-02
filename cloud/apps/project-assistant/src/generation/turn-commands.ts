@@ -29,12 +29,16 @@ export async function assertProjectCanArchive(input: { client: PoolClient; proje
   )
   if (result.rows.length) fail('active-turn')
 }
-async function assertConversationIdle(client: PoolClient, conversationId: string) {
+async function assertConversationIdle(
+  client: PoolClient,
+  conversationId: string,
+  allowPiQueue = false
+) {
   if (
     (
       await client.query(
-        'SELECT 1 FROM project_assistant.turns WHERE conversation_id=$1 AND active LIMIT 1',
-        [conversationId]
+        'SELECT 1 FROM project_assistant.turns WHERE conversation_id=$1 AND active AND (NOT $2 OR NOT pi_chat) LIMIT 1',
+        [conversationId, allowPiQueue]
       )
     ).rows.length
   )
@@ -60,20 +64,21 @@ export async function submitTurn(
       await authorizeTurn({ client, identity, turnId: turn.id })
     },
     execute: async () => {
-      const { project } = await requireConversation({
+      const { project, workspaceAgent } = await requireConversation({
         client,
         identity,
         conversationId: input.conversationId,
         write: true
       })
       await hooks.validatePlanMode?.({ client, identity, projectId: project.id, mode: input.mode })
-      await assertConversationIdle(client, input.conversationId)
+      const piChat = Boolean(hooks.piChatEnabled) && input.mode.kind === 'chat' && !workspaceAgent
+      await assertConversationIdle(client, input.conversationId, piChat)
       const turnId = TurnIdSchema.parse(randomUUID()),
         attemptId = AttemptIdSchema.parse(randomUUID())
       const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
       await client.query(
-        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions,pi_chat)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           turnId,
           project.id,
@@ -84,7 +89,8 @@ export async function submitTurn(
           JSON.stringify(input.mode),
           attemptId,
           input.secretInteractions === 1 && input.mode.kind === 'chat',
-          input.userInteractions === 1 && input.mode.kind === 'chat'
+          input.userInteractions === 1 && input.mode.kind === 'chat',
+          piChat
         ]
       )
       await client.query(

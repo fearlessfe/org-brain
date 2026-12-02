@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  CapabilitiesSchema,
   MEMBER_LABELS_HEADER,
   OperationSchemas,
   type ProjectAssistantBridge,
@@ -86,6 +87,17 @@ export function createWorkspaceClient(input: {
     )
   }
   const bridge = {
+    getCapabilities: () =>
+      resultOf(async () =>
+        CapabilitiesSchema.parse(
+          await http.json({
+            kind: 'api',
+            path: `${API_PREFIX}/capabilities`,
+            method: 'GET',
+            signal: owner.snapshot().signal
+          })
+        )
+      ),
     getSession: auth.getSession,
     signIn: auth.signIn,
     signUp: auth.signUp,

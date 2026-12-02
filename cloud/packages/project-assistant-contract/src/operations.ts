@@ -107,10 +107,15 @@ export const OperationSchemas = {
   listMessages: {
     input: PageRequestSchema.extend({
       conversationId: ConversationIdSchema,
-      direction: z.literal('latest').optional()
+      direction: z.literal('latest').optional(),
+      includeActiveTurn: z.literal(true).optional()
     }).strict(),
     output: z
-      .object({ items: z.array(MessageSchema), nextCursor: PageCursorSchema.nullable() })
+      .object({
+        items: z.array(MessageSchema),
+        nextCursor: PageCursorSchema.nullable(),
+        activeTurnId: TurnIdSchema.nullable().optional()
+      })
       .strict()
   },
   getMessage: { input: z.object({ messageId: MessageIdSchema }).strict(), output: MessageSchema },

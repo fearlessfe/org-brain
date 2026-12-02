@@ -27,6 +27,7 @@
 | `PROJECT_ASSISTANT_ANTHROPIC_API_KEY`            | 机密；非空，仅服务端                                                                         |
 | `PROJECT_ASSISTANT_MODEL`                        | 必填非空模型名，最多 200 字符                                                                |
 | `PROJECT_ASSISTANT_ANTHROPIC_BASE_URL`           | 默认 Anthropic HTTPS；GLM 使用已验证 Anthropic 兼容入口，不含用户名、密码、query 或 fragment |
+| `PROJECT_ASSISTANT_PI_CHAT_DIRECTORY`            | 可选，普通聊天室每房间一个 Pi SQLite 文件的绝对目录。配置后启用多人排队与进程恢复。 |
 | `PROJECT_ASSISTANT_MODEL_TIMEOUT_MS`             | 默认 120000，1–300000                                                                        |
 | `PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS`     | 默认 4000，整数 1–8000；聊天背景提取的独立输出上限，不受正文 output 配置替代                 |
 | `PROJECT_ASSISTANT_INPUT_TOKENS`                 | 默认 24000，1–200000                                                                         |
@@ -37,6 +38,12 @@
 | `PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY`    | 机密；仅服务端，1–8192 字符                                                                  |
 | `PROJECT_ASSISTANT_REALTIME_TENANT_HOST`         | 可选 tenant Host，最多 253 字符                                                              |
 | `PROJECT_ASSISTANT_REALTIME_ALLOW_INSECURE_HTTP` | 默认 `false`；现有开发内网可显式 `true`，不代表公开 HTTP 获准                                |
+
+## 普通聊天室的 Pi 存储
+
+先应用业务迁移 034，并用现有授权命令更新 runtime 角色。把 `PROJECT_ASSISTANT_PI_CHAT_DIRECTORY` 指向仅服务账号可读写的持久卷，例如 `/var/lib/orca/pi-chat`。运行同一数据库的生成进程须在同一主机使用同一份支持 SQLite 文件锁的持久卷。一间房间首次打开后会在 PostgreSQL 登记其 SQLite 身份，便于发现挂错卷。备份与恢复时将业务库和 Pi 目录作为一组，在停止写入时一并保全。
+
+配置生效后，新提交的普通聊天按房间排队。Workspace Agent 和方案生成使用原有执行流程。停用前先排空已入队的 Pi 对话，保留房间存储供再次启用。
 
 ## migration 私有配置
 

@@ -3,7 +3,7 @@ import { ProjectIdSchema, SequenceSchema, SubjectSchema } from './identity.js'
 import { TurnEventSchema } from './generation.js'
 import { WatchTurnSchema } from './operations.js'
 import type { Operation, OperationInput, OperationOutput } from './operations.js'
-import type { Result } from './protocol.js'
+import { CapabilitiesSchema, type Result } from './protocol.js'
 
 export const SessionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('signed-out') }).strict(),
@@ -11,6 +11,7 @@ export const SessionSchema = z.discriminatedUnion('kind', [
     .object({ kind: z.literal('signed-in'), subject: SubjectSchema, email: z.string().email() })
     .strict()
 ])
+export const GetCapabilitiesSchema = { input: z.object({}).strict(), output: CapabilitiesSchema }
 export const CredentialsSchema = z
   .object({ email: z.string().email().max(320), password: z.string().min(1).max(1024) })
   .strict()
@@ -62,6 +63,9 @@ type AuthMethods = {
 }
 export type ProjectAssistantBridge = DomainMethods &
   AuthMethods & {
+    getCapabilities(
+      input: z.input<typeof GetCapabilitiesSchema.input>
+    ): Promise<Result<z.infer<typeof CapabilitiesSchema>>>
     watchTurn(
       input: z.input<typeof WatchTurnSchema>,
       listener: (event: Result<z.infer<typeof TurnEventSchema>>) => void

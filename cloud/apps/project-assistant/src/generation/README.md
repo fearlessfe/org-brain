@@ -9,7 +9,7 @@ P05 提供 PostgreSQL turn/attempt/event 状态机、runner、队列 worker 和 
 - `createProjectDomain({pool, assertProjectCanArchive})` 的 guard 改用本目录 `turn-commands.ts` 导出的 `assertProjectCanArchive`，在 P02 已持有项目锁的事务中检查活动 turn。
 - `createTurnRoutes({domain, authBoundary, verifier, pollMs?})` 注册四项 operations 和 `GET /v1/project-assistant/turns/:turnId/events`。`authBoundary` 和 `verifier` 均复用 P01。SSE 初次读取和每批补读检查成员/参与者，发送前重新验 JWT。身份失效或成员撤权关闭连接，下一次连接由正常 HTTP 返回错误。
 - `createGenerationRunner({domain, model, workerId, leaseMs, prepare})` 返回 `run({identity, turnId, signal})`；它领取之后才调用 prepare/provider，并在外部计算期间续租。`prepare({claim,signal})` 必须返回真实 `Result<Snapshot>`，不能注入空背景冒充已组装快照。生产 prepare 先执行 P08 提取与提交，再用 P06 assembler 组装当前版本快照。
-- `createGenerationWorker({pool,domain,run,issuer,pollMs?})` 返回后台 `run(signal)`。显式调用后才轮询；每轮先恢复过期租约，再领取有权限的 queued turn。进程停止时 abort，等待任务结束并关闭 pool；中途进程丢失的 attempt 在租约过期后标 interrupted，不重新调用模型。worker 的循环异常由服务 supervisor 记录脱敏错误并处理，不能静默放弃后台循环。
+- `createGenerationWorker({pool,domain,run,issuer,pollMs?})` 返回后台 `run(signal)`。显式调用后才轮询；每轮先恢复过期租约，再领取有权限的 queued turn。进程停止时 abort，等待任务结束并关闭 pool；普通 Pi 群聊的租约过期后，worker 重新领取同一 attempt，并从原快照恢复。其他生成流程将过期 attempt 标为 interrupted。worker 的循环异常由服务 supervisor 记录脱敏错误并处理，不能静默放弃后台循环。
 
 `GenerationCommitPort` 的 complete 变体已由集成负责人修改为 `{kind:'complete',text,usage,plan}`。最终消息的作者、ID、序号和时间由 P02 appendAssistantMessage 在事务内生成，调用者不能提供。chat、new-plan 和 revise-plan 复用同一个 runner。new-plan/revise-plan 需要 P09 的 validatePlanMode/completePlan 钩子；方案记录由完成事务生成，不接受调用者直接传入非 null plan。proposal 提交通过 P08 同事务保存候选，并复用 turn 事件和 effect 去重。
 
@@ -25,11 +25,13 @@ P05 在同一 client 上先锁项目，再锁 turn/attempt，校验请求身份�
 
 `generation_effects` 保存每个 turn 的 context patch 指纹及已提交结果。相同 patch 的显式重试返回原回执；同 turn 更换 patch 拒绝，避免把已保存背景再应用一次。P08 使用同一表记录候选和提取无变更的 effect；失败回答后的重试跳过已经完成的提取。008 只扩展 effect kind 约束，none 结果经过相同 claim 和租约校验，不写背景或保存成功回执。
 
-`readCompletedTurns({client,identity,conversationId,contextVersion,beforeSequence,limit})` 只读取指定版本中已经 completed 的完整 user/assistant 回合，且两条消息都早于本次用户原文；返回按消息序号排序的 Message[]。给 P06 assembler 的回调应通过 domainTransaction 包装此函数，数据库事务结束后再调用网络计数器。
+`readCompletedTurns({client,identity,conversationId,contextVersion,beforeSequence,limit})` 只读取指定版本中已经 completed 的完整 user/assistant 回合，且提问早于本次用户原文。Pi 房间会纳入前一轮在本次提问后才送达的回复；返回按消息序号排序的 Message[]。给 P06 assembler 的回调应通过 domainTransaction 包装此函数，数据库事务结束后再调用网络计数器。
 
 ## 持久化与恢复语义
 
-同一对话只能有一个 active turn；停止、失败或中断后可显式重试，但不能与新 turn 同时运行。重复 submit/stop/retry 使用 P02 的账号级操作回执；重复请求不复制用户原文，重试创建新的 attempt。归档由同一个项目锁和活动 turn 检查保护。
+启用 Pi 的普通聊天室允许在回复期间提交下一条消息。每个提交立即记录作者和消息序号，worker 仅能领取房间内最早的活动 turn。其余模式仍要求房间空闲。停止、失败或中断后可在房间空闲时显式重试。重复 submit/stop/retry 使用 P02 的账号级操作回执；重复请求不复制用户原文，重试创建新的 attempt。归档由同一个项目锁和活动 turn 检查保护。
+
+Pi 在房间 SQLite 中用 attempt ID 保存提交和结果。恢复时先领取 PostgreSQL 执行租约，再核对房间存储身份、成员权限和快照；已保存的结果可直接补发。模型调用中断时可能重新请求模型。若该 attempt 已产生交互请求且缺少最终回执，需显式重试。
 
 检查点保存完整累计文本，序号在整个 turn 的所有 attempts 间单调递增。SSE 只读取已经提交的事件，支持 Last-Event-ID；订阅、断线或重连不会调用模型。未来游标、范围不符和已清理的事件区间拒绝。当前没有自动删除事件的保留任务。
 

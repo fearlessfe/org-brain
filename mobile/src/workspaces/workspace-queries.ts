@@ -5,9 +5,9 @@ import type { OperationOutput, Result } from '@orca-cloud/project-assistant-cont
 import { valueOf } from './workspace-service'
 
 type Cursor = NonNullable<OperationOutput<'listProjects'>['nextCursor']>
-export function useWorkspacePage<T>(
+export function useWorkspacePage<Page extends { items: unknown[]; nextCursor: Cursor | null }>(
   key: readonly string[],
-  load: (cursor?: Cursor) => Promise<Result<{ items: T[]; nextCursor: Cursor | null }>>,
+  load: (cursor?: Cursor) => Promise<Result<Page>>,
   interval?: number,
   enabled = true
 ) {

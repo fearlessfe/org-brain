@@ -39,13 +39,15 @@ export async function requireConversation(input: {
   lock?: ProjectLock
 }) {
   const result = await input.client.query<Record<string, unknown>>(
-    `SELECT c.project_id AS "projectId" FROM project_assistant.conversations c
+    `SELECT c.project_id AS "projectId", c.is_workspace_agent AS "workspaceAgent" FROM project_assistant.conversations c
      JOIN project_assistant.visible_room_members cp ON cp.conversation_id = c.id
      WHERE c.id = $1 AND cp.kind = 'user' AND cp.subject = $2`,
     [input.conversationId, input.identity.subject]
   )
   if (result.rows.length === 0) fail('not-found')
-  const { projectId } = z.object({ projectId: ProjectIdSchema }).parse(result.rows[0])
+  const { projectId, workspaceAgent } = z
+    .object({ projectId: ProjectIdSchema, workspaceAgent: z.boolean() })
+    .parse(result.rows[0])
   const project = await requireProject({ ...input, projectId })
   // Recheck participation after acquiring the project lock used by membership mutations.
   const participant = await input.client.query<Record<string, unknown>>(
@@ -56,6 +58,7 @@ export async function requireConversation(input: {
   if (participant.rows.length === 0) fail('not-found')
   return {
     project,
+    workspaceAgent,
     participantId: z.object({ id: z.string().uuid() }).parse(participant.rows[0]).id
   }
 }

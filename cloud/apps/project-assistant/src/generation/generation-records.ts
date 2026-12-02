@@ -1,6 +1,7 @@
 import {
   ConversationIdSchema,
   ProjectIdSchema,
+  SnapshotIdSchema,
   TurnSchema,
   TurnEventSchema,
   type Identity,
@@ -16,6 +17,8 @@ import { requireConversation } from '../project-domain/project-access.js'
 const RecordSchema = z.object({
   turn: TurnSchema,
   projectId: ProjectIdSchema,
+  piChat: z.boolean(),
+  snapshotId: SnapshotIdSchema.nullable(),
   workerId: z.string().nullable(),
   generation: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   leaseExpiresAt: z.coerce.date().nullable(),
@@ -35,7 +38,7 @@ export async function readGeneration(client: PoolClient, turnId: TurnId) {
       'inputFingerprint', t.input_fingerprint, 'mode', t.mode,
       'attempt', jsonb_build_object('id', a.id, 'turnId', t.id, 'number', a.number,
         'state', a.state, 'usage', a.usage)) AS turn,
-      t.project_id AS "projectId", a.worker_id AS "workerId", a.generation,
+      t.project_id AS "projectId", t.pi_chat AS "piChat", a.snapshot_id AS "snapshotId", a.worker_id AS "workerId", a.generation,
       a.lease_expires_at AS "leaseExpiresAt",
       COALESCE(a.lease_expires_at > clock_timestamp(), false) AS "leaseLive",
       a.checkpoint_sequence AS checkpoint, a.checkpoint_text AS text,

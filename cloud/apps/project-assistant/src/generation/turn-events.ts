@@ -76,7 +76,7 @@ export async function readCompletedTurns(input: {
       JOIN project_assistant.messages u ON u.id=t.message_id
       JOIN project_assistant.messages answer ON answer.id=(a.state->>'messageId')::uuid
       WHERE t.conversation_id=$1 AND a.state->>'kind'='completed' AND a.context_version=$2
-        AND u.sequence<$3 AND answer.sequence<$3
+        AND u.sequence<$3 AND (t.pi_chat OR answer.sequence<$3)
         AND NOT EXISTS (SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id IN(u.id,answer.id))
       ORDER BY u.sequence DESC LIMIT $4)
      SELECT ${messageColumns} FROM completed ct JOIN project_assistant.messages m ON m.turn_id=ct.id

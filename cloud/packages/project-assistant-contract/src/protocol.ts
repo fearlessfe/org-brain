@@ -60,5 +60,14 @@ export const CapabilitiesSchema = z
     multiUser: CapabilitySchema
   })
   .strict()
+export const PI_ROOM_CHAT_REVISION = 'pi-room-chat-v1:'
+export function supportsRoomChatQueue(
+  capabilities: z.infer<typeof CapabilitiesSchema> | undefined
+) {
+  return (
+    capabilities?.model.kind === 'supported' &&
+    capabilities.model.revision.startsWith(PI_ROOM_CHAT_REVISION)
+  )
+}
 export type ApiError = z.infer<typeof ApiErrorSchema>
 export type Result<T> = { kind: 'ok'; value: T } | { kind: 'error'; error: ApiError }

@@ -205,5 +205,11 @@ export const migrations: readonly Migration[] = [
     name: 'pi-execution-agent',
     checksum: 'b553e4823bf9d5158b7a813710e59fef122299db0141e636a221dcb032b60e61',
     sql: readFileSync(new URL('./sql/033-pi-execution-agent.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 34,
+    name: 'pi-room-queue',
+    checksum: '2cb3ead42a7e3c0ea6f54644768233b8a9704af169b72e16ff85ad17dde29d66',
+    sql: readFileSync(new URL('./sql/034-pi-room-queue.sql', import.meta.url), 'utf8')
   }
 ]

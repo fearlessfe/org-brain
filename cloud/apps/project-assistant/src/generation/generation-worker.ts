@@ -8,6 +8,7 @@ export function createGenerationWorker(options: {
   pool: { query(sql: string): Promise<{ rows: unknown[] }> }
   domain: Pick<GenerationDomain, 'recoverExpired'>
   run: ReturnType<typeof createGenerationRunner>
+  piChatEnabled?: boolean
   issuer: string
   pollMs?: number
   concurrency?: number
@@ -38,12 +39,15 @@ export function createGenerationWorker(options: {
         const rows = z.array(z.object({ turnId: TurnIdSchema, subject: z.string().uuid() })).parse(
           (
             await options.pool.query(
-              `SELECT "turnId",subject FROM (SELECT DISTINCT ON(t.requested_by) t.id AS "turnId",t.requested_by AS subject,a.created_at FROM project_assistant.turns t
-         JOIN project_assistant.generation_attempts a ON a.id=t.current_attempt_id
-         JOIN project_assistant.project_members pm ON pm.project_id=t.project_id AND pm.subject=t.requested_by
-         JOIN project_assistant.projects p ON p.id=t.project_id
-         WHERE t.active AND a.state->>'kind'='queued' AND pm.status='active' AND p.status='active'
-         ORDER BY t.requested_by,a.created_at,a.id) queued ORDER BY created_at,"turnId" LIMIT 100`
+              `SELECT "turnId",subject FROM (
+                 SELECT DISTINCT ON (h.requested_by) h.turn_id AS "turnId", h.requested_by AS subject, h.created_at
+                   FROM project_assistant.room_generation_heads h
+                   JOIN project_assistant.visible_room_members member
+                     ON member.conversation_id=h.conversation_id AND member.subject=h.requested_by
+                   JOIN project_assistant.projects p ON p.id=member.project_id
+                  WHERE h.state='queued' AND p.status='active' ${options.piChatEnabled ? '' : 'AND NOT h.pi_chat'}
+                  ORDER BY h.requested_by,h.created_at,h.turn_id
+               ) queued ORDER BY created_at,"turnId" LIMIT 100`
             )
           ).rows
         )

@@ -12,6 +12,7 @@ import type {
 import type { PoolClient } from 'pg'
 import type { GenerationClaim, GenerationCommit } from '../ports/generation.js'
 export type GenerationHooks = {
+  piChatEnabled?: boolean
   assertSnapshotSources?: (input: {
     client: PoolClient
     claim: GenerationClaim

@@ -1,9 +1,37 @@
-import type { OperationOutput, Message } from '@orca-cloud/project-assistant-contract'
+import { listRoomMessages } from '../../../../shared/project-assistant-room-turn'
+import {
+  supportsRoomChatQueue,
+  type OperationOutput,
+  type Message
+} from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 
 type MessagePage = OperationOutput<'listMessages'>
 const latestMessageLimit = 20
 const historyPageLimit = 100
+
+export function loadRoomChatCapabilities(
+  runtime: AssistantRuntime,
+  refreshMessages: () => Promise<void>
+) {
+  return runtime.read(
+    'capabilities',
+    () => runtime.bridge.getCapabilities({}),
+    (capabilities) => {
+      const previous = runtime.get().capabilities
+      runtime.set({ capabilities })
+      if (
+        capabilities.kind === 'ready' &&
+        supportsRoomChatQueue(capabilities.value) &&
+        !(previous?.kind === 'ready' && supportsRoomChatQueue(previous.value)) &&
+        runtime.get().conversationId
+      ) {
+        void refreshMessages()
+      }
+    },
+    'session'
+  )
+}
 
 export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => void) {
   const { bridge, get, set } = runtime
@@ -31,7 +59,10 @@ export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => v
           conversationId,
           cursor: more ? (page?.nextCursor ?? undefined) : undefined
         }
-        let result = await bridge.listMessages({
+        const capabilities = get().capabilities
+        let result = await listRoomMessages(bridge, {
+          ...(capabilities?.kind === 'ready' &&
+            supportsRoomChatQueue(capabilities.value) && { includeActiveTurn: true }),
           ...input,
           limit: more || history === 'legacy' ? historyPageLimit : latestMessageLimit,
           ...(history === 'latest' ? { direction: 'latest' as const } : {})
@@ -116,6 +147,7 @@ function mergePages(
     firstIncoming.sequence > lastPrevious.sequence + 1
   return {
     items,
+    ...(incoming.activeTurnId !== undefined && { activeTurnId: incoming.activeTurnId }),
     nextCursor:
       more || !previous.items.length || gap
         ? incoming.nextCursor
