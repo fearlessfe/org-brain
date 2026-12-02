@@ -180,6 +180,11 @@ const emojiShortcodeDatasetResource = {
 const journalFileLockBuildDir = 'native/journal-file-lock/.build'
 const commonExtraResources = [
   {
+    from: 'resources/project-worker-pi',
+    to: 'project-worker-pi',
+    filter: ['index.mjs', 'package.json', 'package-lock.json', 'README.md']
+  },
+  {
     from: `${journalFileLockBuildDir}/\${arch}`,
     to: 'bin',
     filter: ['journal-file-lock', 'journal-file-lock.exe']
@@ -340,6 +345,7 @@ module.exports = {
     // Feature media is read from process.resourcesPath via extraResources; exclude duplicate sources.
     '!resources/onboarding/feature-wall/**',
     '!resources/skills/**',
+    '!resources/project-worker-pi/**',
     '!resources/native-chat-visuals/**',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',

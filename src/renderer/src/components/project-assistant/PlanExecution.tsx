@@ -116,6 +116,9 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                   version={version}
                   revision={work.revision}
                   configuration={configuration}
+                  previousAgent={
+                    runs.find((item) => item.runId === configuration?.previous?.runId)?.agent
+                  }
                   hosts={items}
                   run={currentRun}
                 />

@@ -61,7 +61,8 @@ export const ReworkStartSchema = z.discriminatedUnion('kind', [
 export type ReworkStart = z.infer<typeof ReworkStartSchema>
 
 const id = z.string().uuid()
-export const ExecutionAgentSchema = z.enum(['codex', 'claude', 'kimi'])
+export const LegacyExecutionAgents = ['codex', 'claude', 'kimi'] as const
+export const ExecutionAgentSchema = z.enum([...LegacyExecutionAgents, 'pi'])
 export const HostCapabilitiesSchema = z
   .object({
     rework: z.literal(true).optional(),

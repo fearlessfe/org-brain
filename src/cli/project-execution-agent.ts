@@ -63,10 +63,10 @@ export async function readExecutionConnection<T extends { endpoint: string }>(
   }
 }
 
-export async function prepareExecutionTask(
+export async function callExecutionContext(
   connection: TaskConnection,
-  cwd: string,
-  start?: ExecutionStart
+  name: 'get_task_context' | 'search_project_context' | 'read_context_source',
+  args: unknown
 ) {
   const response = await fetch(connection.endpoint, {
     method: 'POST',
@@ -81,7 +81,7 @@ export async function prepareExecutionTask(
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'get_task_context', arguments: {} }
+      params: { name, arguments: args }
     })
   })
   if (!response.ok) {
@@ -90,13 +90,31 @@ export async function prepareExecutionTask(
     )
   }
   const envelope = z
-    .object({ result: z.object({ content: z.array(z.object({ text: z.string() })).min(1) }) })
+    .object({
+      result: z.object({
+        isError: z.literal(false).optional(),
+        content: z.array(z.object({ text: z.string() })).min(1)
+      })
+    })
     .parse(await response.json())
+  return envelope.result.content[0].text
+}
+
+export async function prepareExecutionTask(
+  connection: TaskConnection,
+  cwd: string,
+  start?: ExecutionStart
+) {
   const task = z
     .object({
       checkout: z
         .object({ repositoryUrl: z.string().min(1), branch: z.string().min(1) })
         .partial()
+        .optional(),
+      taskId: z.string().uuid().optional(),
+      planId: z.string().uuid().optional(),
+      piParent: z
+        .object({ runId: z.string().uuid(), submission: z.number().int().positive() })
         .optional(),
       title: z.string(),
       version: z.number(),
@@ -107,12 +125,13 @@ export async function prepareExecutionTask(
         .object({
           submission: z.number(),
           artifact: z.string(),
+          evidence: z.string().optional(),
           failedChecks: z.array(z.object({ criterion: z.string(), note: z.string() }))
         })
         .optional(),
       entries: z.array(z.object({ ref: z.string(), category: z.string(), excerpt: z.string() }))
     })
-    .parse(JSON.parse(envelope.result.content[0].text))
+    .parse(JSON.parse(await callExecutionContext(connection, 'get_task_context', {})))
   const workingDirectory = await executionWorktree(cwd, task.checkout, undefined, start)
   const prompt = [
     ...(workingDirectory !== cwd
@@ -142,7 +161,7 @@ export async function prepareExecutionTask(
       constraints: task.entries.filter((e) => e.category === 'constraint').slice(0, 8)
     })
   ].join('\n')
-  return { prompt, cwd: workingDirectory }
+  return { prompt, cwd: workingDirectory, context: task }
 }
 
 export async function resolveExecutionAgentCommand(agent: string) {

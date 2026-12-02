@@ -8,7 +8,8 @@ export const PROJECT_COMMAND_SPECS: CommandSpec[] = [
     usage: 'orca project worker [--force]',
     allowedFlags: ['force'],
     notes: [
-      'Paste a host connection on first use. Run again in the same folder to reconnect. Use --force to pair a new host connection.'
+      'Paste a host connection on first use. Run again in the same folder to reconnect. Use --force to pair a new host connection.',
+      'To enable Pi, install resources/project-worker-pi on the host and set ORCA_PROJECT_PI_HOME and ORCA_PROJECT_PI_MODEL.'
     ],
     examples: ['orca project worker']
   },

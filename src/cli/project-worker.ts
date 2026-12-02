@@ -7,6 +7,7 @@ import { startWorkerRun } from './project-worker-run'
 import { uptime } from 'node:os'
 import { z } from 'zod'
 import { resolveExecutableCommandAsync } from '../shared/shell/command-resolution/node-cli-command-async-resolution'
+import { supportsProjectPi } from './project-pi-runtime'
 import { readExecutionConnection } from './project-execution-agent'
 import {
   fsError,
@@ -26,10 +27,12 @@ import {
 class HostRejected extends Error {}
 class RunRetired extends Error {}
 class LegacyHostProtocol extends Error {}
-async function probeHostAgents() {
+async function probeHostAgents(cwd: string) {
   const agents = await Promise.all(
     jobSchema.shape.agent.options.map(async (agent) =>
-      (await resolveExecutableCommandAsync(agent)) ? agent : null
+      (agent === 'pi' ? await supportsProjectPi(cwd) : await resolveExecutableCommandAsync(agent))
+        ? agent
+        : null
     )
   )
   return { agents: agents.filter((agent) => agent !== null), checkedAt: new Date().toISOString() }
@@ -105,6 +108,7 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
   process.once('SIGTERM', interrupt)
   let contact = true
   let legacy = false
+  let includePi = true
   let rework = true
   let capabilities: Awaited<ReturnType<typeof probeHostAgents>> | undefined
   try {
@@ -114,7 +118,10 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
           !legacy &&
           (!capabilities || Date.now() - Date.parse(capabilities.checkedAt) >= 60_000)
         ) {
-          capabilities = await probeHostAgents()
+          capabilities = await probeHostAgents(cwd)
+          if (!includePi) {
+            capabilities.agents = capabilities.agents.filter((agent) => agent !== 'pi')
+          }
         }
         const { job } = z.object({ job: jobSchema.nullable() }).parse(
           await post(
@@ -181,6 +188,11 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
           break
         }
         if (error instanceof LegacyHostProtocol) {
+          if (includePi && capabilities?.agents.includes('pi')) {
+            includePi = false
+            capabilities = undefined
+            continue
+          }
           capabilities = undefined
           if (rework) {
             rework = false

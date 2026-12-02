@@ -87,6 +87,18 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
           ? start.delivery.baseSha
           : await executionHead(task.cwd).catch(() => undefined)
         : undefined
+    if (job.agent === 'pi') {
+      failure = 'Pi could not run the configured model or record its delivery.'
+      const { runProjectPi } = await import('./project-execution-pi.js')
+      await runProjectPi(
+        input,
+        task,
+        connection,
+        baseSha,
+        start?.kind === 'worktree' ? start.delivery : undefined
+      )
+      return
+    }
     const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. ${baseSha ? 'If this work has an existing pull or merge request, include its HTTPS URL in an optional reviewUrl field.' : 'Include any existing review link in the artifact.'} Return the JSON only.`
     session = await openExecutionMcpSession(connection)
     failure = 'The agent could not complete the requested task.'

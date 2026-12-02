@@ -105,9 +105,12 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           )
           if (!rows.rows[0]) return { job: null }
           const r = runRow.parse(rows.rows[0])
-          if (r.rework_start && !action.capabilities?.rework) {
+          if (
+            (r.rework_start && !action.capabilities?.rework) ||
+            (r.agent === 'pi' && !action.capabilities?.agents.includes('pi'))
+          ) {
             await client.query(
-              "UPDATE project_assistant.execution_runs SET phase='failed', verdict='unverifiable', evidence='This host requires an updated Orca worker to resume the task.', context_digest=NULL WHERE id=$1",
+              "UPDATE project_assistant.execution_runs SET phase='failed', verdict='unverifiable', evidence='This host no longer advertises the capability required for this task.', context_digest=NULL WHERE id=$1",
               [r.id]
             )
             await notify(client, projectId)

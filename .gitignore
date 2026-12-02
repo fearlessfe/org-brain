@@ -39,6 +39,7 @@ native/windows-security/bin/
 
 .pnpm-store/
 package-lock.json
+!resources/project-worker-pi/package-lock.json
 
 .env
 .env.local

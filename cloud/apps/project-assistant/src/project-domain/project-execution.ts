@@ -115,7 +115,7 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
             if (!work || work.revision !== input.expectedRevision)
               fail('version-conflict', work?.revision)
             const host = await client.query(
-              `SELECT capabilities IS NULL OR (capabilities->'agents') ? $3 AS supported, capabilities->>'rework'='true' AS rework
+              `SELECT (capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3 AS supported, capabilities->>'rework'='true' AS rework
                  FROM project_assistant.execution_hosts
                  WHERE id=$1 AND project_id=$2 AND NOT revoked AND expires_at>clock_timestamp()`,
               [input.hostId, project.id, input.agent]

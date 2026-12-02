@@ -3,6 +3,7 @@ import { link, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:
 import { join } from 'node:path'
 import {
   ReworkStartSchema,
+  ExecutionAgentSchema,
   GitDeliverySchema,
   type ReworkStart,
   type GitDelivery
@@ -22,7 +23,7 @@ export const hostConnection = z.object({
 export const workerConnection = hostConnection.extend({ workerId: z.string().uuid() })
 export const jobSchema = z.object({
   runId: z.string().uuid(),
-  agent: z.enum(['codex', 'claude', 'kimi']),
+  agent: z.enum(ExecutionAgentSchema.options),
   start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
   supportsGitDelivery: z.literal(true).optional(),
   supportsDeliverySnapshot: z.literal(true).optional(),

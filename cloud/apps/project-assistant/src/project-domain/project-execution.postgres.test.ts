@@ -103,6 +103,9 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           hostId: host.hostId,
           agent: 'codex'
         }
+        expect(
+          (await f.call('dispatchPlanExecution', { ...dispatch, agent: 'pi' })).status
+        ).toBe(501)
         const [first, again] = await Promise.all([
           f.call('dispatchPlanExecution', dispatch),
           f.call('dispatchPlanExecution', dispatch)

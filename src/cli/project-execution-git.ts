@@ -30,12 +30,7 @@ export function executionHead(cwd: string) {
   return runExecutionGit(cwd, ['rev-parse', '--verify', 'HEAD'], 'Could not read the task commit.')
 }
 
-async function snapshotDelivery(
-  worktree: string,
-  baseSha: string,
-  headSha: string,
-  dirty: boolean
-) {
+async function deliveryTree(worktree: string, headSha: string, dirty: boolean) {
   const failure = 'Could not save the delivery snapshot.'
   let tree: string
   if (dirty) {
@@ -62,6 +57,30 @@ async function snapshotDelivery(
   } else {
     tree = await runExecutionGit(worktree, ['rev-parse', '--verify', `${headSha}^{tree}`], failure)
   }
+  return tree
+}
+
+export async function matchesGitDelivery(delivery: ReturnType<typeof GitDeliverySchema.parse>) {
+  if (!delivery.snapshotSha || (await executionHead(delivery.worktreePath)) !== delivery.headSha) {
+    return false
+  }
+  const tree = await deliveryTree(delivery.worktreePath, delivery.headSha, true)
+  const expected = await runExecutionGit(
+    delivery.worktreePath,
+    ['rev-parse', '--verify', `${delivery.snapshotSha}^{tree}`],
+    'Previous delivery snapshot unavailable.'
+  )
+  return tree === expected
+}
+
+async function snapshotDelivery(
+  worktree: string,
+  baseSha: string,
+  headSha: string,
+  dirty: boolean
+) {
+  const failure = 'Could not save the delivery snapshot.'
+  const tree = await deliveryTree(worktree, headSha, dirty)
   // A single parent lets the existing commit viewer compare the whole delivery against its base.
   const snapshot = await runExecutionGit(
     worktree,

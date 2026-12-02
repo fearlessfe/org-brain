@@ -199,5 +199,11 @@ export const migrations: readonly Migration[] = [
     name: 'checkpoint-retry',
     checksum: '6b211106a0d1192a53c43c7c509fb90577d6e575e0039b287301ced92e957b82',
     sql: readFileSync(new URL('./sql/032-checkpoint-retry.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 33,
+    name: 'pi-execution-agent',
+    checksum: 'b553e4823bf9d5158b7a813710e59fef122299db0141e636a221dcb032b60e61',
+    sql: readFileSync(new URL('./sql/033-pi-execution-agent.sql', import.meta.url), 'utf8')
   }
 ]

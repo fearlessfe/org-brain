@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   ExecutionCheckoutSchema,
   type ExecutionCheckout,
-  ExecutionAgentSchema,
+  LegacyExecutionAgents,
   type OperationOutput,
   type PlanVersion
 } from '@orca-cloud/project-assistant-contract'
@@ -25,7 +25,12 @@ import { ExecutionCheckoutFields } from './ExecutionCheckoutFields'
 import { WorkChoice } from './PlanWorkFields'
 import { teamWorkLabel } from './team-work-labels'
 
-export const executionAgentNames = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi Code' }
+export const executionAgentNames = {
+  codex: 'Codex',
+  claude: 'Claude Code',
+  kimi: 'Kimi Code',
+  pi: 'Pi'
+}
 type Run = OperationOutput<'getPlanExecution'>['runs'][number]
 type Hosts = OperationOutput<'listExecutionHosts'>
 type Agent = Run['agent']
@@ -36,6 +41,7 @@ export function PlanDispatchDialog({
   version,
   revision,
   configuration,
+  previousAgent,
   hosts,
   run
 }: {
@@ -44,6 +50,7 @@ export function PlanDispatchDialog({
   version: PlanVersion
   revision: number
   configuration?: OperationOutput<'getPlanExecution'>['configuration']
+  previousAgent?: Agent
   hosts: Hosts
   run?: Run
 }) {
@@ -69,9 +76,11 @@ export function PlanDispatchDialog({
   const canRestore = !!(previous?.headSha && host?.capabilities?.rework && !run)
   const eligibleStart =
     start === 'worktree' ? canResume : start === 'commit' ? canRestore : start === 'fresh'
-  const available = host?.capabilities?.agents ?? ExecutionAgentSchema.options
+  const available = host?.capabilities?.agents ?? LegacyExecutionAgents
+  const defaultAgent =
+    start === 'worktree' && canResume ? available.find((item) => item === previousAgent) : undefined
   const selectedAgent =
-    agent === undefined ? available[0] : available.find((item) => item === agent)
+    agent === undefined ? (defaultAgent ?? available[0]) : available.find((item) => item === agent)
   const busy = state.pending !== null
   const replaceable =
     hosts.canReassign && (run?.phase === 'queued' || run?.verdict === 'unverifiable')

@@ -247,17 +247,24 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
           if (command.name === 'get_task_context') {
             const snapshot = (
               await client.query(
-                'SELECT checkout FROM project_assistant.execution_runs WHERE context_digest=$1',
+                `SELECT r.checkout, prior.id AS parent, prior.submission_revision AS submission
+                 FROM project_assistant.execution_runs r
+                 LEFT JOIN project_assistant.execution_runs prior
+                   ON r.agent='pi' AND prior.agent='pi' AND prior.phase='submitted'
+                   AND prior.host_id=r.host_id AND prior.plan_id=r.plan_id
+                   AND r.rework_start->>'kind'='worktree' AND r.rework_start->>'runId'=prior.id::text
+                 WHERE r.context_digest=$1`,
                 [digest(token)]
               )
-            ).rows[0]?.checkout
+            ).rows[0]
             const checkout =
-              snapshot == null
+              snapshot?.checkout == null
                 ? (await checkoutDefaults(client, task.plan.id, 'execution')).effective
-                : ExecutionCheckoutSchema.parse(snapshot)
+                : ExecutionCheckoutSchema.parse(snapshot.checkout)
             const rework = await previousInspection(client, task)
             return {
               ...(rework ? { rework } : {}),
+              ...(snapshot?.parent && { piParent: { runId: snapshot.parent, submission: snapshot.submission } }),
               ...(Object.keys(checkout).length ? { checkout } : {}),
               taskId: task.task,
               attempt: task.revision,
