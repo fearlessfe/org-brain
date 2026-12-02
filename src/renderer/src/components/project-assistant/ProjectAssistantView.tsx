@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import {
   ProjectAssistantProvider,
@@ -65,6 +65,7 @@ function AssistantViewContent({
   onClose?: () => void
   navigation: boolean
 }) {
+  const t = useTranslate()
   const state = useAssistantState(store)
   useTranslation()
   if (state.session.kind !== 'ready') {
@@ -98,13 +99,13 @@ function AssistantViewContent({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={translate('projectAssistant.account', 'Account')}
+              aria-label={t('projectAssistant.account', 'Account')}
             >
               <UserRound />
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{translate('projectAssistant.account', 'Account')}</TooltipContent>
+        <TooltipContent>{t('projectAssistant.account', 'Account')}</TooltipContent>
       </Tooltip>
       <PopoverContent align="end">
         <AssistantAccount
@@ -121,14 +122,14 @@ function AssistantViewContent({
     <main
       key={state.session.value.subject}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
-      aria-label={translate('projectAssistant.title', 'Workspaces')}
+      aria-label={t('projectAssistant.title', 'Workspaces')}
     >
-      <h1 className="sr-only">{translate('projectAssistant.title', 'Workspaces')}</h1>
+      <h1 className="sr-only">{t('projectAssistant.title', 'Workspaces')}</h1>
       {state.actionError && (
         <div className="border-b border-border p-4">
           <AssistantError error={state.actionError} />
           <Button variant="ghost" size="sm" onClick={store.clearError}>
-            {translate('projectAssistant.dismiss', 'Dismiss')}
+            {t('projectAssistant.dismiss', 'Dismiss')}
           </Button>
         </div>
       )}
@@ -150,7 +151,7 @@ function AssistantViewContent({
             <>
               <div className="flex shrink-0 justify-end">{account}</div>
               <AssistantEmpty>
-                {translate(
+                {t(
                   'projectAssistant.chooseWorkspace',
                   'Choose a workspace or create one to get started.'
                 )}
@@ -171,9 +172,9 @@ function AssistantViewContent({
         <DialogContent>
           <div className="max-h-[80vh] overflow-y-auto scrollbar-sleek">
             <DialogHeader>
-              <DialogTitle>{translate('projectAssistant.source', 'Original source')}</DialogTitle>
+              <DialogTitle>{t('projectAssistant.source', 'Original source')}</DialogTitle>
               <DialogDescription>
-                {translate(
+                {t(
                   'projectAssistant.sourceDescription',
                   'This is the saved source of the context entry.'
                 )}
@@ -203,6 +204,7 @@ function WorkspaceContent({
   state: AssistantState
   account: ReactNode
 }) {
+  const t = useTranslate()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [composer, setComposer] = useState<{
     conversationId: typeof state.conversationId
@@ -235,7 +237,7 @@ function WorkspaceContent({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={translate('projectAssistant.workspaceDetails', 'Workspace details')}
+              aria-label={t('projectAssistant.workspaceDetails', 'Workspace details')}
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen(!detailsOpen)}
             >
@@ -243,7 +245,7 @@ function WorkspaceContent({
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {translate('projectAssistant.workspaceDetails', 'Workspace details')}
+            {t('projectAssistant.workspaceDetails', 'Workspace details')}
           </TooltipContent>
         </Tooltip>
         {account}
@@ -266,7 +268,7 @@ function WorkspaceContent({
       )}
       {!detailsOpen && project.status === 'archived' && (
         <p role="status" className="text-sm text-muted-foreground">
-          {translate(
+          {t(
             'projectAssistant.readOnly',
             'This workspace is archived. Restore it to make changes.'
           )}
@@ -276,7 +278,7 @@ function WorkspaceContent({
         <div className="space-y-2">
           {state.subscriptionError.code === 'unsupported-capability' ? (
             <p role="status" className="text-sm text-muted-foreground">
-              {translate(
+              {t(
                 'projectAssistant.updatesUnavailable',
                 'Live updates are unavailable. Refresh to see changes made in another window.'
               )}
@@ -292,7 +294,7 @@ function WorkspaceContent({
               void store.watchProject()
             }}
           >
-            {translate('projectAssistant.refreshUpdates', 'Refresh and reconnect updates')}
+            {t('projectAssistant.refreshUpdates', 'Refresh and reconnect updates')}
           </Button>
         </div>
       )}
@@ -319,15 +321,13 @@ function WorkspaceContent({
         {(detailsOpen || state.activeTab !== 'chat') && (
           <TabsList variant="line">
             <TabsTrigger value="chat">
-              {translate('projectAssistant.conversation', 'Conversation')}
+              {t('projectAssistant.conversation', 'Conversation')}
             </TabsTrigger>
-            <TabsTrigger value="context">
-              {translate('projectAssistant.context', 'Context')}
-            </TabsTrigger>
+            <TabsTrigger value="context">{t('projectAssistant.context', 'Context')}</TabsTrigger>
             <TabsTrigger value="proposals">
-              {translate('projectAssistant.proposals', 'Suggested context')}
+              {t('projectAssistant.proposals', 'Suggested context')}
             </TabsTrigger>
-            <TabsTrigger value="plans">{translate('projectAssistant.plans', 'Plans')}</TabsTrigger>
+            <TabsTrigger value="plans">{t('projectAssistant.plans', 'Plans')}</TabsTrigger>
           </TabsList>
         )}
         <TabsContent
@@ -386,13 +386,14 @@ function WorkspaceContent({
 }
 
 function AssistantBackButton({ onClose }: { onClose?: () => void }) {
+  const t = useTranslate()
   if (!onClose) {
     return null
   }
   return (
     <Button variant="ghost" size="sm" onClick={onClose}>
       <ArrowLeft />
-      {translate('projectAssistant.back', 'Back')}
+      {t('projectAssistant.back', 'Back')}
     </Button>
   )
 }

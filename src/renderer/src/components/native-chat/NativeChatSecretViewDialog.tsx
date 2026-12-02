@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type {
@@ -37,6 +37,7 @@ export function NativeChatSecretViewDialog({
   ended: boolean
   onRequestClosed: () => void
 }) {
+  const t = useTranslate()
   const [state, setState] = useState<
     'ready' | 'loading' | 'hidden' | NativeChatSecretViewResult['kind']
   >('ready')
@@ -134,10 +135,10 @@ export function NativeChatSecretViewDialog({
       <DialogContent showCloseButton={false} data-native-chat-typing-redirect-ignore="true">
         <DialogHeader>
           <DialogTitle>
-            {translate('components.native-chat.secretView.title', 'View saved credential')}
+            {t('components.native-chat.secretView.title', 'View saved credential')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'components.native-chat.secretView.description',
               'The value appears here for 30 seconds and is hidden when you leave the window.'
             )}
@@ -146,7 +147,7 @@ export function NativeChatSecretViewDialog({
         <div className="grid gap-1 text-sm">
           <span className="text-xs text-muted-foreground">
             {target.kind === 'local'
-              ? translate('components.native-chat.secretUse.localHost', 'This computer')
+              ? t('components.native-chat.secretUse.localHost', 'This computer')
               : (serverName ?? target.environmentId)}
           </span>
           {request.gitAccount ? (
@@ -164,7 +165,7 @@ export function NativeChatSecretViewDialog({
         />
         {state === 'missing' ? (
           <p role="alert">
-            {translate(
+            {t(
               'components.native-chat.secretUse.missing',
               'The server could not find that credential.'
             )}
@@ -172,7 +173,7 @@ export function NativeChatSecretViewDialog({
         ) : null}
         {state === 'unavailable' || insecure ? (
           <p role="alert">
-            {translate(
+            {t(
               'components.native-chat.secretView.unavailable',
               'The credential cannot be displayed securely here.'
             )}
@@ -180,26 +181,24 @@ export function NativeChatSecretViewDialog({
         ) : null}
         {state === 'request-ended' || (state === 'ready' && ended) ? (
           <p role="status">
-            {translate(
+            {t(
               'components.native-chat.secretUpload.requestEnded',
               'This credential request has ended.'
             )}
           </p>
         ) : null}
         {state === 'hidden' ? (
-          <p role="status">
-            {translate('components.native-chat.secretView.hidden', 'Credential hidden.')}
-          </p>
+          <p role="status">{t('components.native-chat.secretView.hidden', 'Credential hidden.')}</p>
         ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="ghost">
-              {translate('components.native-chat.secretView.close', 'Close')}
+              {t('components.native-chat.secretView.close', 'Close')}
             </Button>
           </DialogClose>
           {canReveal || state === 'loading' ? (
             <Button type="button" disabled={!canReveal} onClick={() => void reveal()}>
-              {translate('components.native-chat.secretView.reveal', 'Show credential')}
+              {t('components.native-chat.secretView.reveal', 'Show credential')}
             </Button>
           ) : null}
         </DialogFooter>

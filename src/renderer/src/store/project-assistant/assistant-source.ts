@@ -1,3 +1,4 @@
+import { assistantErrorMessages } from './assistant-error-messages'
 import type {
   ContextSource,
   Message,
@@ -81,7 +82,7 @@ function sourceUnavailable(): Result<never> {
     kind: 'error',
     error: {
       code: 'not-found',
-      message: 'The source could not be located within the available conversation history.',
+      message: assistantErrorMessages.sourceNotFoundInHistory,
       retryable: false
     }
   }

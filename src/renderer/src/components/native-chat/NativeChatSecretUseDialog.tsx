@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import {
@@ -40,6 +40,7 @@ export function NativeChatSecretUseDialog({
   onApprovalStarted: () => void
   onRequestClosed: () => void
 }) {
+  const t = useTranslate()
   const [approval, setApproval] = useState<UseState>('ready')
   const [showProgress, setShowProgress] = useState(false)
   const approving = useRef(false)
@@ -91,9 +92,8 @@ export function NativeChatSecretUseDialog({
       )
     } catch {
       setApproval('unknown')
-    } finally {
-      approving.current = false
     }
+    approving.current = false
   }
 
   function close(): void {
@@ -123,13 +123,10 @@ export function NativeChatSecretUseDialog({
       >
         <DialogHeader>
           <DialogTitle ref={title} tabIndex={-1}>
-            {translate(
-              'components.native-chat.secretUse.title',
-              'Agent requests to use a credential'
-            )}
+            {t('components.native-chat.secretUse.title', 'Agent requests to use a credential')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'components.native-chat.secretUse.description',
               'This program will receive the credential directly. Approve only if you trust the program and its arguments. The agent receives only the result and credential name.'
             )}
@@ -137,45 +134,35 @@ export function NativeChatSecretUseDialog({
         </DialogHeader>
         <div className="scrollbar-sleek overflow-y-auto">
           <dl className="grid gap-2">
-            <UseDetail label={translate('components.native-chat.secretUse.host', 'Runs on')}>
+            <UseDetail label={t('components.native-chat.secretUse.host', 'Runs on')}>
               <bdi>
                 {target.kind === 'local'
-                  ? translate('components.native-chat.secretUse.localHost', 'This computer')
+                  ? t('components.native-chat.secretUse.localHost', 'This computer')
                   : (serverName ?? target.environmentId)}
               </bdi>
             </UseDetail>
-            <UseDetail
-              label={translate('components.native-chat.secretUse.credential', 'Credential')}
-            >
+            <UseDetail label={t('components.native-chat.secretUse.credential', 'Credential')}>
               <code>{request.credentialName}</code>
             </UseDetail>
-            <UseDetail
-              label={translate('components.native-chat.secretUse.reason', 'Agent’s reason')}
-            >
+            <UseDetail label={t('components.native-chat.secretUse.reason', 'Agent’s reason')}>
               <bdi>{request.reason}</bdi>
             </UseDetail>
             <UseDetail
-              label={translate('components.native-chat.secretUse.delivery', 'Pass to program via')}
+              label={t('components.native-chat.secretUse.delivery', 'Pass to program via')}
             >
               {request.delivery.kind === 'stdin'
-                ? translate('components.native-chat.secretUse.stdin', 'Standard input')
-                : translate(
-                    'components.native-chat.secretUse.env',
-                    'Environment variable {{name}}',
-                    {
-                      name: request.delivery.name
-                    }
-                  )}
+                ? t('components.native-chat.secretUse.stdin', 'Standard input')
+                : t('components.native-chat.secretUse.env', 'Environment variable {{name}}', {
+                    name: request.delivery.name
+                  })}
             </UseDetail>
-            <UseDetail
-              label={translate('components.native-chat.secretUse.cwd', 'Working directory')}
-            >
+            <UseDetail label={t('components.native-chat.secretUse.cwd', 'Working directory')}>
               <code dir="ltr" className="whitespace-pre-wrap text-chat-code">
                 {JSON.stringify(request.cwd)}
               </code>
             </UseDetail>
             <UseDetail
-              label={translate('components.native-chat.secretUse.command', 'Program and arguments')}
+              label={t('components.native-chat.secretUse.command', 'Program and arguments')}
             >
               <pre
                 dir="ltr"
@@ -197,13 +184,13 @@ export function NativeChatSecretUseDialog({
                 disabled={state === 'approving'}
               >
                 {state === 'ready'
-                  ? translate('components.native-chat.secretUpload.decline', 'Decline')
-                  : translate('components.native-chat.secretUpload.done', 'Done')}
+                  ? t('components.native-chat.secretUpload.decline', 'Decline')
+                  : t('components.native-chat.secretUpload.done', 'Done')}
               </Button>
             </DialogClose>
             {state === 'ready' || state === 'approving' ? (
               <Button type="button" disabled={state === 'approving'} onClick={() => void approve()}>
-                {translate('components.native-chat.secretUse.approve', 'Allow once')}
+                {t('components.native-chat.secretUse.approve', 'Allow once')}
               </Button>
             ) : null}
           </DialogFooter>
@@ -223,28 +210,26 @@ function UseDetail({ label, children }: { label: string; children: ReactNode }) 
 }
 
 function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgress: boolean }) {
+  const t = useTranslate()
   switch (state) {
     case 'ready':
       return null
     case 'approving':
       return showProgress ? (
         <p role="status">
-          {translate('components.native-chat.secretUse.approving', 'Waiting for the server…')}
+          {t('components.native-chat.secretUse.approving', 'Waiting for the server…')}
         </p>
       ) : null
     case 'succeeded':
       return (
         <p role="status">
-          {translate(
-            'components.native-chat.secretUse.succeeded',
-            'The program completed successfully.'
-          )}
+          {t('components.native-chat.secretUse.succeeded', 'The program completed successfully.')}
         </p>
       )
     case 'failed':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUse.failed',
             'The program failed or did not complete in time.'
           )}
@@ -253,7 +238,7 @@ function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgr
     case 'missing':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUse.missing',
             'The server could not find that credential.'
           )}
@@ -262,7 +247,7 @@ function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgr
     case 'unavailable':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUse.unavailable',
             'The server could not use that credential.'
           )}
@@ -271,7 +256,7 @@ function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgr
     case 'request-ended':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUpload.requestEnded',
             'This credential request has ended.'
           )}
@@ -280,7 +265,7 @@ function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgr
     case 'insecure-page':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUse.insecurePage',
             'Open Orca over HTTPS or use the desktop app to approve this request.'
           )}
@@ -289,7 +274,7 @@ function SecretUseFeedback({ state, showProgress }: { state: UseState; showProgr
     case 'unknown':
       return (
         <p role="alert" className="text-destructive">
-          {translate(
+          {t(
             'components.native-chat.secretUse.unknown',
             'The result could not be confirmed. Check the server before trying again.'
           )}

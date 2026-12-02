@@ -11,7 +11,9 @@ import { readExecutionConnection } from './project-execution-agent'
 import {
   fsError,
   hostConnection,
-  workerConnection,
+  type workerConnection,
+  readWorkerRegistration,
+  prepareWorkerDirectory,
   jobSchema,
   receiptSchema,
   readJournal,
@@ -67,7 +69,7 @@ export async function runProjectWorker(cwd: string, replace = false) {
   }
   cwd = await realpath(cwd)
   const root = workerDirectory(cwd)
-  await journalDirectory(root)
+  await prepareWorkerDirectory(root)
   const stop = new AbortController()
   const release = await lock(root, { onCompromised: (error) => stop.abort(error) })
   try {
@@ -79,15 +81,17 @@ export async function runProjectWorker(cwd: string, replace = false) {
 
 async function listenForJobs(cwd: string, root: string, replace: boolean, stop: AbortController) {
   const registrationFile = join(root, 'host.json')
-  let connection = replace ? null : await readJournal(registrationFile, workerConnection)
+  let connection = replace ? null : await readWorkerRegistration(registrationFile)
   if (!connection) {
     const host = await readExecutionConnection(
       hostConnection,
       'execution-host',
       'Paste the host connection from Orca, then press Enter: '
     )
-    await writeJournal(registrationFile, { ...host, workerId: randomUUID() }, replace)
-    connection = await readJournal(registrationFile, workerConnection)
+    await writeJournal(registrationFile, { ...host, workerId: randomUUID() }, replace, {
+      credential: true
+    })
+    connection = await readWorkerRegistration(registrationFile)
   }
   if (!connection) {
     throw new Error('Cannot read the execution host registration.')

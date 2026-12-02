@@ -172,7 +172,7 @@ export function createWorkspaceClient(input: {
     dispose: owner.dispose,
     async readRelaySession() {
       const ticket = owner.snapshot()
-      if (!owner.peek()) {
+      if (!(await owner.peek())) {
         return null
       }
       const { subject, accessToken } = await owner.fresh(ticket.generation)

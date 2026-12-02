@@ -1,3 +1,4 @@
+import { assistantErrorMessages } from './assistant-error-messages'
 import type {
   ApiError,
   ContextVersion,
@@ -117,7 +118,7 @@ export function initialAssistantState(): AssistantState {
 }
 export const connectionError: ApiError = {
   code: 'service-unavailable',
-  message: 'The service could not be reached.',
+  message: assistantErrorMessages.serviceUnreachable,
   retryable: true
 }
 export async function safely<T>(request: () => Promise<Result<T>>): Promise<Result<T>> {

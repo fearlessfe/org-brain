@@ -25,7 +25,7 @@ function encryption() {
   }
 }
 describe('project assistant encrypted credentials', () => {
-  it('isolates services, protects session and callback files, and restores only validated data', () => {
+  it('isolates services, protects session and callback files, and restores only validated data', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'orca-p10-store-'))
     try {
       const serviceKey = 'a'.repeat(64)
@@ -36,20 +36,20 @@ describe('project assistant encrypted credentials', () => {
         encryption: cipher
       })
       const session = stored()
-      store.write(session)
+      await store.write(session)
       const flow = {
         verifier: 'v'.repeat(43),
         state: 's'.repeat(43),
-        expiresAt: Date.now() + 600_000
+        expiresAt: 1_800_000_000_000
       }
-      store.writePendingAuth(flow)
+      await store.writePendingAuth(flow)
       const reloaded = createProjectAssistantCredentialStore({
         userDataPath: dir,
         serviceKey,
         encryption: cipher
       })
-      expect(reloaded.read()).toEqual(session)
-      expect(reloaded.readPendingAuth()).toEqual(flow)
+      expect(await reloaded.read()).toEqual(session)
+      expect(await reloaded.readPendingAuth()).toEqual(flow)
       const path = join(dir, 'project-assistant', serviceKey, 'session.json.enc')
       const contents = readFileSync(path, 'utf8')
       expect(contents).not.toContain(session.accessToken)
@@ -58,21 +58,38 @@ describe('project assistant encrypted credentials', () => {
         expect(statSync(path).mode & 0o777).toBe(0o600)
       }
       expect(
-        createProjectAssistantCredentialStore({
+        await createProjectAssistantCredentialStore({
           userDataPath: dir,
           serviceKey: 'b'.repeat(64),
           encryption: cipher
         }).read()
       ).toBeNull()
-      store.clear()
-      store.clearPendingAuth()
-      expect(reloaded.read()).toBeNull()
-      expect(reloaded.readPendingAuth()).toBeNull()
+      await store.clear()
+      await store.clearPendingAuth()
+      expect(await reloaded.read()).toBeNull()
+      expect(await reloaded.readPendingAuth()).toBeNull()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
-  it('does not fall back to plaintext when OS protection is unavailable', () => {
+  it('preserves sign-out when a credential write is still pending on disk', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-p10-logout-'))
+    try {
+      const options = { userDataPath: dir, serviceKey: 'a'.repeat(64), encryption: encryption() }
+      const store = createProjectAssistantCredentialStore(options)
+      const write = store.write(stored())
+      const reopened = createProjectAssistantCredentialStore(options)
+      const clear = reopened.clear()
+      const read = store.read()
+      await reopened.flush()
+      expect(await reopened.read()).toBeNull()
+      await Promise.all([write, clear])
+      expect(await read).toBeNull()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  it('does not fall back to plaintext when OS protection is unavailable', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'orca-p10-unavailable-'))
     try {
       const store = createProjectAssistantCredentialStore({
@@ -80,8 +97,8 @@ describe('project assistant encrypted credentials', () => {
         serviceKey: 'a'.repeat(64),
         encryption: { ...encryption(), isEncryptionAvailable: () => false }
       })
-      expect(() => store.write(stored())).toThrow('Credential protection unavailable')
-      expect(store.read()).toBeNull()
+      await expect(store.write(stored())).rejects.toThrow('Credential protection unavailable')
+      expect(await store.read()).toBeNull()
       expect(() =>
         createProjectAssistantCredentialStore({ userDataPath: dir, serviceKey: '../account' })
       ).toThrow()

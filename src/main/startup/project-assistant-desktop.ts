@@ -44,6 +44,11 @@ const configuration = loadDesktopConfiguration()
 let client: ReturnType<typeof createProjectAssistantClient> | null = null
 let pendingCallback: string | null = null
 let registered = false
+let credentialStore: ReturnType<typeof createProjectAssistantCredentialStore> | undefined
+
+export async function flushProjectAssistantCredentials(): Promise<void> {
+  await credentialStore?.flush()
+}
 
 function deliverCallback(url: string): void {
   if (!client) {
@@ -117,13 +122,11 @@ export function registerProjectAssistantDesktop(): void {
   registered = true
   if (configuration) {
     try {
-      client = createProjectAssistantClient({
-        config: configuration,
-        credentialStore: createProjectAssistantCredentialStore({
-          userDataPath: app.getPath('userData'),
-          serviceKey: configuration.serviceKey
-        })
+      credentialStore = createProjectAssistantCredentialStore({
+        userDataPath: app.getPath('userData'),
+        serviceKey: configuration.serviceKey
       })
+      client = createProjectAssistantClient({ config: configuration, credentialStore })
     } catch {
       logStartupMilestone('project-assistant-unavailable', { reason: 'initialization' })
     }

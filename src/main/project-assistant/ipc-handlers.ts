@@ -13,6 +13,7 @@ import {
   SubscriptionRequestSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
+import { userRequestIpcOperations } from './user-request-ipc-operations'
 import { planWorkIpcOperations } from './plan-work-ipc-operations'
 import type { ProjectAssistantClient } from './project-assistant-client'
 import { clientError, failure, parseInput, resultOf } from './client-protocol'
@@ -38,28 +39,7 @@ export function registerProjectAssistantIpc(input: {
     ? {
         getSession: (raw) =>
           client.bridge.getSession(parseInput(AuthOperationSchemas.getSession.input, raw)),
-        getUserRequestCapability: (raw) =>
-          client.bridge.getUserRequestCapability(
-            parseInput(OperationSchemas.getUserRequestCapability.input, raw)
-          ),
-        getUserRequest: (raw) =>
-          client.bridge.getUserRequest(parseInput(OperationSchemas.getUserRequest.input, raw)),
-        answerUserRequest: (raw) =>
-          client.bridge.answerUserRequest(
-            parseInput(OperationSchemas.answerUserRequest.input, raw)
-          ),
-        getSecretCapability: (raw) =>
-          client.bridge.getSecretCapability(
-            parseInput(OperationSchemas.getSecretCapability.input, raw)
-          ),
-        getSecretRequest: (raw) =>
-          client.bridge.getSecretRequest(parseInput(OperationSchemas.getSecretRequest.input, raw)),
-        submitSecret: (raw) =>
-          client.bridge.submitSecret(parseInput(OperationSchemas.submitSecret.input, raw)),
-        resolveSecretRequest: (raw) =>
-          client.bridge.resolveSecretRequest(
-            parseInput(OperationSchemas.resolveSecretRequest.input, raw)
-          ),
+        ...userRequestIpcOperations(client),
         signIn: (raw) => client.bridge.signIn(parseInput(AuthOperationSchemas.signIn.input, raw)),
         signUp: (raw) => client.bridge.signUp(parseInput(AuthOperationSchemas.signUp.input, raw)),
         signOut: (raw) =>

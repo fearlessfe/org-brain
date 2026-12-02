@@ -1,3 +1,4 @@
+import { assistantErrorMessages } from './assistant-error-messages'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import {
   isWorkspaceAgentConversation,
@@ -140,7 +141,11 @@ export function createAssistantTurns(
         if (!valid()) {
           return {
             kind: 'error',
-            error: { code: 'cancelled', message: 'The conversation changed.', retryable: false }
+            error: {
+              code: 'cancelled',
+              message: assistantErrorMessages.conversationChanged,
+              retryable: false
+            }
           } as const
         }
         const capability = get().secretCapability

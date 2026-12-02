@@ -3512,6 +3512,7 @@
     }
   },
   "projectAssistant": {
+    "conversationChanged": "The conversation changed.",
     "planWork": {
       "accepted": "Accepted",
       "approve": "Approve plan",
@@ -3560,6 +3561,9 @@
       "submitted": "Awaiting acceptance",
       "task": "Task"
     },
+    "requestEnded": "This user request has ended.",
+    "serviceUnreachable": "The service could not be reached.",
+    "sourceNotFoundInHistory": "The source could not be located within the available conversation history.",
     "teamWork": {
       "accountCopied": "Account ID copied.",
       "accountId": "Account ID",

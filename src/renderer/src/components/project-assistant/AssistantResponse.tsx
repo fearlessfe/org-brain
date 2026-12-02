@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantQuestionHistory } from './AssistantQuestionHistory'
 
@@ -24,6 +24,7 @@ export function AssistantResponse({
   parts?: ResponsePart[]
   growing?: boolean
 }) {
+  const t = useTranslate()
   if (!parts?.length) {
     return <AssistantMarkdown text={text} growing={growing} />
   }
@@ -39,7 +40,7 @@ export function AssistantResponse({
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm" className="group">
                   <Brain />
-                  {translate('projectAssistant.responseThinking', 'Thinking')}
+                  {t('projectAssistant.responseThinking', 'Thinking')}
                   <ChevronRight className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
                 </Button>
               </CollapsibleTrigger>
@@ -66,18 +67,18 @@ export function AssistantResponse({
                 : null
         const label =
           part.category === 'skill'
-            ? translate('projectAssistant.responseSkill', 'Skill')
+            ? t('projectAssistant.responseSkill', 'Skill')
             : part.category === 'subagent'
-              ? translate('projectAssistant.responseSubagent', 'Subagent call')
-              : translate('projectAssistant.responseTool', 'Tool')
+              ? t('projectAssistant.responseSubagent', 'Subagent call')
+              : t('projectAssistant.responseTool', 'Tool')
         const status =
           part.state === 'completed'
-            ? translate('projectAssistant.responseCompleted', 'Completed')
+            ? t('projectAssistant.responseCompleted', 'Completed')
             : part.state === 'failed'
-              ? translate('projectAssistant.responseFailed', 'Failed')
+              ? t('projectAssistant.responseFailed', 'Failed')
               : growing
-                ? translate('projectAssistant.responseRunning', 'Running')
-                : translate('projectAssistant.responseUnfinished', 'Unfinished')
+                ? t('projectAssistant.responseRunning', 'Running')
+                : t('projectAssistant.responseUnfinished', 'Unfinished')
         return (
           <div key={`tool-${part.id}`} className="flex items-center gap-2 py-1 text-sm">
             <Icon className="size-4 shrink-0" />

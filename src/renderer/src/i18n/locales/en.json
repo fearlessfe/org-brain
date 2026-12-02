@@ -31344,6 +31344,10 @@
     }
   },
   "projectAssistant": {
+    "requestEnded": "This user request has ended.",
+    "sourceNotFoundInHistory": "The source could not be located within the available conversation history.",
+    "serviceUnreachable": "The service could not be reached.",
+    "conversationChanged": "The conversation changed.",
     "missingGitDelivery": "The previous host reported no Git delivery. Choose how to start this round.",
     "checkoutBranch": "Base branch",
     "checkoutDefaultBranch": "Repository default (HEAD)",

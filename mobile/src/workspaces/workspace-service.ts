@@ -42,7 +42,7 @@ export function openWorkspaceService() {
   const pending = key + '.email'
   const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
   const read = (name: string): unknown => JSON.parse(SecureStore.getItem(name, options) ?? 'null')
-  const write = (name: string, data: unknown) =>
+  const write = async (name: string, data: unknown) =>
     SecureStore.setItem(name, JSON.stringify(data), options)
   return createWorkspaceClient({
     config: {
@@ -55,10 +55,10 @@ export function openWorkspaceService() {
     },
     request: (url, init) => expoFetch(String(url), init),
     credentialStore: {
-      read: () => StoredSessionSchema.nullable().parse(read(key)),
+      read: async () => StoredSessionSchema.nullable().parse(read(key)),
       write: (value) => write(key, value),
       clear: () => write(key, null),
-      readPendingAuth: () => PendingAuthSchema.nullable().parse(read(pending)),
+      readPendingAuth: async () => PendingAuthSchema.nullable().parse(read(pending)),
       writePendingAuth: (value) => write(pending, value),
       clearPendingAuth: () => write(pending, null)
     }

@@ -130,7 +130,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             .digest('hex')
           if (r.phase === 'queued') {
             await client.query(
-              "UPDATE project_assistant.execution_runs SET phase='claimed',context_digest=$2 WHERE id=$1",
+              "UPDATE project_assistant.execution_runs SET phase='claimed',verdict='live',last_observed=clock_timestamp(),context_digest=$2 WHERE id=$1",
               [r.id, hostDigest(contextToken)]
             )
             await notify(client, projectId)

@@ -1,6 +1,6 @@
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { ArrowUp, Plus, Square } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,7 +13,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { isActiveTurn, type AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 export function AssistantComposer({
@@ -29,10 +29,13 @@ export function AssistantComposer({
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
+  const t = useTranslate()
   const id = useId()
   const [text, setText] = useState('')
   const currentMode = useRef(mode)
-  currentMode.current = mode
+  useLayoutEffect(() => {
+    currentMode.current = mode
+  }, [mode])
   const request = useRef<{ fingerprint: string; requestId: string } | null>(null)
   const currentPlan =
     mode.kind === 'revise-plan' && state.plans.kind === 'ready'
@@ -89,10 +92,10 @@ export function AssistantComposer({
       <div className={mode.kind === 'chat' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
         <Label htmlFor={id}>
           {mode.kind === 'chat'
-            ? translate('projectAssistant.message', 'Message')
+            ? t('projectAssistant.message', 'Message')
             : mode.kind === 'new-plan'
-              ? translate('projectAssistant.planRequest', 'Plan request')
-              : translate('projectAssistant.revisionRequest', 'Revision request')}
+              ? t('projectAssistant.planRequest', 'Plan request')
+              : t('projectAssistant.revisionRequest', 'Revision request')}
         </Label>
         {mode.kind !== 'chat' && (
           <Button
@@ -102,15 +105,13 @@ export function AssistantComposer({
             disabled={busy}
             onClick={() => setMode({ kind: 'chat' })}
           >
-            {translate('projectAssistant.backToChat', 'Back to chat')}
+            {t('projectAssistant.backToChat', 'Back to chat')}
           </Button>
         )}
       </div>
       {mode.kind === 'new-plan' && (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-plan`}>
-            {translate('projectAssistant.planTitle', 'Plan title')}
-          </Label>
+          <Label htmlFor={`${id}-plan`}>{t('projectAssistant.planTitle', 'Plan title')}</Label>
           <Input
             id={`${id}-plan`}
             required
@@ -123,7 +124,7 @@ export function AssistantComposer({
       )}
       {mode.kind === 'revise-plan' && (
         <p className="text-xs text-muted-foreground">
-          {translate(
+          {t(
             'projectAssistant.reviseVersion',
             'Revise plan version {{version}}. The original version will be kept.',
             { version: mode.expectedPlanVersion }
@@ -132,7 +133,7 @@ export function AssistantComposer({
       )}
       {staleRevision && (
         <p role="status" className="text-sm text-muted-foreground">
-          {translate(
+          {t(
             'projectAssistant.revisionChanged',
             'This plan has a newer version. Open it in Plans and choose Revise this version; your draft stays here.'
           )}
@@ -147,7 +148,7 @@ export function AssistantComposer({
                   type="button"
                   variant="ghost"
                   size="icon-round"
-                  aria-label={translate('projectAssistant.messageActions', 'Message actions')}
+                  aria-label={t('projectAssistant.messageActions', 'Message actions')}
                   disabled={busy || readOnly}
                 >
                   <Plus />
@@ -155,12 +156,12 @@ export function AssistantComposer({
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent>
-              {translate('projectAssistant.messageActions', 'Message actions')}
+              {t('projectAssistant.messageActions', 'Message actions')}
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" side="top">
             <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
-              {translate('projectAssistant.generatePlan', 'Generate a plan')}
+              {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -168,7 +169,7 @@ export function AssistantComposer({
           variant="composer"
           id={id}
           rows={1}
-          placeholder={translate('projectAssistant.sendMessage', 'Send a message')}
+          placeholder={t('projectAssistant.sendMessage', 'Send a message')}
           required
           maxLength={48000}
           value={text}
@@ -188,7 +189,7 @@ export function AssistantComposer({
                 type="button"
                 variant="conversation"
                 size="icon-round"
-                aria-label={translate('projectAssistant.stop', 'Stop')}
+                aria-label={t('projectAssistant.stop', 'Stop')}
                 disabled={state.pending !== null}
                 onClick={() => {
                   void store.cancel()
@@ -201,7 +202,7 @@ export function AssistantComposer({
                 type="submit"
                 variant="conversation"
                 size="icon-round"
-                aria-label={translate('projectAssistant.send', 'Send')}
+                aria-label={t('projectAssistant.send', 'Send')}
                 disabled={
                   busy ||
                   readOnly ||
@@ -215,9 +216,7 @@ export function AssistantComposer({
             )}
           </TooltipTrigger>
           <TooltipContent>
-            {active
-              ? translate('projectAssistant.stop', 'Stop')
-              : translate('projectAssistant.send', 'Send')}
+            {active ? t('projectAssistant.stop', 'Stop') : t('projectAssistant.send', 'Send')}
           </TooltipContent>
         </Tooltip>
       </div>

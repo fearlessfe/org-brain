@@ -6,7 +6,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { Resource } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantResource } from './AssistantFeedback'
@@ -19,6 +19,7 @@ export function AssistantSnapshot({
   store: ProjectAssistantStore
   resource: Resource<Snapshot>
 }) {
+  const t = useTranslate()
   return (
     <Dialog
       open={resource.kind !== 'idle'}
@@ -31,11 +32,9 @@ export function AssistantSnapshot({
       <DialogContent>
         <div className="max-h-[80vh] space-y-4 overflow-y-auto scrollbar-sleek">
           <DialogHeader>
-            <DialogTitle>
-              {translate('projectAssistant.generationInput', 'Generation input')}
-            </DialogTitle>
+            <DialogTitle>{t('projectAssistant.generationInput', 'Generation input')}</DialogTitle>
             <DialogDescription>
-              {translate(
+              {t(
                 'projectAssistant.generationInputDescription',
                 'The saved input used for this generation, including context version and recalled memory status.'
               )}
@@ -47,35 +46,35 @@ export function AssistantSnapshot({
                 <dl className="space-y-2">
                   <div>
                     <dt className="text-xs text-muted-foreground">
-                      {translate('projectAssistant.model', 'Model')}
+                      {t('projectAssistant.model', 'Model')}
                     </dt>
                     <dd>{snapshot.input.model}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">
-                      {translate('projectAssistant.context', 'Context')}
+                      {t('projectAssistant.context', 'Context')}
                     </dt>
                     <dd>v{snapshot.context.version}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">
-                      {translate('projectAssistant.inputTokens', 'Counted input tokens')}
+                      {t('projectAssistant.inputTokens', 'Counted input tokens')}
                     </dt>
                     <dd>{snapshot.budget.countedInputTokens}</dd>
                   </div>
                 </dl>
                 <p>
                   {snapshot.memory.kind === 'degraded'
-                    ? translate(
+                    ? t(
                         'projectAssistant.memoryDegraded',
                         'Additional memory was unavailable or could not be verified. Saved workspace context remains in this input.'
                       )
                     : snapshot.memory.mode === 'keyword'
-                      ? translate(
+                      ? t(
                           'projectAssistant.keywordMemory',
                           'Additional memory uses keyword matching, not semantic recall.'
                         )
-                      : translate(
+                      : t(
                           'projectAssistant.semanticMemory',
                           'Additional memory uses semantic recall.'
                         )}
@@ -83,7 +82,7 @@ export function AssistantSnapshot({
                 <AssistantConversationMemory snapshot={snapshot} store={store} />
                 <details>
                   <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {translate('projectAssistant.systemInput', 'System input')}
+                    {t('projectAssistant.systemInput', 'System input')}
                   </summary>
                   <pre className="whitespace-pre-wrap text-xs">{snapshot.input.system}</pre>
                 </details>

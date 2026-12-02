@@ -14,7 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
@@ -82,6 +82,7 @@ export function SecretUploadDialog({
   onRequestClosed?: () => void
 }) {
   const gitAccount = requested?.request.gitAccount
+  const t = useTranslate()
   const insecurePage = isWebClientLocation() && !window.isSecureContext
   const [formState, setState] = useState<SecretUploadState | null>(() =>
     requested
@@ -100,8 +101,8 @@ export function SecretUploadDialog({
   const requestRef = useRef<object | null>(null)
   const baseId = useId()
   const title = requested
-    ? translate('components.native-chat.secretUpload.requestTitle', 'Agent requested a credential')
-    : translate('components.native-chat.secretUpload.title', 'Upload secret')
+    ? t('components.native-chat.secretUpload.requestTitle', 'Agent requested a credential')
+    : t('components.native-chat.secretUpload.title', 'Upload secret')
   const target =
     environmentId === null
       ? ({ kind: 'local' } as const)
@@ -203,7 +204,7 @@ export function SecretUploadDialog({
       : value.slice(0, selectionStart ?? 0) + pasted + value.slice(selectionEnd ?? value.length)
     if (new TextEncoder().encode(nextValue).byteLength > NATIVE_CHAT_SECRET_MAX_BYTES) {
       event.preventDefault()
-      setState({ ...state, error: 'value' })
+      setState({ ...state, errorCode: 'value' })
       return
     }
     if (!multiline) {
@@ -214,7 +215,7 @@ export function SecretUploadDialog({
     event.currentTarget.value = ''
     multilineValue.current = pasted
     setHasMultilineValue(true)
-    setState({ ...state, error: undefined })
+    setState({ ...state, errorCode: undefined })
   }
 
   async function upload(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -224,13 +225,13 @@ export function SecretUploadDialog({
     }
     const filename = requested?.request.credentialName ?? filenameRef.current?.value ?? ''
     if (!isNativeChatSecretFilename(filename)) {
-      setState({ ...state, error: 'filename' })
+      setState({ ...state, errorCode: 'filename' })
       filenameRef.current?.focus()
       return
     }
     const value = multilineValue.current ?? secretRef.current.value
     if (!value || new TextEncoder().encode(value).byteLength > NATIVE_CHAT_SECRET_MAX_BYTES) {
-      setState({ ...state, error: 'value' })
+      setState({ ...state, errorCode: 'value' })
       secretRef.current.focus()
       return
     }
@@ -267,13 +268,12 @@ export function SecretUploadDialog({
             ? { kind: 'unavailable' }
             : result.kind === 'request-ended'
               ? { kind: 'request-ended' }
-              : { ...state, error: result.kind }
+              : { ...state, errorCode: result.kind }
       )
     } catch {
-      setState({ ...state, error: 'unknown' })
-    } finally {
-      submitting.current = false
+      setState({ ...state, errorCode: 'unknown' })
     }
+    submitting.current = false
   }
 
   const uploading = state?.kind === 'uploading'
@@ -310,12 +310,12 @@ export function SecretUploadDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {serverName
-              ? translate(
+              ? t(
                   'components.native-chat.secretUpload.destination',
                   'Send to {{server}} over an encrypted connection. Orca saves a private plaintext file in the server’s chat-secrets folder and keeps the value out of the conversation.',
                   { server: serverName }
                 )
-              : translate(
+              : t(
                   'components.native-chat.secretUpload.localDestination',
                   'Orca saves a private plaintext file on this computer and keeps the value out of the conversation.'
                 )}
@@ -330,7 +330,7 @@ export function SecretUploadDialog({
               ) : (
                 <div className="grid gap-2">
                   <Label htmlFor={`${baseId}-filename`}>
-                    {translate('components.native-chat.secretUpload.filename', 'Filename')}
+                    {t('components.native-chat.secretUpload.filename', 'Filename')}
                   </Label>
                   <Input
                     id={`${baseId}-filename`}
@@ -341,14 +341,14 @@ export function SecretUploadDialog({
                     defaultValue={requested?.request.credentialName}
                     readOnly={requested !== undefined}
                     disabled={uploading}
-                    aria-invalid={state.kind === 'ready' && state.error === 'filename'}
+                    aria-invalid={state.kind === 'ready' && state.errorCode === 'filename'}
                     required
                   />
                 </div>
               )}
               <div className="grid gap-2">
                 <Label htmlFor={`${baseId}-value`}>
-                  {translate('components.native-chat.secretUpload.value', 'Secret value')}
+                  {t('components.native-chat.secretUpload.value', 'Secret value')}
                 </Label>
                 <Input
                   type="password"
@@ -362,7 +362,7 @@ export function SecretUploadDialog({
                   spellCheck={false}
                   maxLength={NATIVE_CHAT_SECRET_MAX_BYTES}
                   disabled={uploading || hasMultilineValue}
-                  aria-invalid={state.kind === 'ready' && state.error === 'value'}
+                  aria-invalid={state.kind === 'ready' && state.errorCode === 'value'}
                   onPaste={pasteSecret}
                   onCopy={(event) => event.preventDefault()}
                   onCut={(event) => event.preventDefault()}
@@ -371,13 +371,13 @@ export function SecretUploadDialog({
                 {hasMultilineValue ? (
                   <div className="flex items-center justify-between gap-2 text-sm">
                     <span role="status">
-                      {translate(
+                      {t(
                         'components.native-chat.secretUpload.multiline',
                         'Multi-line secret pasted'
                       )}
                     </span>
                     <Button type="button" size="sm" variant="ghost" onClick={clearSecret}>
-                      {translate('components.native-chat.secretUpload.clear', 'Clear')}
+                      {t('components.native-chat.secretUpload.clear', 'Clear')}
                     </Button>
                   </div>
                 ) : null}
@@ -389,17 +389,17 @@ export function SecretUploadDialog({
             <DialogClose asChild>
               <Button type="button" variant="secondary" disabled={uploading}>
                 {state?.kind === 'saved'
-                  ? translate('components.native-chat.secretUpload.done', 'Done')
+                  ? t('components.native-chat.secretUpload.done', 'Done')
                   : requested && state?.kind === 'ready'
-                    ? translate('components.native-chat.secretUpload.decline', 'Decline')
-                    : translate('components.native-chat.secretUpload.cancel', 'Cancel')}
+                    ? t('components.native-chat.secretUpload.decline', 'Decline')
+                    : t('components.native-chat.secretUpload.cancel', 'Cancel')}
               </Button>
             </DialogClose>
             {state?.kind === 'ready' || uploading ? (
               <Button type="submit" disabled={uploading}>
                 {uploading
-                  ? translate('components.native-chat.secretUpload.uploading', 'Uploading…')
-                  : translate('components.native-chat.secretUpload.title', 'Upload secret')}
+                  ? t('components.native-chat.secretUpload.uploading', 'Uploading…')
+                  : t('components.native-chat.secretUpload.title', 'Upload secret')}
               </Button>
             ) : null}
           </DialogFooter>

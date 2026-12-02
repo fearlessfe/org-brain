@@ -2,7 +2,7 @@ import { Bot, Hash, Pin } from 'lucide-react'
 import { isWorkspaceAgentConversation } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantResource } from './AssistantFeedback'
@@ -14,6 +14,7 @@ export function AssistantRooms({
   store: ProjectAssistantStore
   state: AssistantState
 }) {
+  const t = useTranslate()
   return (
     <AssistantResource
       resource={state.conversations}
@@ -34,7 +35,7 @@ export function AssistantRooms({
           <>
             <nav
               className="space-y-1"
-              aria-label={translate('projectAssistant.conversations', 'Conversations')}
+              aria-label={t('projectAssistant.conversations', 'Conversations')}
             >
               {ordered.map((room) => {
                 const isAgent = room.id === agent?.id
@@ -44,9 +45,7 @@ export function AssistantRooms({
                     key={room.id}
                     type="button"
                     aria-description={
-                      room.id === general?.id
-                        ? translate('projectAssistant.pinned', 'Pinned')
-                        : undefined
+                      room.id === general?.id ? t('projectAssistant.pinned', 'Pinned') : undefined
                     }
                     aria-current={state.conversationId === room.id ? 'page' : undefined}
                     className={cn(
@@ -60,9 +59,7 @@ export function AssistantRooms({
                   >
                     <Icon className="size-4 shrink-0" />
                     <span className="truncate">
-                      {isAgent
-                        ? translate('projectAssistant.workspaceAgent', 'Cloud agent')
-                        : room.title}
+                      {isAgent ? t('projectAssistant.workspaceAgent', 'Cloud agent') : room.title}
                     </span>
                     {room.id === general?.id && (
                       <Pin
@@ -82,7 +79,7 @@ export function AssistantRooms({
                   void store.loadConversations(true)
                 }}
               >
-                {translate('projectAssistant.moreConversations', 'More conversations')}
+                {t('projectAssistant.moreConversations', 'More conversations')}
               </Button>
             )}
           </>

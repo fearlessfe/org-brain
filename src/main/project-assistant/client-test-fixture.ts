@@ -30,18 +30,18 @@ export function memoryStore(initial: StoredSession | null = null): CredentialSto
   let session = initial
   let pending: PendingAuth | null = null
   return {
-    read: () => session,
-    write(value) {
+    read: async () => session,
+    async write(value) {
       session = value
     },
-    clear() {
+    async clear() {
       session = null
     },
-    readPendingAuth: () => pending,
-    writePendingAuth(flow) {
+    readPendingAuth: async () => pending,
+    async writePendingAuth(flow) {
       pending = flow
     },
-    clearPendingAuth() {
+    async clearPendingAuth() {
       pending = null
     }
   }

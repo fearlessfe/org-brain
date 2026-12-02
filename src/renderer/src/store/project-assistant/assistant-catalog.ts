@@ -31,8 +31,10 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
               ? bridge.listProjects(input)
               : result
           },
-          complete: (items) => items.some((item) => item.id === preferred),
-          valid: runtime.capture('session')
+          seek: {
+            complete: (items) => items.some((item) => item.id === preferred),
+            valid: runtime.capture('session')
+          }
         }),
       (projects) => {
         set({ projects })
@@ -75,10 +77,12 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
         readCatalogPage({
           page,
           list: (cursor) => bridge.listConversations({ projectId, limit: 50, cursor }),
-          complete: (items) =>
-            (!preferred || items.some((item) => item.id === preferred)) &&
-            items.some((item) => item.title === 'General' && !isWorkspaceAgentConversation(item)),
-          valid: runtime.capture()
+          seek: {
+            complete: (items) =>
+              (!preferred || items.some((item) => item.id === preferred)) &&
+              items.some((item) => item.title === 'General' && !isWorkspaceAgentConversation(item)),
+            valid: runtime.capture()
+          }
         }),
       (conversations) => {
         set({ conversations })
@@ -128,20 +132,11 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     const page = more && previous.kind === 'ready' ? previous.value : null
     return read(
       'proposals',
-      async () => {
-        const result = await bridge.listProposals({
-          projectId,
-          limit: 50,
-          cursor: page?.nextCursor ?? undefined
-        })
-        if (result.kind === 'ok' && page) {
-          return {
-            kind: 'ok',
-            value: { ...result.value, items: merge(page.items, result.value.items) }
-          }
-        }
-        return result
-      },
+      () =>
+        readCatalogPage({
+          page,
+          list: (cursor) => bridge.listProposals({ projectId, limit: 50, cursor })
+        }),
       (proposals) => set({ proposals })
     )
   }
@@ -157,20 +152,11 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     const page = more && previous.kind === 'ready' ? previous.value : null
     return read(
       'plans',
-      async () => {
-        const result = await bridge.listPlans({
-          projectId,
-          limit: 50,
-          cursor: page?.nextCursor ?? undefined
-        })
-        if (result.kind === 'ok' && page) {
-          return {
-            kind: 'ok',
-            value: { ...result.value, items: merge(page.items, result.value.items) }
-          }
-        }
-        return result
-      },
+      () =>
+        readCatalogPage({
+          page,
+          list: (cursor) => bridge.listPlans({ projectId, limit: 50, cursor })
+        }),
       (plans) => {
         set({ plans })
         const selection = get().planSelection
@@ -207,6 +193,12 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadExecutionHosts: teamWork.loadExecutionHosts,
     loadReviews: teamWork.loadReviews
   })
+  const resumeProject = async () => {
+    if (!get().projectId) {
+      return
+    }
+    await Promise.all([loadProjects(), refreshProject(), watchProject()])
+  }
   const selectProject = async (projectId: ProjectId) => {
     recent.record(projectId)
     runtime.invalidate('project')
@@ -287,14 +279,10 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     ...teamWork,
     loadPlanVersion,
     refreshProject,
+    resumeProject,
     watchProject,
     selectProject,
     selectConversation
   }
-}
-function merge<T extends { id: string }>(previous: T[], incoming: T[]): T[] {
-  const entries = new Map(previous.map((item) => [item.id, item]))
-  incoming.forEach((item) => entries.set(item.id, item))
-  return [...entries.values()]
 }
 export type AssistantCatalog = ReturnType<typeof createAssistantCatalog>

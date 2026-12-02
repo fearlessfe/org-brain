@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import { AssistantError } from './AssistantFeedback'
@@ -21,6 +21,7 @@ export function AssistantAuth({
   store: ProjectAssistantStore
   state: AssistantState
 }) {
+  const t = useTranslate()
   const id = useId()
   const emailInput = useRef<HTMLInputElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
@@ -63,37 +64,37 @@ export function AssistantAuth({
   }
   const copy = {
     'sign-in': {
-      title: translate('projectAssistant.signInTitle', 'Sign in to Workspaces'),
-      description: translate(
+      title: t('projectAssistant.signInTitle', 'Sign in to Workspaces'),
+      description: t(
         'projectAssistant.accountDescription',
         'Discuss ideas, keep workspace context, and develop plans. Sign in with your workspace account.'
       ),
-      action: translate('projectAssistant.signIn', 'Sign in'),
-      pending: translate('projectAssistant.signingIn', 'Signing in…')
+      action: t('projectAssistant.signIn', 'Sign in'),
+      pending: t('projectAssistant.signingIn', 'Signing in…')
     },
     'sign-up': {
-      title: translate('projectAssistant.signUp', 'Create account'),
-      description: translate(
+      title: t('projectAssistant.signUp', 'Create account'),
+      description: t(
         'projectAssistant.signUpDescription',
         'Create your workspace account with an email and password. Then confirm your email to get started.'
       ),
-      action: translate('projectAssistant.signUp', 'Create account'),
-      pending: translate('projectAssistant.signingUp', 'Creating account…')
+      action: t('projectAssistant.signUp', 'Create account'),
+      pending: t('projectAssistant.signingUp', 'Creating account…')
     },
     reset: {
-      title: translate('projectAssistant.resetTitle', 'Reset password'),
-      description: translate(
+      title: t('projectAssistant.resetTitle', 'Reset password'),
+      description: t(
         'projectAssistant.resetDescription',
         'Enter your account email to request a password reset link.'
       ),
-      action: translate('projectAssistant.resetPassword', 'Send reset email'),
-      pending: translate('projectAssistant.sendingEmail', 'Sending email…')
+      action: t('projectAssistant.resetPassword', 'Send reset email'),
+      pending: t('projectAssistant.sendingEmail', 'Sending email…')
     }
   }[mode]
   return (
     <section
       className="mx-auto w-full min-w-0 max-w-md space-y-6 p-4 sm:p-6"
-      aria-label={translate('projectAssistant.accountScreen', 'Workspace account')}
+      aria-label={t('projectAssistant.accountScreen', 'Workspace account')}
     >
       <div className="space-y-2">
         <h1 className="text-lg font-semibold">{copy.title}</h1>
@@ -135,7 +136,7 @@ export function AssistantAuth({
         }}
       >
         <div className="space-y-2">
-          <Label htmlFor={`${id}-email`}>{translate('projectAssistant.email', 'Email')}</Label>
+          <Label htmlFor={`${id}-email`}>{t('projectAssistant.email', 'Email')}</Label>
           <Input
             ref={emailInput}
             id={`${id}-email`}
@@ -161,7 +162,7 @@ export function AssistantAuth({
           <div className="min-h-4">
             {touched.email && !validEmail && (
               <p id={`${id}-email-error`} role="alert" className="text-xs text-destructive">
-                {translate('projectAssistant.emailInvalid', 'Enter a valid email address.')}
+                {t('projectAssistant.emailInvalid', 'Enter a valid email address.')}
               </p>
             )}
           </div>
@@ -169,9 +170,7 @@ export function AssistantAuth({
         {mode !== 'reset' && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor={`${id}-password`}>
-                {translate('projectAssistant.password', 'Password')}
-              </Label>
+              <Label htmlFor={`${id}-password`}>{t('projectAssistant.password', 'Password')}</Label>
               <Button
                 type="button"
                 variant="ghost"
@@ -181,8 +180,8 @@ export function AssistantAuth({
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword
-                  ? translate('projectAssistant.hidePassword', 'Hide password')
-                  : translate('projectAssistant.showPassword', 'Show password')}
+                  ? t('projectAssistant.hidePassword', 'Hide password')
+                  : t('projectAssistant.showPassword', 'Show password')}
               </Button>
             </div>
             <Input
@@ -208,11 +207,11 @@ export function AssistantAuth({
             <div id={`${id}-password-hint`} className="min-h-4">
               {touched.password && !validPassword ? (
                 <p role="alert" className="text-xs text-destructive">
-                  {translate('projectAssistant.passwordRequired', 'Enter your password.')}
+                  {t('projectAssistant.passwordRequired', 'Enter your password.')}
                 </p>
               ) : mode === 'sign-up' ? (
                 <p className="text-xs text-muted-foreground">
-                  {translate('projectAssistant.passwordHint', 'Use a long, unique password.')}
+                  {t('projectAssistant.passwordHint', 'Use a long, unique password.')}
                 </p>
               ) : null}
             </div>
@@ -239,8 +238,8 @@ export function AssistantAuth({
           onClick={() => changeMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}
         >
           {mode === 'sign-in'
-            ? translate('projectAssistant.signUp', 'Create account')
-            : translate('projectAssistant.backToSignIn', 'Back to sign in')}
+            ? t('projectAssistant.signUp', 'Create account')
+            : t('projectAssistant.backToSignIn', 'Back to sign in')}
         </Button>
         {mode === 'sign-in' && (
           <Button
@@ -250,7 +249,7 @@ export function AssistantAuth({
             disabled={busy}
             onClick={() => changeMode('reset')}
           >
-            {translate('projectAssistant.forgotPassword', 'Forgot password?')}
+            {t('projectAssistant.forgotPassword', 'Forgot password?')}
           </Button>
         )}
       </div>

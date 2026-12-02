@@ -14,6 +14,7 @@ import { applyTeamPolicyBeforeQuit, isQuittingForUpdate } from '../../updater/up
 import { recordUpdaterLifecycle } from '../../updater/updater-lifecycle-diagnostics'
 import { pendingServeSupervisorQuitCommit } from '../../updater/lifecycle/serve-supervisor-install-park'
 import { stopTccPromptNotice } from '../../macos-permissions/macos-tcc-prompt-notice'
+import { flushProjectAssistantCredentials } from '../project-assistant-desktop'
 import { installWindowAllClosedHandler } from './window-all-closed-quit-handler'
 import { mainProcessState as state } from '../main-process-state'
 import { isDevParentShutdownRequested } from '../configure-process'
@@ -132,6 +133,7 @@ function installWillQuitHandler(): void {
     // Extension storage's final save runs after this, unbounded, as its old synchronous will-quit save was.
     const teardowns = [
       ...coreTeardowns,
+      { name: 'project-assistant-credentials', promise: flushProjectAssistantCredentials() },
       { name: 'install-park', promise: pendingServeSupervisorQuitCommit() }
     ]
     const teardownSettlement = Promise.allSettled(teardowns.map((item) => item.promise))

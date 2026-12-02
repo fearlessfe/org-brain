@@ -31,16 +31,18 @@ export function createAuthActions(
   function clearPending() {
     pending = undefined
     restored = true
-    store.clearPendingAuth()
+    return store.clearPendingAuth()
   }
-  function restorePending() {
+  async function restorePending() {
     if (restored) {
       return
     }
-    restored = true
-    const flow = store.readPendingAuth()
-    if (flow) {
-      pending = { ...flow, generation: owner.snapshot().generation }
+    const { generation } = owner.snapshot()
+    const flow = await store.readPendingAuth()
+    owner.check(generation)
+    if (!restored) {
+      restored = true
+      pending = flow ? { ...flow, generation } : undefined
     }
   }
   function base64url(bytes: Uint8Array) {
@@ -49,18 +51,21 @@ export function createAuthActions(
       .replaceAll('/', '_')
       .replace(/=+$/, '')
   }
-  async function begin(generation: number) {
+  async function begin() {
+    const [ticket] = await Promise.all([owner.replace(), clearPending()])
+    owner.check(ticket.generation)
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-    owner.check(generation)
+    owner.check(ticket.generation)
     const flow = { verifier, state, expiresAt: Date.now() + 10 * 60_000 }
-    store.writePendingAuth(flow)
-    restored = true
-    pending = { ...flow, generation }
+    await store.writePendingAuth(flow)
+    owner.check(ticket.generation)
+    pending = { ...flow, generation: ticket.generation }
     const redirect = new URL(config.callbackUrl)
     redirect.searchParams.set('state', state)
     return {
+      ticket,
       pathQuery: `?redirect_to=${encodeURIComponent(redirect.href)}`,
       challenge: {
         code_challenge: base64url(new Uint8Array(digest)),
@@ -73,7 +78,7 @@ export function createAuthActions(
       resultOf(async () => {
         parseInput(AuthOperationSchemas.getSession.input, input)
         const ticket = owner.snapshot()
-        if (owner.getSession().kind === 'signed-in') {
+        if (await owner.peek()) {
           await owner.fresh(ticket.generation)
         }
         owner.check(ticket.generation)
@@ -82,26 +87,25 @@ export function createAuthActions(
     signIn: (input: unknown) =>
       resultOf(async () => {
         const credentials = parseInput(AuthOperationSchemas.signIn.input, input)
-        clearPending()
-        const ticket = owner.replace()
+        const [ticket] = await Promise.all([owner.replace(), clearPending()])
         const raw = await http.json({
           kind: 'auth',
           path: '/token?grant_type=password',
           body: credentials,
           signal: ticket.signal
         })
-        owner.accept(raw, ticket.generation)
+        await owner.accept(raw, ticket.generation)
+        owner.check(ticket.generation)
         return owner.getSession()
       }),
     signUp: (input: unknown) =>
       resultOf(async () => {
         const credentials = parseInput(AuthOperationSchemas.signUp.input, input)
-        const ticket = owner.replace()
-        const flow = await begin(ticket.generation)
+        const { ticket, pathQuery, challenge } = await begin()
         const raw = await http.json({
           kind: 'auth',
-          path: `/signup${flow.pathQuery}`,
-          body: { ...credentials, ...flow.challenge },
+          path: `/signup${pathQuery}`,
+          body: { ...credentials, ...challenge },
           signal: ticket.signal
         })
         owner.check(ticket.generation)
@@ -114,9 +118,11 @@ export function createAuthActions(
     signOut: (input: unknown) =>
       resultOf(async () => {
         parseInput(AuthOperationSchemas.signOut.input, input)
-        const previous = owner.peek()
-        clearPending()
-        const ticket = owner.replace()
+        const [previous, ticket] = await Promise.all([
+          owner.peek(),
+          owner.replace(),
+          clearPending()
+        ])
         if (previous) {
           await http.json({
             kind: 'auth',
@@ -131,12 +137,11 @@ export function createAuthActions(
     requestPasswordReset: (input: unknown) =>
       resultOf(async () => {
         const request = parseInput(AuthOperationSchemas.requestPasswordReset.input, input)
-        const ticket = owner.replace()
-        const flow = await begin(ticket.generation)
+        const { ticket, pathQuery, challenge } = await begin()
         await http.json({
           kind: 'auth',
-          path: `/recover${flow.pathQuery}`,
-          body: { ...request, ...flow.challenge },
+          path: `/recover${pathQuery}`,
+          body: { ...request, ...challenge },
           signal: ticket.signal
         })
         owner.check(ticket.generation)
@@ -169,7 +174,7 @@ export function createAuthActions(
       resultOf<PublicSession>(async () => {
         const url = new URL(input)
         const allowed = new URL(config.callbackUrl)
-        restorePending()
+        await restorePending()
         const flow = pending
         const code = url.searchParams.get('code')
         if (
@@ -191,15 +196,17 @@ export function createAuthActions(
           throw clientError('invalid-input', 'Invalid account callback')
         }
         owner.check(flow.generation)
-        clearPending()
         const ticket = owner.snapshot()
+        await clearPending()
+        owner.check(ticket.generation)
         const raw = await http.json({
           kind: 'auth',
           path: '/token?grant_type=pkce',
           body: { auth_code: code, code_verifier: flow.verifier },
           signal: ticket.signal
         })
-        owner.accept(raw, flow.generation)
+        await owner.accept(raw, flow.generation)
+        owner.check(flow.generation)
         return owner.getSession()
       })
   }

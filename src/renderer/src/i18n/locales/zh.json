@@ -30926,6 +30926,10 @@
     }
   },
   "projectAssistant": {
+    "requestEnded": "此用户请求已结束。",
+    "sourceNotFoundInHistory": "在可访问的会话记录中找不到此来源。",
+    "serviceUnreachable": "无法连接到服务。",
+    "conversationChanged": "会话已更改。",
     "missingGitDelivery": "上一轮主机未记录 Git 交付信息。请选择本轮的起点。",
     "checkoutBranch": "基准分支",
     "checkoutDefaultBranch": "使用仓库默认分支（HEAD）",

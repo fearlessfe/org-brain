@@ -1,10 +1,9 @@
 import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  restrictWindowsPathSync,
-  writeRestrictedWindowsFile
-} from '../../shared/secure-storage/secure-path-windows-acl'
-import { loadWindowsSecurity } from '../../shared/secure-storage/windows-security-addon'
+  createWindowsCredentialStage,
+  recheckWindowsCredentialDirectory
+} from '../../shared/secure-storage/windows-credential-file-io'
 import type { NativeChatSecretUploadResult } from '../../shared/native-chat-secret'
 
 export function nativeChatSecretDirectory(userDataPath: string): string {
@@ -28,7 +27,7 @@ export async function saveNativeChatSecretFile(
     if (
       !info.isDirectory() ||
       (windows
-        ? 'error' in loadWindowsSecurity() || !restrictWindowsPathSync(directory, true)
+        ? !(await recheckWindowsCredentialDirectory(directory))
         : info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
     ) {
       return { kind: 'failed' }
@@ -38,7 +37,7 @@ export async function saveNativeChatSecretFile(
     const temporaryPath = join(stagingDirectory, 'value')
     if (windows) {
       // Verify the new file's ACL before giving it any secret bytes.
-      if (!writeRestrictedWindowsFile(temporaryPath, '')) {
+      if (!(await createWindowsCredentialStage(temporaryPath, '', true))) {
         return { kind: 'failed' }
       }
     }

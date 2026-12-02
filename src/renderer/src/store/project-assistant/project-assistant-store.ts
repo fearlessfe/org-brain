@@ -53,11 +53,11 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
         set({ session: { kind: 'ready', value: session } })
       }
       if (workspaceActive && resumeExisting && session.kind === 'signed-in') {
-        void catalog.loadProjects()
         if (get().projectId) {
-          void catalog.refreshProject()
-          void catalog.watchProject()
+          void catalog.resumeProject()
           void turns.restoreLatestTurn()
+        } else {
+          void catalog.loadProjects()
         }
         void probeInteractions()
       }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
@@ -11,6 +11,7 @@ export function AssistantMemoryStatus({
   store: ProjectAssistantStore
   state: AssistantState
 }) {
+  const t = useTranslate()
   const { memoryStatus, projectId } = state
   const version = state.context.kind === 'ready' ? state.context.value.version : null
   useEffect(() => {
@@ -30,23 +31,23 @@ export function AssistantMemoryStatus({
     }, 2000)
     return () => clearTimeout(timer)
   }, [store, pending, memoryStatus])
-  let message = translate('projectAssistant.memoryChecking', 'Checking memory index…')
+  let message = t('projectAssistant.memoryChecking', 'Checking memory index…')
   if (
     memoryStatus.kind === 'error' ||
     status?.kind === 'degraded' ||
     status?.cleanup.kind === 'degraded'
   ) {
-    message = translate(
+    message = t(
       'projectAssistant.memoryIndexUnavailable',
       'Memory indexing is unavailable. Saved context is still available.'
     )
   } else if (pending) {
-    message = translate(
+    message = t(
       'projectAssistant.memoryIndexPending',
       'Memory synchronization is pending. Saved context is already available.'
     )
   } else if (status?.kind === 'synced') {
-    message = translate('projectAssistant.memoryIndexSynced', 'Memory index is synchronized.')
+    message = t('projectAssistant.memoryIndexSynced', 'Memory index is synchronized.')
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -61,7 +62,7 @@ export function AssistantMemoryStatus({
           void store.loadMemoryStatus()
         }}
       >
-        {translate('projectAssistant.checkMemoryStatus', 'Check memory status')}
+        {t('projectAssistant.checkMemoryStatus', 'Check memory status')}
       </Button>
     </div>
   )

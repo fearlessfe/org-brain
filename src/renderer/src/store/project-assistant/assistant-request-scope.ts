@@ -1,3 +1,4 @@
+import { assistantErrorMessages } from './assistant-error-messages'
 import type { OperationInput, Result } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import { isActiveTurn, safely } from './assistant-state'
@@ -5,7 +6,7 @@ import { isActiveTurn, safely } from './assistant-state'
 export function createAssistantRequestScope(runtime: AssistantRuntime) {
   const cancelled = {
     kind: 'error',
-    error: { code: 'cancelled', message: 'This user request has ended.', retryable: false }
+    error: { code: 'cancelled', message: assistantErrorMessages.requestEnded, retryable: false }
   } as const
   function current(address: OperationInput<'getUserRequest'>, requireActive = true) {
     const state = runtime.get(),
