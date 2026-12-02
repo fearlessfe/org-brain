@@ -31,10 +31,19 @@ function serviceUrl(value: string | undefined) {
   }
 }
 
+const DEFAULT_WORKSPACE_API_URL = 'https://124.220.176.204'
+const DEFAULT_WORKSPACE_AUTH_URL = 'https://124.220.176.204/auth/v1'
+const DEFAULT_WORKSPACE_AUTH_ANON_KEY = 'jiesheng-public'
+
 export function openWorkspaceService() {
-  const apiUrl = serviceUrl(process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_API_URL)
-  const authUrl = serviceUrl(process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_AUTH_URL)
-  const anonKey = process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_AUTH_ANON_KEY
+  const apiUrl = serviceUrl(
+    process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_API_URL || DEFAULT_WORKSPACE_API_URL
+  )
+  const authUrl = serviceUrl(
+    process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_AUTH_URL || DEFAULT_WORKSPACE_AUTH_URL
+  )
+  const anonKey =
+    process.env.EXPO_PUBLIC_PROJECT_ASSISTANT_AUTH_ANON_KEY || DEFAULT_WORKSPACE_AUTH_ANON_KEY
   if (!apiUrl || !authUrl || !anonKey) {
     return null
   }

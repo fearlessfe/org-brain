@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Orca",
+    "name": "Jiesheng",
     "slug": "orca-mobile",
     "version": "0.0.71",
     "orientation": "default",
@@ -94,9 +94,8 @@
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"
       ],
-      "package": "dev.orca.app",
-      "versionCode": 35,
-      "googleServicesFile": "./google-services.json"
+      "package": "dev.jiesheng.app",
+      "versionCode": 35
     },
     "plugins": [
       "expo-router",
@@ -122,6 +121,7 @@
       "./plugins/android-navigation-bar-theme.js",
       "./plugins/android-device-transfer-rules.js",
       "./plugins/android-retired-app-name.js",
+      "./plugins/android-localized-app-name.js",
       "./plugins/ios-pod-deployment-target-floor.js",
       "./plugins/ios-scene-lifecycle.js",
       "./plugins/ios-bundle-phase-quoted-script-path.js",

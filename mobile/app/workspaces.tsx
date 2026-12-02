@@ -1,4 +1,5 @@
 import { JieshengIntroduction } from '../src/workspaces/JieshengIntroduction'
+import * as Linking from 'expo-linking'
 import { Stack } from 'expo-router'
 import { useEffect, useState } from 'react'
 import {
@@ -53,6 +54,32 @@ export default function WorkspaceRoute() {
     let current = true
     setError('')
     const off = client.bridge.onSessionChanged(setSession)
+    const handleCallback = (url: string) => {
+      if (!url.startsWith('orca://workspaces')) {
+        return
+      }
+      void valueOf(client.acceptAuthCallback(url)).then(
+        (value) => {
+          if (current) {
+            setSession(value)
+            setError('')
+          }
+        },
+        (cause) => {
+          if (current) {
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
+        }
+      )
+    }
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (current && url) {
+          handleCallback(url)
+        }
+      })
+      .catch(() => {})
+    const linkSub = Linking.addEventListener('url', ({ url }) => handleCallback(url))
     void valueOf(client.bridge.getSession({})).then(
       (value) => {
         if (current) {
@@ -67,6 +94,7 @@ export default function WorkspaceRoute() {
     )
     return () => {
       current = false
+      linkSub.remove()
       off()
       client.dispose()
     }
