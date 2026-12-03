@@ -121,7 +121,7 @@ describe('runtime component configuration', () => {
     expect(loadConfig(runtime).backend).toMatchObject({
       model: { kind: 'disabled' },
       realtime: { kind: 'disabled' },
-      limits: { inputTokens: 24000, contextTokens: 12000, outputTokens: 8000, leaseMs: 30000 }
+      limits: { inputTokens: 24000, contextTokens: 12000, outputTokens: 16000, leaseMs: 30000 }
     })
   })
   it.each([
@@ -130,7 +130,7 @@ describe('runtime component configuration', () => {
     { PROJECT_ASSISTANT_MEMORY_URL: 'https://memory.invalid' },
     { PROJECT_ASSISTANT_MEMORY_SEMANTIC_PROTOCOL: 'orca-semantic-v1' },
     { PROJECT_ASSISTANT_REALTIME_PUBLISH_URL: 'https://realtime.invalid/api/broadcast' },
-    { PROJECT_ASSISTANT_OUTPUT_TOKENS: '8001' },
+    { PROJECT_ASSISTANT_OUTPUT_TOKENS: '16001' },
     { PROJECT_ASSISTANT_INPUT_TOKENS: '100', PROJECT_ASSISTANT_CONTEXT_TOKENS: '101' }
   ])('rejects partial components and invalid limits', (component) => {
     expect(() => loadConfig({ ...runtime, ...component })).toThrow('configuration')
@@ -149,7 +149,7 @@ describe('runtime component configuration', () => {
       loadConfig({ ...model, PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS: '8000' }).backend
     ).toMatchObject({
       model: { configuration: { extractionMaxOutputTokens: 8000 } },
-      limits: { outputTokens: 8000 }
+      limits: { outputTokens: 16000 }
     })
     for (const value of ['0', '8001', '1.5', '', 'private-invalid-value']) {
       expect(() =>

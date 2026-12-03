@@ -46,7 +46,7 @@ const BudgetSchema = z
   .object({
     inputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     contextTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    outputTokens: z.number().int().positive().max(8000)
+    outputTokens: z.number().int().positive().max(16_000)
   })
   .strict()
   .refine((budget) => budget.contextTokens <= budget.inputTokens)

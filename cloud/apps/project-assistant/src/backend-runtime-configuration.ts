@@ -11,7 +11,7 @@ const LimitsSchema = z
   .object({
     inputTokens: z.coerce.number().int().min(1).max(200_000).default(24_000),
     contextTokens: z.coerce.number().int().min(1).max(200_000).default(12_000),
-    outputTokens: z.coerce.number().int().min(1).max(8_000).default(8_000),
+    outputTokens: z.coerce.number().int().min(1).max(16_000).default(16_000),
     leaseMs: z.coerce.number().int().min(100).max(300_000).default(30_000),
     modelWindowTokens: z.coerce.number().int().min(4096).max(2_000_000).optional()
   })

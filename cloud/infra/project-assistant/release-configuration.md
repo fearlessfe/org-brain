@@ -32,7 +32,7 @@
 | `PROJECT_ASSISTANT_EXTRACTION_OUTPUT_TOKENS`     | 默认 4000，整数 1–8000；聊天背景提取的独立输出上限，不受正文 output 配置替代                 |
 | `PROJECT_ASSISTANT_INPUT_TOKENS`                 | 默认 24000，1–200000                                                                         |
 | `PROJECT_ASSISTANT_CONTEXT_TOKENS`               | 默认 12000，1–200000，且不超过 input                                                         |
-| `PROJECT_ASSISTANT_OUTPUT_TOKENS`                | 默认 8000，1–8000                                                                            |
+| `PROJECT_ASSISTANT_OUTPUT_TOKENS`                | 默认 16000，1–16000                                                                            |
 | `PROJECT_ASSISTANT_GENERATION_LEASE_MS`          | 默认 30000，100–300000                                                                       |
 | `PROJECT_ASSISTANT_REALTIME_PUBLISH_URL`         | 必填发布 URL；HTTPS，或显式启用内网 HTTP；无凭据、query、fragment                            |
 | `PROJECT_ASSISTANT_REALTIME_SERVICE_ROLE_KEY`    | 机密；仅服务端，1–8192 字符                                                                  |
