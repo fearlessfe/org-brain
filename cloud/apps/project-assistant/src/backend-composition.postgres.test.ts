@@ -316,6 +316,61 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       }
     })
 
+    it('only persists owner-supplied repositories once across chat tool calls', async () => {
+      const { project: workspace } = await project()
+      const rooms = OperationSchemas.listConversations.output.parse(
+        (await fixture.call('listConversations', { projectId: workspace.id })).body
+      )
+      const room = rooms.items.find((item) => item.title === 'General')
+      if (!room) throw new Error('Missing shared room')
+      const roomId = room.id
+      const member = randomUUID()
+      const memberToken = await fixtureToken(fixture.secret, member)
+      await fixture.database.pool.query(
+        "INSERT INTO project_assistant.project_members(project_id, subject, role) VALUES ($1, $2, 'member')",
+        [workspace.id, member]
+      )
+      const ssh = 'git@git.example.org:team/api.git'
+      const https = 'https://git.example.org/team/api.git'
+      async function add(text: string, repositoryUrl: string, token = fixture.token) {
+        fixture.setModelTool('orca_add_workspace_repository', { repositoryUrl })
+        const turn = OperationSchemas.submitTurn.output.parse(
+          (
+            await fixture.call(
+              'submitTurn',
+              {
+                conversationId: roomId,
+                requestId: randomUUID(),
+                mode: { kind: 'chat' },
+                text
+              },
+              token
+            )
+          ).body
+        )
+        expect((await waitForTurn(turn.id)).attempt.state.kind).toBe('completed')
+      }
+      const catalog = async () =>
+        OperationSchemas.listProjects.output
+          .parse(
+            (await fixture.call('listProjects', { includeRepositories: true }, memberToken)).body
+          )
+          .items.find((item) => item.id === workspace.id)
+      await add('把 ' + ssh + ' 加到项目', ssh, memberToken)
+      await add('把 ' + ssh + ' 加到项目', https)
+      expect(await catalog()).toMatchObject({ revision: 1, repositories: [] })
+      await add('把 ' + ssh + ' 加到项目', ssh)
+      await add('也添加 ' + https, https)
+      expect(await catalog()).toMatchObject({
+        revision: 2,
+        repositories: ['ssh://git@git.example.org/team/api.git']
+      })
+      const events = ProjectChangePageSchema.parse(
+        await (await changes(workspace.id, 0, memberToken)).json()
+      )
+      expect(events.items.filter((event) => event.kind === 'project')).toHaveLength(2)
+    })
+
     it('reports adapter capabilities accurately and exposes validated proposal operations', async () => {
       const capabilities = CapabilitiesSchema.parse(
         await (await fetch(`${fixture.base}${API_PREFIX}/capabilities`)).json()

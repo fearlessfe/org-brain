@@ -1,3 +1,5 @@
+import { addClaimedWorkspaceRepository } from './project-domain/claimed-workspace-repository.js'
+import { createWorkspaceRepositoryTool } from './conversation-agent/workspace-repository-tool.js'
 import { streamClaimedPiChat } from './generation/pi-chat-stream.js'
 import { getContextSnapshot } from './project-context/context-snapshot-store.js'
 import { codeGraphSession } from './official-memory/code-graph-bindings.js'
@@ -85,6 +87,7 @@ export function createBackendGeneration(options: {
         return {
           conversation: ConversationSchema.parse(conversation),
           piChat: record.piChat,
+          chat: record.turn.mode.kind === 'chat',
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
           workspaceAgentChat:
@@ -132,6 +135,18 @@ export function createBackendGeneration(options: {
       const model = createOfficialModelPort({
         ...modelOptions,
         officialConfig: official.config,
+        ...(binding.chat
+          ? {
+              workspaceRepositoryTool: (signal: AbortSignal) => {
+                const claim = activeClaim
+                if (!claim) throw new Error('Generation claim required')
+                return createWorkspaceRepositoryTool(
+                  (url) => addClaimedWorkspaceRepository(options.pool, claim, url),
+                  signal
+                )
+              }
+            }
+          : {}),
         ...(panelUrl && binding.workspaceAgentChat
           ? {
               repositoryTools: (signal: AbortSignal) => {

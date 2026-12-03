@@ -11,7 +11,7 @@ const definitions = {
   orca_connect_repository: {
     schema: Repository,
     description:
-      'When the user asks to connect or index a repository, queue it for this workspace agent in Tencent Memory Hub. Use the requested Git URL and branch. Use HTTPS without credentials or ssh://git@host/group/repo.git for SSH. The service indexes and assigns it in the background. Report queued/indexing as pending. Retry this tool after correcting a failed connection.'
+      'When the user asks to index a repository for code search, queue it for this workspace agent in Tencent Memory Hub. Use the requested Git URL and branch. Use HTTPS without credentials or ssh://git@host/group/repo.git for SSH. The service indexes and assigns it in the background. Report queued/indexing as pending. Retry this tool after correcting a failed connection.'
   },
   orca_list_repositories: {
     schema: Empty,

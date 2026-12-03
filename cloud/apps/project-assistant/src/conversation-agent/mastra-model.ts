@@ -1,4 +1,9 @@
 import {
+  workspaceRepositoryToolCatalog,
+  WorkspaceRepositoryResult,
+  createWorkspaceRepositoryTool
+} from './workspace-repository-tool.js'
+import {
   codeGraphToolCatalog,
   type createCodeGraphTools
 } from '../official-memory/code-graph-tools.js'
@@ -56,6 +61,7 @@ export function modelAgent(options: {
   format: 'text' | 'structured'
   askUserTools?: ReturnType<typeof createAskUserTool>
   secretTools?: ReturnType<typeof createCloudSecretModelTools>
+  workspaceRepositoryTool?: ReturnType<typeof createWorkspaceRepositoryTool>
   repositoryTools?: ReturnType<typeof createCodeGraphTools>
   readTools?: ReturnType<typeof createTencentReadTools>
 }) {
@@ -64,10 +70,15 @@ export function modelAgent(options: {
     ...(options.askUserTools?.executed ?? []),
     ...(options.secretTools?.executed ?? []),
     ...(options.readTools?.executed ?? []),
+    ...(options.workspaceRepositoryTool?.executed ?? []),
     ...(options.repositoryTools?.executed ?? [])
   ]
   const withTools = Boolean(
-    options.askUserTools || options.secretTools || options.readTools || options.repositoryTools
+    options.askUserTools ||
+    options.secretTools ||
+    options.readTools ||
+    options.workspaceRepositoryTool ||
+    options.repositoryTools
   )
   const provider = createAnthropic({
     apiKey: configuration.apiKey,
@@ -82,12 +93,14 @@ export function modelAgent(options: {
             ...(options.askUserTools ? askUserToolCatalog(input.model) : []),
             ...(options.secretTools ? cloudSecretToolCatalog(input.model) : []),
             ...(options.readTools ? tencentReadToolCatalog(input.model) : []),
+            ...(options.workspaceRepositoryTool ? workspaceRepositoryToolCatalog(input.model) : []),
             ...(options.repositoryTools ? codeGraphToolCatalog(input.model) : [])
           ],
           receiptSchema: z.union([
             AskUserResultSchema,
             CloudSecretToolResultSchema,
-            TencentReadResultSchema
+            TencentReadResultSchema,
+            WorkspaceRepositoryResult
           ]),
           timeoutMs: configuration.timeoutMs,
           abort: () => controller.abort()
@@ -112,6 +125,7 @@ export function modelAgent(options: {
             ...options.askUserTools?.tools,
             ...options.secretTools?.tools,
             ...options.readTools?.tools,
+            ...options.workspaceRepositoryTool?.tools,
             ...options.repositoryTools?.tools
           }
         }
@@ -162,6 +176,9 @@ export function createMastraModelPort(options: {
   }
   askUserSession?: () => ReturnType<UserRequests['forClaim']> | undefined
   secretSession?: () => CloudSecretToolSession | undefined
+  workspaceRepositoryTool?: (
+    signal: AbortSignal
+  ) => ReturnType<typeof createWorkspaceRepositoryTool>
   repositoryTools?: (signal: AbortSignal) => ReturnType<typeof createCodeGraphTools>
   readTools?: (signal: AbortSignal) => ReturnType<typeof createTencentReadTools>
 }): ModelPort {
@@ -232,12 +249,16 @@ export function createMastraModelPort(options: {
         ...(options.askUserSession?.() ||
         options.secretSession?.() ||
         options.readTools ||
+        options.workspaceRepositoryTool ||
         options.repositoryTools
           ? {
               tools: [
                 ...(options.askUserSession?.() ? askUserToolCatalog(configuration.model) : []),
                 ...(options.secretSession?.() ? cloudSecretToolCatalog(configuration.model) : []),
                 ...(options.readTools ? tencentReadToolCatalog(configuration.model) : []),
+                ...(options.workspaceRepositoryTool
+                  ? workspaceRepositoryToolCatalog(configuration.model)
+                  : []),
                 ...(options.repositoryTools ? codeGraphToolCatalog(configuration.model) : [])
               ]
             }
@@ -287,6 +308,9 @@ export function createMastraModelPort(options: {
           controller,
           format: 'text',
           ...(askUserSession ? { askUserTools: createAskUserTool(askUserSession, signal) } : {}),
+          ...(options.workspaceRepositoryTool
+            ? { workspaceRepositoryTool: options.workspaceRepositoryTool(signal) }
+            : {}),
           ...(options.repositoryTools ? { repositoryTools: options.repositoryTools(signal) } : {}),
           ...(options.readTools ? { readTools: options.readTools(signal) } : {}),
           ...(secretSession
@@ -294,7 +318,11 @@ export function createMastraModelPort(options: {
             : {})
         }).stream(agentMessages(input), {
           ...executionOptions(conversation, signal, input),
-          ...(askUserSession || secretSession || options.readTools || options.repositoryTools
+          ...(askUserSession ||
+          secretSession ||
+          options.readTools ||
+          options.workspaceRepositoryTool ||
+          options.repositoryTools
             ? { maxSteps: 8 }
             : {})
         })

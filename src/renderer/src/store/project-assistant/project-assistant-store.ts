@@ -144,7 +144,12 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     ...catalog,
     ...turns,
     clearError: () => set({ actionError: null }),
-    setActiveTab: (activeTab: AssistantTab) => set({ activeTab }),
+    setActiveTab: (activeTab: AssistantTab) => {
+      set({ activeTab })
+      if (activeTab === 'repositories') {
+        void catalog.loadProjects()
+      }
+    },
     setOpenInspection: (openInspection: AssistantState['openInspection']) =>
       set({ openInspection }),
     setInspectionDraft: (key: string, checks: DeliveryCheckDraft[] | null) => {
