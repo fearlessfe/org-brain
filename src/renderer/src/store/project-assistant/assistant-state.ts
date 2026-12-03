@@ -33,7 +33,7 @@ export type TurnView = {
   savedContextVersion: number | null
   streamError: ApiError | null
 }
-export type AssistantTab = 'chat' | 'context' | 'proposals' | 'plans'
+export type AssistantTab = 'repositories' | 'chat' | 'context' | 'proposals' | 'plans'
 export type DeliveryCheckDraft = { criterion: string; passed: boolean; note: string }
 export type AssistantState = {
   capabilities?: Resource<

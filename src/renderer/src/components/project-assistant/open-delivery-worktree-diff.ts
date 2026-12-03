@@ -1,11 +1,11 @@
-import { canonicalCloneKey, type ReviewGitDelivery } from '@orca-cloud/project-assistant-contract'
+import { matchingClone, repositoryCloneKey } from './repository-clone-identity'
+import type { ReviewGitDelivery } from '@orca-cloud/project-assistant-contract'
 import { normalizeRuntimePathForComparison } from '../../../../shared/file-access/cross-platform-path'
 import {
   getRepoExecutionHostId,
   getRepoSshConnectionId
 } from '../../../../shared/execution-host/execution-host'
 import { getWorktreeHostIdentity } from '../../../../shared/worktree/host-qualified-identity'
-import type { Repo } from '../../../../shared/repository/repo-types'
 import { fetchRuntimeGit } from '@/runtime/source-control/git/runtime-git-sync-client'
 import { branchName } from '@/lib/source-control/branches/branch-name'
 import { resolveReviewRepository } from '@/lib/source-control/review/review-owner'
@@ -53,28 +53,13 @@ export async function resolveDeliveryWorktree(delivery: ReviewGitDelivery, signa
   return repo ? { worktree, repo } : null
 }
 
-export const reviewCloneKey = (repo: Repo) =>
-  JSON.stringify([getRepoExecutionHostId(repo), repo.id])
-
-function matchingClone(repo: Repo, url: string) {
-  const remote = repo.gitRemoteIdentity?.remoteUrl
-  if (!remote) {
-    return false
-  }
-  try {
-    return canonicalCloneKey(remote) === canonicalCloneKey(url)
-  } catch {
-    return false
-  }
-}
-
 function resolveReviewClone(delivery: ReviewGitDelivery, selectedClone?: string) {
   const state = useAppStore.getState()
   const repos = state.repos.filter(
     (repo) =>
       repo.kind !== 'folder' &&
       (selectedClone
-        ? reviewCloneKey(repo) === selectedClone
+        ? repositoryCloneKey(repo) === selectedClone
         : delivery.repositoryUrl && matchingClone(repo, delivery.repositoryUrl))
   )
   if (repos.length !== 1) {

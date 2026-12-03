@@ -8708,6 +8708,9 @@
     "servers": "Servers"
   },
   "projectAssistant": {
+    "repositories": "Repositories",
+    "noRepositories": "No repositories linked to this workspace.",
+    "repositoriesUnavailable": "Update the workspace service to use shared repositories.",
     "signInTitle": "Sign in to Jiesheng",
     "brandSlogan": "Agents remember the story behind your team’s work.",
     "nameOrigin": "Jiesheng means “knotting cords.” The name comes from the Book of Changes (Xici II): “上古结绳而治，后世圣人易之以书契”.",

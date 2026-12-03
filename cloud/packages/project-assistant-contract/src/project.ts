@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ExecutionCheckoutSchema } from './execution.js'
+import { canonicalCloneKey, ExecutionCheckoutSchema, GitRepositorySchema } from './execution.js'
 import {
   ConversationIdSchema,
   PlanIdSchema,
@@ -10,11 +10,19 @@ import {
 } from './identity.js'
 
 export const TitleSchema = z.string().trim().min(1).max(200)
+export const WorkspaceRepositoriesSchema = z
+  .array(GitRepositorySchema.shape.repositoryUrl)
+  .max(100)
+  .refine((urls) => {
+    const valid = urls.filter((url) => URL.canParse(url))
+    return new Set(valid.map(canonicalCloneKey)).size === urls.length
+  }, 'Repository URLs must be unique')
 export const ProjectSchema = z
   .object({
     id: ProjectIdSchema,
     owner: SubjectSchema,
     name: TitleSchema,
+    repositories: WorkspaceRepositoriesSchema.optional(),
     checkout: ExecutionCheckoutSchema.nullish(),
     description: z.string().max(4000),
     status: z.enum(['active', 'archived']),

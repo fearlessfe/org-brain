@@ -1,3 +1,4 @@
+import { listWorkspaceProjects } from '../../../../shared/project-assistant-repositories'
 import {
   isWorkspaceAgentConversation,
   type ConversationId,
@@ -24,13 +25,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       () =>
         readCatalogPage({
           page,
-          list: async (cursor) => {
-            const input = { limit: 50, cursor }
-            const result = await bridge.listProjects({ ...input, includeCheckout: true })
-            return result.kind === 'error' && result.error.code === 'invalid-input'
-              ? bridge.listProjects(input)
-              : result
-          },
+          list: (cursor) =>
+            listWorkspaceProjects(bridge, { limit: 50, cursor, includeCheckout: true }),
           seek: {
             complete: (items) => items.some((item) => item.id === preferred),
             valid: runtime.capture('session')

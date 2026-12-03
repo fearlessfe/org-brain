@@ -44,7 +44,7 @@ export async function listProjects(
   const rows = ProjectRowsSchema.parse(
     (
       await client.query<Record<string, unknown>>(
-        `SELECT ${projectColumns} FROM project_assistant.projects p
+        `SELECT ${projectColumns}${page.includeRepositories ? ', p.repositories' : ''} FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
      WHERE pm.subject = $1 AND pm.status = 'active' AND p.position > $2 AND p.position <= $3
      ORDER BY p.position LIMIT $4`,
@@ -135,7 +135,8 @@ export async function updateProject(
       if (project.owner !== identity.subject) fail('not-found')
       if (project.revision !== command.expectedRevision) fail('version-conflict', project.revision)
       if (
-        (command.change.kind === 'rename' || command.change.kind === 'checkout') &&
+        command.change.kind !== 'restore' &&
+        command.change.kind !== 'archive' &&
         project.status === 'archived'
       )
         fail('project-archived')
@@ -149,12 +150,13 @@ export async function updateProject(
             ? 'active'
             : project.status
       await client.query(
-        'UPDATE project_assistant.projects SET name = $2, status = $3, checkout = $4, revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
+        'UPDATE project_assistant.projects SET name = $2, status = $3, checkout = $4, repositories = COALESCE($5::text[], repositories), revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
         [
           project.id,
           name,
           status,
-          command.change.kind === 'checkout' ? command.change.checkout : project.checkout
+          command.change.kind === 'checkout' ? command.change.checkout : project.checkout,
+          command.change.kind === 'repositories' ? command.change.repositories : null
         ]
       )
       const {
@@ -167,7 +169,11 @@ export async function updateProject(
         projectId: project.id
       })
       const result = ProjectSchema.parse(
-        command.change.kind === 'checkout' ? { ...updated, checkout } : updated
+        command.change.kind === 'repositories'
+          ? { ...updated, checkout, repositories: command.change.repositories }
+          : command.change.kind === 'checkout'
+            ? { ...updated, checkout }
+            : updated
       )
       await recordChange?.({ client, projectId: result.id, kind: 'project' })
       return result

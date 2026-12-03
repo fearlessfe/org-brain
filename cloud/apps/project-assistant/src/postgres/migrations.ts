@@ -211,5 +211,11 @@ export const migrations: readonly Migration[] = [
     name: 'pi-room-queue',
     checksum: '2cb3ead42a7e3c0ea6f54644768233b8a9704af169b72e16ff85ad17dde29d66',
     sql: readFileSync(new URL('./sql/034-pi-room-queue.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 35,
+    name: 'workspace-repositories',
+    checksum: 'bdc1d0398a944807b30564879ad8b33b1f96c367c2ea9034ae6f10dfa9c64479',
+    sql: readFileSync(new URL('./sql/035-workspace-repositories.sql', import.meta.url), 'utf8')
   }
 ]

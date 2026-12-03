@@ -26,7 +26,8 @@ import {
   PageRequestSchema,
   PlanSchema,
   ProjectSchema,
-  TitleSchema
+  TitleSchema,
+  WorkspaceRepositoriesSchema
 } from './project.js'
 import { PlanVersionSchema, SnapshotSchema } from './snapshot.js'
 
@@ -64,7 +65,10 @@ export const OperationSchemas = {
   ...SecretOperationSchemas,
   ...UserRequestOperationSchemas,
   listProjects: {
-    input: PageRequestSchema.extend({ includeCheckout: z.literal(true).optional() }).strict(),
+    input: PageRequestSchema.extend({
+      includeCheckout: z.literal(true).optional(),
+      includeRepositories: z.literal(true).optional()
+    }).strict(),
     output: z
       .object({ items: z.array(ProjectSchema), nextCursor: PageCursorSchema.nullable() })
       .strict()
@@ -86,6 +90,9 @@ export const OperationSchemas = {
       change: z.discriminatedUnion('kind', [
         z
           .object({ kind: z.literal('checkout'), checkout: ExecutionCheckoutSchema.nullable() })
+          .strict(),
+        z
+          .object({ kind: z.literal('repositories'), repositories: WorkspaceRepositoriesSchema })
           .strict(),
         z.object({ kind: z.literal('rename'), name: TitleSchema }).strict(),
         z.object({ kind: z.literal('archive') }).strict(),

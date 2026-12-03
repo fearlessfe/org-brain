@@ -16,7 +16,7 @@ type Fields = {
   candidates?: ExecutionCheckout[]
 }
 const noCandidates: ExecutionCheckout[] = []
-function normalizeRepositoryUrl(raw: string): string {
+export function normalizeRepositoryUrl(raw: string): string {
   return raw.trim().replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2')
 }
 export function ExecutionCheckoutFields({

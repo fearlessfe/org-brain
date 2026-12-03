@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { WorkChoice } from './PlanWorkFields'
-import { reviewCloneKey } from './open-delivery-worktree-diff'
+import { repositoryCloneKey } from './repository-clone-identity'
 
 export function DeliveryReviewClone({
   delivery,
@@ -42,7 +42,7 @@ export function DeliveryReviewClone({
               options={[
                 { value: 'auto', label: t('projectAssistant.autoDeliveryClone', 'Automatic') },
                 ...clones.map((repo) => ({
-                  value: reviewCloneKey(repo),
+                  value: repositoryCloneKey(repo),
                   label: [repo.displayName, repo.path, repo.executionHostId ?? repo.connectionId]
                     .filter(Boolean)
                     .join(' · ')

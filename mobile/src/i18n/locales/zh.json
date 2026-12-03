@@ -8369,6 +8369,9 @@
     "agentBlocked": "已被你所在组织的 Claude 设置阻止"
   },
   "projectAssistant": {
+    "repositories": "仓库",
+    "noRepositories": "这个工作区尚未关联仓库。",
+    "repositoriesUnavailable": "请更新工作区服务以使用共享仓库。",
     "queued": "等待生成…",
     "signInTitle": "登录结绳",
     "brandSlogan": "让 Agent 替团队记住每件事的来龙去脉。",

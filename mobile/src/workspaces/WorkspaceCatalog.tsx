@@ -1,3 +1,4 @@
+import { listWorkspaceProjects } from '../../../src/shared/project-assistant-repositories'
 import { JieshengIntroduction } from './JieshengIntroduction'
 import { useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
@@ -24,7 +25,11 @@ export function WorkspaceCatalog({ bridge, subject }: Props) {
   const t = useMobileTranslation()
   const [id, select] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const page = useWorkspacePage(['workspaces'], (cursor) => bridge.listProjects({ cursor }), 15000)
+  const page = useWorkspacePage(
+    ['workspaces'],
+    (cursor) => listWorkspaceProjects(bridge, { cursor }),
+    15000
+  )
   const action = useWorkspaceAction()
   const projects = page.data?.pages.flatMap((p) => p.items) ?? []
   const selected = projects.find((p) => p.id === id)
@@ -85,7 +90,7 @@ function Workspace({
   back
 }: Props & { project: Project; back: () => void }) {
   const t = useMobileTranslation()
-  const [tab, setTab] = useState<'chat' | 'context' | 'tasks'>('chat')
+  const [tab, setTab] = useState<'chat' | 'context' | 'tasks' | 'repositories'>('chat')
   const [room, setRoom] = useState<Conversation | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [name, setName] = useState('')
@@ -154,6 +159,7 @@ function Workspace({
             onSelect={setTab}
             segments={[
               { value: 'chat', label: t('projectAssistant.conversations', 'Conversations') },
+              { value: 'repositories', label: t('projectAssistant.repositories', 'Repositories') },
               { value: 'context', label: t('projectAssistant.context', 'Context') },
               { value: 'tasks', label: t('projectAssistant.plans', 'Plans') }
             ]}
@@ -206,6 +212,26 @@ function Workspace({
                   </>
                 )}
               </>
+            ) : tab === 'repositories' ? (
+              project.repositories?.length ? (
+                project.repositories.map((url) => (
+                  <Text key={url} selectable style={styles.body}>
+                    {url}
+                  </Text>
+                ))
+              ) : (
+                <Text style={styles.meta}>
+                  {project.repositories
+                    ? t(
+                        'projectAssistant.noRepositories',
+                        'No repositories linked to this workspace.'
+                      )
+                    : t(
+                        'projectAssistant.repositoriesUnavailable',
+                        'Update the workspace service to use shared repositories.'
+                      )}
+                </Text>
+              )
             ) : tab === 'context' ? (
               <WorkspaceContext bridge={bridge} project={project} />
             ) : (

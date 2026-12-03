@@ -293,6 +293,7 @@ export function AssistantWorkspaceHeader({
       {owner && project.checkout !== undefined && project.status === 'active' && (
         <CheckoutDefaultsEditor
           key={project.id + JSON.stringify(project.checkout)}
+          candidates={project.repositories?.map((repositoryUrl) => ({ repositoryUrl }))}
           saved={project.checkout ?? null}
           effective={project.checkout ?? {}}
           title={t('projectAssistant.workspaceCheckout', 'Workspace repository and base branch')}

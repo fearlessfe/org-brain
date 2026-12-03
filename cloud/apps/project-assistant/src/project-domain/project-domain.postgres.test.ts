@@ -121,6 +121,57 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       ).toMatchObject({ kind: 'error', error: { code: 'idempotency-conflict' } })
     })
 
+    it('shares repository locations with active members and preserves concurrent owner edits', async () => {
+      const project = await create('Team repositories')
+      const member = IdentitySchema.parse({ ...other, subject: randomUUID() })
+      await database.pool.query(
+        "INSERT INTO project_assistant.project_members(project_id, subject, role) VALUES ($1, $2, 'member')",
+        [project.id, member.subject]
+      )
+      const repositories = [
+        'https://git.example.org/team/frontend.git',
+        'ssh://git@git.example.org/team/api.git'
+      ]
+      const input = {
+        projectId: project.id,
+        expectedRevision: project.revision,
+        requestId: requestId(),
+        change: { kind: 'repositories' as const, repositories }
+      }
+      ok(await domain.updateProject({ identity, input }))
+      expect(
+        await domain.updateProject({
+          identity,
+          input: {
+            ...input,
+            requestId: requestId(),
+            change: { kind: 'repositories', repositories: [] }
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'version-conflict' } })
+      expect(
+        ok(await domain.listProjects({ identity: member, input: { includeRepositories: true } }))
+          .items
+      ).toMatchObject([{ repositories }])
+      expect(
+        ok(await domain.listProjects({ identity: member, input: {} })).items[0]
+      ).not.toHaveProperty('repositories')
+      expect(
+        await domain.updateProject({
+          identity: member,
+          input: { ...input, requestId: requestId(), expectedRevision: 2 }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+      await database.pool.query(
+        "UPDATE project_assistant.project_members SET status='revoked' WHERE project_id=$1 AND subject=$2",
+        [project.id, member.subject]
+      )
+      expect(
+        ok(await domain.listProjects({ identity: member, input: { includeRepositories: true } }))
+          .items
+      ).toEqual([])
+    })
+
     it('keeps pagination stable through renames, and binds cursors to the authenticated account', async () => {
       const account = IdentitySchema.parse({ ...identity, subject: randomUUID() })
       const projects = []
