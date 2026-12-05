@@ -14458,8 +14458,7 @@
           "keywordLogin": "login",
           "keywordLogout": "logout",
           "keywordSignIn": "sign in",
-          "keywordSignOut": "sign out",
-          "mdmManaged": "Sign-in is required on this device by your organization."
+          "keywordSignOut": "sign out"
         },
         "automations": {
           "showButtonDescription": "Show the Automations shortcut in the sidebar.",

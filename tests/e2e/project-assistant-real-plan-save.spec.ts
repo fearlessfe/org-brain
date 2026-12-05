@@ -68,6 +68,7 @@ for (const scenario of ['new plan', 'revision'] as const) {
     orcaPage: page,
     electronApp
   }, info) => {
+    // The real backend must generate through a failed final write, then generate again on retry.
     test.setTimeout(600_000)
     if (!configPath) {
       throw new Error('Missing plan save fault configuration')

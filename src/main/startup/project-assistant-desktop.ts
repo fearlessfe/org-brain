@@ -2,6 +2,7 @@ import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
 import type { RelayAuthContext } from '../runtime/mobile-cloud-relay/authentication/relay-auth-identity'
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { isTrustedBrowserRenderer } from '../ipc/browser/browser-renderer-trust'
 import { parseClientConfig } from '../project-assistant/client-config'
 import { createProjectAssistantCredentialStore } from '../project-assistant/credential-store'
@@ -9,15 +10,17 @@ import { registerProjectAssistantIpc } from '../project-assistant/ipc-handlers'
 import { createProjectAssistantClient } from '../project-assistant/project-assistant-client'
 import { logStartupMilestone } from './diagnostics/startup-diagnostics'
 
-const EnvironmentSchema = z.object({
-  PROJECT_ASSISTANT_API_URL: z.string().min(1),
-  PROJECT_ASSISTANT_AUTH_URL: z.string().min(1),
-  PROJECT_ASSISTANT_REALTIME_URL: z.string().min(1).optional(),
-  PROJECT_ASSISTANT_AUTH_ANON_KEY: z.string().min(1),
-  PROJECT_ASSISTANT_AUTH_CALLBACK_URL: z.string().min(1),
-  PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK: z.enum(['0', '1']).default('0'),
-  PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000)
-})
+const EnvironmentSchema = lazyZodSchema(() =>
+  z.object({
+    PROJECT_ASSISTANT_API_URL: z.string().min(1),
+    PROJECT_ASSISTANT_AUTH_URL: z.string().min(1),
+    PROJECT_ASSISTANT_REALTIME_URL: z.string().min(1).optional(),
+    PROJECT_ASSISTANT_AUTH_ANON_KEY: z.string().min(1),
+    PROJECT_ASSISTANT_AUTH_CALLBACK_URL: z.string().min(1),
+    PROJECT_ASSISTANT_ALLOW_DEVELOPMENT_LOOPBACK: z.enum(['0', '1']).default('0'),
+    PROJECT_ASSISTANT_CLIENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000)
+  })
+)
 
 function loadDesktopConfiguration() {
   const parsed = EnvironmentSchema.safeParse(process.env)
@@ -40,7 +43,13 @@ function loadDesktopConfiguration() {
   }
 }
 
-const configuration = loadDesktopConfiguration()
+let desktopConfiguration: ReturnType<typeof loadDesktopConfiguration> | undefined
+function getDesktopConfiguration() {
+  if (desktopConfiguration === undefined) {
+    desktopConfiguration = loadDesktopConfiguration()
+  }
+  return desktopConfiguration
+}
 let client: ReturnType<typeof createProjectAssistantClient> | null = null
 let pendingCallback: string | null = null
 let registered = false
@@ -66,6 +75,7 @@ function deliverCallback(url: string): void {
 }
 
 export function captureProjectAssistantAuthCallback(value: string): boolean {
+  const configuration = getDesktopConfiguration()
   if (!configuration || value.length > 8192) {
     return false
   }
@@ -120,6 +130,7 @@ export function registerProjectAssistantDesktop(): void {
     return
   }
   registered = true
+  const configuration = getDesktopConfiguration()
   if (configuration) {
     try {
       credentialStore = createProjectAssistantCredentialStore({

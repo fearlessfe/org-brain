@@ -60,7 +60,8 @@ export function getOrcaCloudAuthConfig(
       ? PRODUCTION_API_BASE_URL
       : null
   const clientId =
-    effectiveEnv.ORCA_CLOUD_CLIENT_ID?.trim() || (packaged && managed ? PRODUCTION_CLIENT_ID : undefined)
+    effectiveEnv.ORCA_CLOUD_CLIENT_ID?.trim() ||
+    (packaged && managed ? PRODUCTION_CLIENT_ID : undefined)
   if (usesWorkspaceAccount(env) || !apiBaseUrl || !clientId) {
     return {
       configured: false,

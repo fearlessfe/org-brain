@@ -1,9 +1,9 @@
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import { colors, spacing, radii, typography } from '../theme/mobile-theme'
-import { themedStyleSheet } from '../theme/themed-styles'
+import { spacing, radii, typography } from '../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 
-export const styles = themedStyleSheet(() => ({
+const workspaceStylesSheet = themedStyleSheet((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bgBase },
   stack: { padding: spacing.lg, gap: spacing.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
@@ -37,6 +37,10 @@ export const styles = themedStyleSheet(() => ({
   group: { gap: spacing.sm }
 }))
 
+export function useWorkspaceStyles() {
+  return useThemedStyles(workspaceStylesSheet)
+}
+
 export function Action({
   label,
   onPress,
@@ -48,6 +52,7 @@ export function Action({
   disabled?: boolean
   primary?: boolean
 }) {
+  const styles = useWorkspaceStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -66,6 +71,7 @@ export function QueryFeedback({
 }: {
   query: { isPending: boolean; error: Error | null; refetch(): unknown }
 }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   if (query.error) {
     return (

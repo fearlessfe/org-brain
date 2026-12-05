@@ -1,21 +1,24 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 
-const ConfigSchema = z
-  .object({
-    apiUrl: z.string().url(),
-    authUrl: z.string().url(),
-    realtimeUrl: z.string().url().optional(),
-    anonKey: z.string().min(1).max(8192),
-    callbackUrl: z.string().url(),
-    serviceKey: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-    allowDevelopmentLoopback: z.boolean().default(false),
-    timeoutMs: z.number().int().min(10).max(120_000).default(15_000)
-  })
-  .strict()
+const ConfigSchema = lazyZodSchema(() =>
+  z
+    .object({
+      apiUrl: z.string().url(),
+      authUrl: z.string().url(),
+      realtimeUrl: z.string().url().optional(),
+      anonKey: z.string().min(1).max(8192),
+      callbackUrl: z.string().url(),
+      serviceKey: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      allowDevelopmentLoopback: z.boolean().default(false),
+      timeoutMs: z.number().int().min(10).max(120_000).default(15_000)
+    })
+    .strict()
+)
 export type ProjectAssistantClientConfig = z.input<typeof ConfigSchema>
 export function parseClientConfig(input: ProjectAssistantClientConfig) {
   const config = ConfigSchema.parse(input)

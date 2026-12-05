@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { NativeChatSecretReceipt } from '../../shared/native-chat-secret'
 import {
   NativeChatSecretLookup,
@@ -12,12 +13,17 @@ import type { CodexAppServerServerRequest } from './app-server/codex-app-server-
 import { CODEX_DYNAMIC_TOOL_CALL_METHOD } from './structured/prompts/codex-server-request-disposition'
 import type { CodexSession } from './structured/session-lifecycle/codex-structured-session-state'
 
+let lookupInputSchema: ReturnType<typeof z.toJSONSchema> | undefined
+let useInputSchema: ReturnType<typeof z.toJSONSchema> | undefined
+
 export const CODEX_SECURE_INPUT_TOOL = {
   type: 'function',
   name: 'orca_request_secret',
   description:
     'Open a secure input form in the current Orca conversation when you need an API key, token, or private key. For a Git account, use gitAccount (host, login and token or password) inferred from the conversation. Ask only for missing account details. Never ask for a storage name. For other credentials use credentialName. Wait for the submission result. Keep credential values out of chat and tool arguments.',
-  inputSchema: z.toJSONSchema(NativeChatSecretLookup)
+  get inputSchema() {
+    return (lookupInputSchema ??= z.toJSONSchema(NativeChatSecretLookup))
+  }
 } as const
 
 export const CODEX_SECRET_USE_TOOL = {
@@ -25,7 +31,9 @@ export const CODEX_SECRET_USE_TOOL = {
   name: 'orca_use_secret',
   description:
     'Use a saved credential by name on the current Orca server. Request user approval for one trusted executable using its absolute path, arguments, and credential delivery method. The program receives the credential on stdin or in the named environment variable. The tool returns only status and credential name. Keep credential values out of all arguments.',
-  inputSchema: z.toJSONSchema(NativeChatSecretUse)
+  get inputSchema() {
+    return (useInputSchema ??= z.toJSONSchema(NativeChatSecretUse))
+  }
 } as const
 
 export const CODEX_SECRET_VIEW_TOOL = {
@@ -33,15 +41,19 @@ export const CODEX_SECRET_VIEW_TOOL = {
   name: 'orca_view_secret',
   description:
     'When the user asks to see a saved credential, open their private viewer. For a Git account, use gitAccount from the conversation or known repository context. Ask about the Git host, login or credential type only when ambiguous. Use credentialName for a known named credential. Never ask the user for an internal name. The user chooses whether to reveal it. The tool returns only status and name.',
-  inputSchema: z.toJSONSchema(NativeChatSecretLookup)
+  get inputSchema() {
+    return (lookupInputSchema ??= z.toJSONSchema(NativeChatSecretLookup))
+  }
 } as const
 
-const ToolCall = z.object({
-  threadId: z.string().min(1),
-  turnId: z.string().min(1),
-  namespace: z.null().optional(),
-  arguments: z.unknown()
-})
+const ToolCall = lazyZodSchema(() =>
+  z.object({
+    threadId: z.string().min(1),
+    turnId: z.string().min(1),
+    namespace: z.null().optional(),
+    arguments: z.unknown()
+  })
+)
 
 type SecretSession = Pick<
   CodexSession,

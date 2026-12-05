@@ -15,7 +15,7 @@ import type {
 import { isActiveTurn, listRoomMessages } from '../../../src/shared/project-assistant-room-turn'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { Action, QueryFeedback, styles } from './WorkspaceControls'
+import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
@@ -30,6 +30,7 @@ export function WorkspaceConversation({
   subject: string
   writable: boolean
 }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const cache = useQueryClient()
   const conversationId = room.id

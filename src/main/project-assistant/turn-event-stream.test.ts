@@ -1,6 +1,5 @@
-import { setTimeout as delay } from 'node:timers/promises'
 import { createProjectAssistantClient } from './project-assistant-client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   WatchTurnSchema,
   type Result,
@@ -146,29 +145,31 @@ describe('project assistant SSE', () => {
   })
   it('delivers a delayed terminal event on one idle connection beyond the request timeout', async () => {
     let connections = 0
+    const release = Promise.withResolvers<void>()
+    const terminal = Promise.withResolvers<Result<TurnEvent>>()
     const f = await fixture(async (_request, response) => {
       connections++
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       response.flushHeaders()
-      await delay(600)
+      await release.promise
       response.end(frame(1, true))
     }, memoryStore(stored()))
     const client = createProjectAssistantClient({
       config: { ...f.config, timeoutMs: 100 },
       credentialStore: memoryStore(stored())
     })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      const result = await new Promise<Result<TurnEvent>>((resolve, reject) => {
-        void client.bridge.watchTurn({ turnId: TURN_ID }, resolve).then((subscription) => {
-          if (subscription.kind === 'error') {
-            reject(subscription.error)
-          }
-        }, reject)
-      })
-      expect(result).toEqual({ kind: 'ok', value: event(1, true) })
+      const subscription = await client.bridge.watchTurn({ turnId: TURN_ID }, terminal.resolve)
+      expect(subscription.kind).toBe('ok')
+      await vi.advanceTimersByTimeAsync(600)
+      release.resolve()
+      expect(await terminal.promise).toEqual({ kind: 'ok', value: event(1, true) })
       expect(connections).toBe(1)
     } finally {
+      release.resolve()
       client.dispose()
+      vi.useRealTimers()
     }
   })
   it('rejects a stream whose cursor belongs to another turn', async () => {
@@ -181,6 +182,7 @@ describe('project assistant SSE', () => {
     })
     expect(result).toMatchObject({ kind: 'error', error: { code: 'service-unavailable' } })
   })
+  // The real stream stays silent for its 30-second idle deadline before reconnecting with the cursor.
   it('replays the same turn from its last cursor after a silent stream stalls', async () => {
     const cursors: unknown[] = []
     let firstClosed = false

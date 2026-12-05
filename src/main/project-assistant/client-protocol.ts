@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import {
   ApiErrorSchema,
   type ApiError,
@@ -8,35 +9,43 @@ import {
 
 export type Parser<T> = { parse(value: unknown): T }
 export type PublicSession = ReturnType<typeof SessionSchema.parse>
-export const UserSchema = z.object({
-  id: z.string().uuid(),
-  email: z.string().email(),
-  is_anonymous: z.literal(false)
-})
-export const TokenResponseSchema = z.object({
-  access_token: z.string().min(1).max(16_384),
-  refresh_token: z.string().min(1).max(16_384),
-  expires_in: z.number().int().positive().max(86_400),
-  token_type: z.literal('bearer'),
-  user: UserSchema
-})
-export const StoredSessionSchema = z
-  .object({
-    accessToken: z.string().min(1).max(16_384),
-    refreshToken: z.string().min(1).max(16_384),
-    expiresAt: z.number().finite().positive(),
-    subject: z.string().uuid(),
-    email: z.string().email()
+export const UserSchema = lazyZodSchema(() =>
+  z.object({
+    id: z.string().uuid(),
+    email: z.string().email(),
+    is_anonymous: z.literal(false)
   })
-  .strict()
+)
+export const TokenResponseSchema = lazyZodSchema(() =>
+  z.object({
+    access_token: z.string().min(1).max(16_384),
+    refresh_token: z.string().min(1).max(16_384),
+    expires_in: z.number().int().positive().max(86_400),
+    token_type: z.literal('bearer'),
+    user: UserSchema
+  })
+)
+export const StoredSessionSchema = lazyZodSchema(() =>
+  z
+    .object({
+      accessToken: z.string().min(1).max(16_384),
+      refreshToken: z.string().min(1).max(16_384),
+      expiresAt: z.number().finite().positive(),
+      subject: z.string().uuid(),
+      email: z.string().email()
+    })
+    .strict()
+)
 export type StoredSession = z.infer<typeof StoredSessionSchema>
-export const PendingAuthSchema = z
-  .object({
-    verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    expiresAt: z.number().finite().positive()
-  })
-  .strict()
+export const PendingAuthSchema = lazyZodSchema(() =>
+  z
+    .object({
+      verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+      state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+      expiresAt: z.number().finite().positive()
+    })
+    .strict()
+)
 export type PendingAuth = z.infer<typeof PendingAuthSchema>
 export type CredentialStore = {
   read(): Promise<StoredSession | null>

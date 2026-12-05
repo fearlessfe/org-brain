@@ -15,8 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ProjectAssistantBridge, SessionSchema } from '@orca-cloud/project-assistant-contract'
 import { TextField } from '../src/components/composer-input/TextField'
 import { useMobileTranslation } from '../src/i18n/use-mobile-translation'
-import { useMobileColorScheme } from '../src/theme/use-mobile-color-scheme'
-import { Action, styles } from '../src/workspaces/WorkspaceControls'
+import { Action, useWorkspaceStyles } from '../src/workspaces/WorkspaceControls'
 import { WorkspaceCatalog } from '../src/workspaces/WorkspaceCatalog'
 import { openWorkspaceService, valueOf } from '../src/workspaces/workspace-service'
 
@@ -36,7 +35,7 @@ function SignedIn({ bridge, subject }: { bridge: ProjectAssistantBridge; subject
 }
 
 export default function WorkspaceRoute() {
-  useMobileColorScheme()
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const [service, setService] = useState<ReturnType<typeof openWorkspaceService>>()
   const [retry, setRetry] = useState(0)

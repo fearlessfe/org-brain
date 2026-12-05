@@ -1,8 +1,9 @@
 import { Text } from 'react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { styles } from './WorkspaceControls'
+import { useWorkspaceStyles } from './WorkspaceControls'
 
 export function JieshengIntroduction() {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   return (
     <>

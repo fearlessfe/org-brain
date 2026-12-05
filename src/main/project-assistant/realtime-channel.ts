@@ -1,24 +1,31 @@
 import WebSocket from 'ws'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { ProjectChangeSchema, type ProjectId } from '@orca-cloud/project-assistant-contract'
 import { clientError } from './client-protocol'
 import type { WorkspaceConnection } from './client-config'
 
-const FrameSchema = z.object({
-  topic: z.string(),
-  event: z.string(),
-  ref: z.string().nullable().optional(),
-  payload: z.unknown()
-})
-const ReplySchema = z.object({
-  status: z.enum(['ok', 'error']),
-  response: z.object({ reason: z.string().optional() }).optional()
-})
-const BroadcastSchema = z.object({
-  type: z.literal('broadcast'),
-  event: z.literal('project-change'),
-  payload: z.unknown()
-})
+const FrameSchema = lazyZodSchema(() =>
+  z.object({
+    topic: z.string(),
+    event: z.string(),
+    ref: z.string().nullable().optional(),
+    payload: z.unknown()
+  })
+)
+const ReplySchema = lazyZodSchema(() =>
+  z.object({
+    status: z.enum(['ok', 'error']),
+    response: z.object({ reason: z.string().optional() }).optional()
+  })
+)
+const BroadcastSchema = lazyZodSchema(() =>
+  z.object({
+    type: z.literal('broadcast'),
+    event: z.literal('project-change'),
+    payload: z.unknown()
+  })
+)
 
 export function openPrivateProjectChannel(input: {
   config: WorkspaceConnection

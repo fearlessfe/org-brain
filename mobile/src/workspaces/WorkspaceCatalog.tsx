@@ -14,7 +14,7 @@ import { MobileSegmentedControl } from '../components/controls/MobileSegmentedCo
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useBackClaim } from '../navigation/use-back-claim'
-import { Action, QueryFeedback, styles } from './WorkspaceControls'
+import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
 import { WorkspaceConversation } from './WorkspaceConversation'
@@ -22,6 +22,7 @@ import { WorkspaceTask } from './WorkspaceTask'
 
 type Props = { bridge: ProjectAssistantBridge; subject: string }
 export function WorkspaceCatalog({ bridge, subject }: Props) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const [id, select] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -89,6 +90,7 @@ function Workspace({
   project,
   back
 }: Props & { project: Project; back: () => void }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const [tab, setTab] = useState<'chat' | 'context' | 'tasks' | 'repositories'>('chat')
   const [room, setRoom] = useState<Conversation | null>(null)
@@ -272,6 +274,7 @@ function WorkspaceContext({
   bridge: ProjectAssistantBridge
   project: Project
 }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const projectId = project.id
   const query = useQuery({

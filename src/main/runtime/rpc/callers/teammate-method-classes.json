@@ -634,6 +634,14 @@
     "terminal.unsubscribe"
   ],
   "refused": [
+    "nativeChatSecret.cancel",
+    "nativeChatSecret.pending",
+    "nativeChatSecret.request",
+    "nativeChatSecret.upload",
+    "nativeChatSecret.use",
+    "nativeChatSecret.useApprove",
+    "nativeChatSecret.view",
+    "nativeChatSecret.viewApprove",
     "bots.composio.removeKey",
     "bots.github.unlink",
     "bots.linear.unlink",

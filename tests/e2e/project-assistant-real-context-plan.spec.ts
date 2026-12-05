@@ -23,6 +23,7 @@ for (const scenario of ['round 1', 'round 2', 'round 3', 'rejected save'] as con
     orcaPage: page,
     electronApp
   }, info) => {
+    // A rejected context write runs plan generation twice; each real backend attempt can take five minutes.
     test.setTimeout(600_000)
     const configPath = process.env.PROJECT_ASSISTANT_E2E_CONTEXT_SAVE_CONFIG
     test.skip(

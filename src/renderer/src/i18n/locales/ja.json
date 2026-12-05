@@ -22964,13 +22964,6 @@
           "retry": "再試行"
         }
       },
-      "orcaAccount": {
-        "server": {
-          "sectionDescription": "{{host}} が Bot の Slack、GitHub、Linear、Webhook に使用する Orca アカウントです。",
-          "unread": "{{host}} の Orca アカウントを読み取れません。{{host}} を更新するか、再接続してください。",
-          "signInThere": "サインインするには、{{host}} で `orca auth login` を実行してください。"
-        }
-      },
       "hostScope": {
         "updateHostToChange": "この設定を変更するには、{{host}} の Orca を更新してください。",
         "updateFailed": "{{host}} の設定を更新できませんでした。"

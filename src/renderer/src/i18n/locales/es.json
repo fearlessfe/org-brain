@@ -23728,13 +23728,6 @@
           "retry": "Reintentar"
         }
       },
-      "orcaAccount": {
-        "server": {
-          "sectionDescription": "La cuenta de Orca con la que se ejecuta {{host}}, para Slack, GitHub, Linear y los webhooks de sus bots.",
-          "unread": "No se puede leer la cuenta de Orca de {{host}}. Actualiza o vuelve a conectar {{host}}.",
-          "signInThere": "Ejecuta `orca auth login` en {{host}} para iniciar sesión allí."
-        }
-      },
       "hostScope": {
         "updateHostToChange": "Actualiza Orca en {{host}} para cambiar este ajuste allí.",
         "updateFailed": "No se pudo actualizar el ajuste en {{host}}."

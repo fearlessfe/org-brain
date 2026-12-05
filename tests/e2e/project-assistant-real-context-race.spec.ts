@@ -22,6 +22,7 @@ for (const round of [1, 2, 3]) {
     orcaPage: page,
     electronApp
   }, info) => {
+    // Two signed-in clients race a context edit against generation, then wait for a second generation to finish.
     test.setTimeout(720_000)
     await signInToProjectAssistant(page)
     const name = `Desktop context race ${round} ${randomUUID().slice(0, 8)}`

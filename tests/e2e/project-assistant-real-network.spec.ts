@@ -21,6 +21,7 @@ for (const mode of ['reset', 'silent'] as const) {
     orcaPage: other,
     electronApp
   }, info) => {
+    // The fault proxy can leave requests hanging until the HTTP deadline and all notification retries expire.
     test.setTimeout(300_000)
     const client = await launchAssistantThroughNetworkProxy(info)
     try {

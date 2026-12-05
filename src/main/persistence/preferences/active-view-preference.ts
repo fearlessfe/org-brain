@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { PersistedUIState } from '../../../shared/orca-profiles/persisted-ui-state-types'
 import { TopLevelViewSchema } from '../../../shared/rpc-contract/client-ui/client-ui-params'
 import { renameFileWithWindowsRetryAsync } from '../../../shared/file-write/windows-retry-file-operations'
@@ -11,7 +12,7 @@ const SAVE_DEBOUNCE_MS = 100
 
 type PersistedActiveView = PersistedUIState['activeView']
 type ActiveViewFile = Pick<PersistedUIState, 'activeView'>
-const ActiveViewFileSchema = z.object({ activeView: TopLevelViewSchema })
+const ActiveViewFileSchema = lazyZodSchema(() => z.object({ activeView: TopLevelViewSchema }))
 
 export function getActiveViewPreferenceFile(dataFile: string): string {
   return join(dirname(dataFile), ACTIVE_VIEW_FILE_NAME)

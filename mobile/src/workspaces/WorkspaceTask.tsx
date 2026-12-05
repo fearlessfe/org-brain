@@ -16,7 +16,7 @@ import { LegacyExecutionAgents } from '@orca-cloud/project-assistant-contract'
 import { MobileSegmentedControl } from '../components/controls/MobileSegmentedControl'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { Action, QueryFeedback, styles } from './WorkspaceControls'
+import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
@@ -33,6 +33,7 @@ export function WorkspaceTask({
   plan: Plan
   subject: string
 }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const { id: planId, currentVersion: version } = plan
   const projectId = project.id
@@ -283,6 +284,7 @@ function ExecutionResult({
   run: OperationOutput<'getPlanExecution'>['runs'][number]
   host: string
 }) {
+  const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   return (
     <View style={styles.group}>

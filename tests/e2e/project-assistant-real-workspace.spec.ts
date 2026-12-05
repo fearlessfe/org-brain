@@ -24,6 +24,7 @@ test('creates a name-only workspace, keeps its memory after rename and isolates 
   orcaPage: page,
   electronApp
 }, info) => {
+  // The remote memory index must synchronize before the rename and isolation checks can proceed.
   test.setTimeout(180_000)
   await signInToProjectAssistant(page)
   const name = `Workspace context ${randomUUID().slice(0, 8)}`

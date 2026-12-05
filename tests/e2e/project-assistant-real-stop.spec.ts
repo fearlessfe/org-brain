@@ -26,6 +26,7 @@ for (const phase of ['extracting', 'streaming'] as const) {
     orcaPage: page,
     electronApp
   }, info) => {
+    // The test waits for the selected generation phase before stopping and runs a new attempt to completion.
     test.setTimeout(600_000)
     const configPath = process.env.PROJECT_ASSISTANT_E2E_TURN_AUDIT_CONFIG
     if (!configPath) {

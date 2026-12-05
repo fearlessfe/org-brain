@@ -2,6 +2,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { parseClientConfig } from './client-config'
 import { createHttpTransport } from './http-transport'
 import { createSessionOwner } from './session-owner'
@@ -11,12 +12,14 @@ import { json, memoryStore, requestJson, stored } from './client-test-fixture'
 import { createProjectAssistantClient } from './project-assistant-client'
 
 export const PROJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-const FrameSchema = z.object({
-  topic: z.string(),
-  event: z.string(),
-  ref: z.string(),
-  payload: z.unknown()
-})
+const FrameSchema = lazyZodSchema(() =>
+  z.object({
+    topic: z.string(),
+    event: z.string(),
+    ref: z.string(),
+    payload: z.unknown()
+  })
+)
 export async function realtimeFixture(input: {
   read(after: number, response: ServerResponse): void | Promise<void>
   joinError?(attempt: number): string | undefined

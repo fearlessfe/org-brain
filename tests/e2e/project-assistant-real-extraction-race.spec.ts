@@ -19,6 +19,7 @@ test('retains a manual edit made during extraction and requires review of the st
   orcaPage: page,
   electronApp
 }, info) => {
+  // The second client must save its edit during extraction, then observe the reviewed proposal after generation.
   test.setTimeout(420_000)
   await signInToProjectAssistant(page)
   const name = `Desktop extraction race ${randomUUID().slice(0, 8)}`

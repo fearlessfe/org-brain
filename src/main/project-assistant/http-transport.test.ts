@@ -1,5 +1,4 @@
-import { setTimeout as delay } from 'node:timers/promises'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fixture } from './client-test-fixture'
 import { createHttpTransport } from './http-transport'
 import { parseClientConfig } from './client-config'
@@ -59,24 +58,27 @@ describe('project assistant HTTP deadlines', () => {
     })
     const http = createHttpTransport(parseClientConfig({ ...f.config, timeoutMs: 100 }))
     const controller = new AbortController()
-    const response = await http.open({ kind: 'api', path: '/events', signal: controller.signal })
-    const body = response.text()
-    let settled = false
-    void body.then(
-      () => {
-        settled = true
-      },
-      () => {
-        settled = true
-      }
-    )
-    const aborted = expect(body).rejects.toThrow()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      await delay(500)
+      const response = await http.open({ kind: 'api', path: '/events', signal: controller.signal })
+      const body = response.text()
+      let settled = false
+      void body.then(
+        () => {
+          settled = true
+        },
+        () => {
+          settled = true
+        }
+      )
+      const aborted = expect(body).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(500)
       expect(settled).toBe(false)
-    } finally {
       controller.abort()
       await aborted
+    } finally {
+      controller.abort()
+      vi.useRealTimers()
     }
   })
 })

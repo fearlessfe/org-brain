@@ -79,16 +79,12 @@ export function AppRailAccountMenu({
   const label = account ? t('appRail.account', 'Account') : settingsLabel
 
   const confirmSignOut = async (): Promise<void> => {
-    if (signingOut) {
+    if (signingOut || !store) {
       return
     }
     setSigningOut(true)
-    try {
-      await store?.auth.signOut()
-      setSignOutOpen(false)
-    } finally {
-      setSigningOut(false)
-    }
+    await store.auth.signOut().finally(() => setSigningOut(false))
+    setSignOutOpen(false)
   }
 
   // The avatar has no tile behind it: its fill strengthens on hover, and open/active add a ring.

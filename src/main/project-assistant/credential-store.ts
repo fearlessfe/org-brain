@@ -1,17 +1,20 @@
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { guardedSafeStorage } from '../host/safe-storage-availability'
 import { inCredentialFileOrder, stageCredentialFile } from '../credentials/credential-file-io'
 import { StoredSessionSchema, PendingAuthSchema, type CredentialStore } from './client-protocol'
 
-const EnvelopeSchema = z
-  .object({
-    version: z.literal(1),
-    serviceKey: z.string().regex(/^[a-f0-9]{64}$/),
-    ciphertext: z.string().min(1)
-  })
-  .strict()
+const EnvelopeSchema = lazyZodSchema(() =>
+  z
+    .object({
+      version: z.literal(1),
+      serviceKey: z.string().regex(/^[a-f0-9]{64}$/),
+      ciphertext: z.string().min(1)
+    })
+    .strict()
+)
 export function createProjectAssistantCredentialStore(input: {
   userDataPath: string
   serviceKey: string

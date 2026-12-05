@@ -21,6 +21,7 @@ for (const mode of ['reset', 'silent'] as const) {
     orcaPage: observer,
     electronApp
   }, info) => {
+    // A silent stream exhausts its idle retries while a second client waits for the real turn to finish.
     test.setTimeout(360_000)
     const client = await launchAssistantThroughNetworkProxy(info)
     try {
