@@ -19,7 +19,8 @@ export function createProjectSubscription(
 ) {
   const { bridge, get, set } = runtime
   let projectWatcher = 0
-  return async () => {
+  const cursors = new Map<string, number>()
+  return async function watch(recover = true): Promise<void> {
     const projectId = get().projectId
     if (!projectId) {
       return
@@ -27,7 +28,15 @@ export function createProjectSubscription(
     runtime.close('project')
     const ticket = ++projectWatcher
     const valid = runtime.capture()
-    let sequence = 0
+    const { selectedProject, session } = get()
+    const key =
+      session.kind === 'ready' && session.value.kind === 'signed-in'
+        ? `${session.value.subject}/${projectId}`
+        : null
+    let sequence = Math.max(
+      selectedProject?.id === projectId ? (selectedProject.changeSequence ?? 0) : 0,
+      key ? (cursors.get(key) ?? 0) : 0
+    )
     const pending = new Set<ProjectChange['kind']>()
     let replaying = true
     let refreshing = false
@@ -41,6 +50,7 @@ export function createProjectSubscription(
         while (current() && pending.size) {
           const changes = new Set(pending)
           pending.clear()
+          const refreshedThrough = sequence
           await Promise.all([
             changes.has('project') && refreshers.loadProjects(),
             changes.has('project') && refreshers.loadExecutionHosts(),
@@ -52,18 +62,44 @@ export function createProjectSubscription(
             changes.has('turn') && refreshers.loadMessages(),
             changes.has('turn') && refreshers.loadMemoryStatus()
           ])
+          if (current() && key) {
+            cursors.set(key, refreshedThrough)
+          }
         }
       } finally {
         refreshing = false
       }
     }
+    const reload = async () => {
+      if (key) {
+        cursors.delete(key)
+      }
+      await refreshers.loadProjects()
+      if (!current()) {
+        return
+      }
+      await Promise.all([
+        watch(false),
+        refreshers.loadContext(),
+        refreshers.loadConversations(),
+        refreshers.loadProposals(),
+        refreshers.loadPlans(),
+        refreshers.loadMessages(),
+        refreshers.loadMemoryStatus(),
+        refreshers.loadExecutionHosts(),
+        refreshers.loadReviews()
+      ])
+    }
     const result = await safely(() =>
-      bridge.watchProject({ projectId, after: 0 }, (event) => {
+      bridge.watchProject({ projectId, after: sequence }, (event) => {
         if (!current()) {
           return
         }
         if (event.kind === 'error') {
           set({ subscriptionError: event.error })
+          if (recover && event.error.code === 'cursor-expired') {
+            void reload()
+          }
           if (event.error.code === 'not-found') {
             void refreshers.loadContext()
           }
@@ -87,8 +123,12 @@ export function createProjectSubscription(
       return
     }
     if (result.kind === 'error') {
+      if (recover && result.error.code === 'cursor-expired') {
+        return reload()
+      }
       set({ subscriptionError: result.error })
     } else {
+      set({ subscriptionError: null })
       runtime.retain('project', result.value.unsubscribe)
     }
     replaying = false

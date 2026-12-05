@@ -27,6 +27,7 @@ export const ProjectSchema = z
     description: z.string().max(4000),
     status: z.enum(['active', 'archived']),
     revision: VersionSchema.min(1),
+    changeSequence: z.number().int().nonnegative().safe().optional(),
     contextVersion: VersionSchema,
     updatedAt: TimestampSchema
   })

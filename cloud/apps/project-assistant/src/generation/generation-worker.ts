@@ -5,7 +5,7 @@ import type { GenerationDomain } from './generation-domain.js'
 import type { createGenerationRunner } from './generation-runner.js'
 
 export function createGenerationWorker(options: {
-  pool: { query(sql: string): Promise<{ rows: unknown[] }> }
+  pool: { query(sql: string, values: unknown[]): Promise<{ rows: unknown[] }> }
   domain: Pick<GenerationDomain, 'recoverExpired'>
   run: ReturnType<typeof createGenerationRunner>
   piChatEnabled?: boolean
@@ -30,31 +30,45 @@ export function createGenerationWorker(options: {
       .max(16)
       .parse(options.concurrency ?? 4)
     const running = new Map<string, Promise<void>>()
+    const runningCli = new Map<string, Promise<void>>()
     let failed = false
     try {
       while (!signal.aborted) {
         if (failed) throw new Error('Generation worker unavailable')
         const recovered = await options.domain.recoverExpired()
         if (recovered.kind === 'error') throw new Error('Generation recovery unavailable')
-        const rows = z.array(z.object({ turnId: TurnIdSchema, subject: z.string().uuid() })).parse(
-          (
-            await options.pool.query(
-              `SELECT "turnId",subject FROM (
-                 SELECT DISTINCT ON (h.requested_by) h.turn_id AS "turnId", h.requested_by AS subject, h.created_at
-                   FROM project_assistant.room_generation_heads h
+        const rows = z
+          .array(
+            z.object({ turnId: TurnIdSchema, subject: z.string().uuid(), roomCli: z.boolean() })
+          )
+          .parse(
+            (
+              await options.pool.query(
+                `SELECT "turnId",subject,"roomCli" FROM (
+                 SELECT DISTINCT ON (h.requested_by, (t.room_cli IS NOT NULL)) h.turn_id AS "turnId", h.requested_by AS subject, (t.room_cli IS NOT NULL) AS "roomCli", h.created_at
+                   FROM project_assistant.generation_heads_v2 h
+                   JOIN project_assistant.turns t ON t.id=h.turn_id
                    JOIN project_assistant.visible_room_members member
                      ON member.conversation_id=h.conversation_id AND member.subject=h.requested_by
                    JOIN project_assistant.projects p ON p.id=member.project_id
                   WHERE h.state='queued' AND p.status='active' ${options.piChatEnabled ? '' : 'AND NOT h.pi_chat'}
-                  ORDER BY h.requested_by,h.created_at,h.turn_id
-               ) queued ORDER BY created_at,"turnId" LIMIT 100`
-            )
-          ).rows
-        )
+                    AND ((t.room_cli IS NULL AND $1 AND h.requested_by <> ALL($2::uuid[]))
+                      OR (t.room_cli IS NOT NULL AND $3 AND h.requested_by <> ALL($4::uuid[])))
+                  ORDER BY h.requested_by,(t.room_cli IS NOT NULL),h.created_at,h.turn_id
+               ) queued ORDER BY created_at,"turnId" LIMIT 100`,
+                [
+                  running.size < concurrency,
+                  [...running.keys()],
+                  runningCli.size < concurrency,
+                  [...runningCli.keys()]
+                ]
+              )
+            ).rows
+          )
         for (const row of rows) {
           if (signal.aborted) break
-          if (running.size >= concurrency) break
-          if (running.has(row.subject)) continue
+          const lane = row.roomCli ? runningCli : running
+          if (lane.size >= concurrency || lane.has(row.subject)) continue
           const identity = IdentitySchema.parse({
             kind: 'project-assistant-user',
             issuer,
@@ -66,10 +80,10 @@ export function createGenerationWorker(options: {
             } catch {
               failed = true
             } finally {
-              running.delete(row.subject)
+              lane.delete(row.subject)
             }
           })
-          running.set(row.subject, task)
+          lane.set(row.subject, task)
         }
         try {
           await delay(pollMs, undefined, { signal })
@@ -79,7 +93,7 @@ export function createGenerationWorker(options: {
       }
     } finally {
       local.abort()
-      await Promise.allSettled(running.values())
+      await Promise.allSettled([...running.values(), ...runningCli.values()])
     }
   }
 }

@@ -26,7 +26,7 @@ const worker = z.object({ workerId: id }).strict()
 const hostAction = z.discriminatedUnion('kind', [
   worker
     .extend({
-      kind: z.enum(['room-result', 'room-progress']),
+      kind: z.literal('room-result'),
       runId: id,
       answer: z.string().min(1).max(48000)
     })
@@ -35,7 +35,8 @@ const hostAction = z.discriminatedUnion('kind', [
     .extend({
       kind: z.literal('poll'),
       capabilities: HostCapabilitiesSchema.optional(),
-      roomAgents: z.array(RoomCliAgentSchema).max(3).optional()
+      roomAgents: z.array(RoomCliAgentSchema).max(3).optional(),
+      roomStageAgents: z.array(RoomCliAgentSchema).max(3).optional()
     })
     .strict(),
   worker
@@ -96,19 +97,20 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
         if (project.owner !== owner.subject) fail('not-found')
         const bind = await client.query(
           `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
-      room_agents=CASE WHEN $3 THEN $5::text[] ELSE room_agents END, capabilities=CASE WHEN $3 THEN $4::jsonb ELSE capabilities END
+      room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END, room_stage_agents=CASE WHEN $3 THEN $5::text[] ELSE room_stage_agents END, capabilities=CASE WHEN $3 THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
           [
             digest,
             action.workerId,
             action.kind === 'poll',
             action.kind === 'poll' ? (action.capabilities ?? null) : null,
-            action.kind === 'poll' ? (action.roomAgents ?? null) : null
+            action.kind === 'poll' ? (action.roomStageAgents ?? null) : null
           ]
         )
         if (!bind.rowCount) fail('not-found')
         if (action.kind === 'poll') {
-          const activeRoom = action.roomAgents && (await pollRoomCli(client, h.id, token, true))
+          const activeRoom =
+            action.roomStageAgents && (await pollRoomCli(client, h.id, token, true))
           if (activeRoom) return { job: activeRoom }
           // A stale attempt never occupies the head of this host's queue.
           const rows = await client.query(
@@ -120,7 +122,9 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             [h.id]
           )
           if (!rows.rows[0])
-            return { job: action.roomAgents ? await pollRoomCli(client, h.id, token, false) : null }
+            return {
+              job: action.roomStageAgents ? await pollRoomCli(client, h.id, token, false) : null
+            }
           const r = runRow.parse(rows.rows[0])
           if (
             (r.rework_start && !action.capabilities?.rework) ||

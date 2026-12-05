@@ -8,6 +8,8 @@ import type { Resource } from '@/store/project-assistant/assistant-state'
 
 function localErrorMessage(t: Translate, message: string): string {
   switch (message) {
+    case assistantErrorMessages.invalidCliStages:
+      return t('projectAssistant.invalidCliStages', message)
     case assistantErrorMessages.requestEnded:
       return t('projectAssistant.requestEnded', message)
     case assistantErrorMessages.sourceNotFoundInHistory:

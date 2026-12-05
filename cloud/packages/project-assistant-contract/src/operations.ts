@@ -1,4 +1,4 @@
-import { ProjectExecutionOperations } from './execution.js'
+import { ProjectExecutionOperations, RoomCliIntentSchema } from './execution.js'
 import { ContributionReviewOperations } from './contribution-review.js'
 import { PlanWorkOperations } from './plan-work.js'
 import { z } from 'zod'
@@ -47,6 +47,7 @@ export const SubmitTurnSchema = z
       .max(48_000)
       .refine((text) => text.trim().length > 0, 'Message is empty'),
     mode: TurnModeSchema,
+    roomCli: RoomCliIntentSchema.optional(),
     secretInteractions: z.literal(1).optional(),
     userInteractions: z.literal(1).optional()
   })
@@ -67,6 +68,7 @@ export const OperationSchemas = {
   listProjects: {
     input: PageRequestSchema.extend({
       includeCheckout: z.literal(true).optional(),
+      includeChangeSequence: z.literal(true).optional(),
       includeRepositories: z.literal(true).optional()
     }).strict(),
     output: z

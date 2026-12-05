@@ -24,6 +24,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./execution": {
+      "types": "./dist/execution.d.ts",
+      "default": "./dist/execution.js"
+    },
+    "./plan-work": {
+      "types": "./dist/plan-work.d.ts",
+      "default": "./dist/plan-work.js"
     }
   }
 }

@@ -5,6 +5,7 @@ import { createOfficialMemoryControlRoutes } from './official-memory/control-rou
 import {
   API_PREFIX,
   CapabilitiesSchema,
+  ERROR_HTTP_STATUS,
   CONTRACT_VERSION
 } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
@@ -39,6 +40,14 @@ export function createApp(backend?: ProjectAssistantBackend) {
   if (backend) {
     app.route('/', executionContextMcp(backend.executionContext))
     app.route('/', executionContextMcp(backend.roomCliContext, '/room-cli/mcp'))
+    app.post(API_PREFIX + '/room-cli/start', async (c) => {
+      c.header('Cache-Control', 'no-store')
+      const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('authorization') ?? '')?.[1]
+      if (!token) return c.body(null, 401)
+      const result = await backend.roomCliContext.start(token)
+      if (result.kind === 'error') return c.body(null, ERROR_HTTP_STATUS[result.error.code])
+      return c.json(result.value)
+    })
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     if (backend.officialControl)
       app.route(

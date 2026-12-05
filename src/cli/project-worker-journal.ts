@@ -31,7 +31,9 @@ export const planJobSchema = z.object({
 })
 export const jobSchema = z.union([
   planJobSchema.extend({ room: z.undefined().optional() }),
-  planJobSchema.pick({ runId: true, contextToken: true }).extend({ room: z.literal(true) })
+  planJobSchema
+    .pick({ runId: true, contextToken: true })
+    .extend({ room: z.literal(true), roomProtocol: z.literal(2) })
 ])
 export const deliverableSchema = z
   .object({

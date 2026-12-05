@@ -32,7 +32,7 @@ export async function claimTurn(input: {
   if (record.turn.attempt.state.kind !== 'queued') fail('attempt-conflict')
   if (record.piChat && !input.hooks.piChatEnabled) fail('unsupported-capability')
   const head = await input.client.query(
-    'SELECT 1 FROM project_assistant.room_generation_heads WHERE conversation_id=$1 AND turn_id=$2',
+    'SELECT 1 FROM project_assistant.generation_heads_v2 WHERE conversation_id=$1 AND turn_id=$2',
     [record.turn.conversationId, record.turn.id]
   )
   if (!head.rowCount) fail('active-turn')

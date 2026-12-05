@@ -44,7 +44,8 @@ export async function listProjects(
   const rows = ProjectRowsSchema.parse(
     (
       await client.query<Record<string, unknown>>(
-        `SELECT ${projectColumns}${page.includeRepositories ? ', p.repositories' : ''} FROM project_assistant.projects p
+        `SELECT ${projectColumns}${page.includeRepositories ? ', p.repositories' : ''}
+         ${page.includeChangeSequence ? ', COALESCE((SELECT sequence FROM project_assistant.project_change_counters WHERE project_id=p.id),0)::float8 AS "changeSequence"' : ''} FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
      WHERE pm.subject = $1 AND pm.status = 'active' AND p.position > $2 AND p.position <= $3
      ORDER BY p.position LIMIT $4`,

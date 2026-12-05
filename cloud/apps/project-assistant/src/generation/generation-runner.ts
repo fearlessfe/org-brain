@@ -55,8 +55,8 @@ export function createGenerationRunner(options: {
       }
     })()
     async function failure(error: ApiError) {
-      await options.domain.fail({ claim, error })
-      return { kind: 'error', error } as const
+      const saved = await options.domain.fail({ claim, error })
+      return saved.kind === 'error' ? saved : ({ kind: 'error', error } as const)
     }
     try {
       const prepared = await options.prepare({ claim, signal })

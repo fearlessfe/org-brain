@@ -1,3 +1,4 @@
+import { createRoomStageNotifications } from './generation/room-stage-notifications.js'
 import { createRoomCliContext } from './project-domain/room-cli-runs.js'
 import { createProjectExecution } from './project-domain/project-execution.js'
 import { createContributionDraftWorker } from './project-domain/contribution-draft-worker.js'
@@ -141,13 +142,16 @@ export function createProjectAssistantBackend(options: {
   const workers: Array<{
     name:
       | 'contribution-drafts'
+      | 'room-stage-notifications'
       | 'generation'
       | 'publisher'
       | 'conversation-checkpoints'
       | 'code-graph-bindings'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
+  const stages = createRoomStageNotifications(pool)
   const runTurn = createBackendGeneration({
+    waitForReceipt: stages.wait,
     pool,
     domain: generation,
     config,
@@ -175,6 +179,7 @@ export function createProjectAssistantBackend(options: {
       })
     })
   if (config.model.kind === 'enabled') {
+    workers.push({ name: 'room-stage-notifications', run: stages.listen })
     if (panelUrl && officialServices && config.officialMemory)
       workers.push({
         name: 'code-graph-bindings',

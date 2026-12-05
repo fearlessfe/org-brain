@@ -26,7 +26,12 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
         readCatalogPage({
           page,
           list: (cursor) =>
-            listWorkspaceProjects(bridge, { limit: 50, cursor, includeCheckout: true }),
+            listWorkspaceProjects(bridge, {
+              limit: 50,
+              cursor,
+              includeCheckout: true,
+              includeChangeSequence: true
+            }),
           seek: {
             complete: (items) => items.some((item) => item.id === preferred),
             valid: runtime.capture('session')
@@ -237,6 +242,13 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       actionError: null,
       subscriptionError: null
     })
+    if (!selectedProject) {
+      const current = runtime.capture()
+      await loadProjects()
+      if (!current()) {
+        return
+      }
+    }
     await Promise.all([refreshProject(), watchProject()])
   }
   const selectConversation = async (conversationId: ConversationId) => {

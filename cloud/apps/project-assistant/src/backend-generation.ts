@@ -1,5 +1,4 @@
 import { streamRoomCli } from './project-domain/room-cli-runs.js'
-import { parseRoomCliRequest } from '@orca-cloud/project-assistant-contract'
 import { addClaimedWorkspaceRepository } from './project-domain/claimed-workspace-repository.js'
 import { createWorkspaceRepositoryTool } from './conversation-agent/workspace-repository-tool.js'
 import { streamClaimedPiChat } from './generation/pi-chat-stream.js'
@@ -51,6 +50,7 @@ import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/crede
 type EnabledBackend = Extract<BackendConfig, { kind: 'enabled' }>
 export function createBackendGeneration(options: {
   pool: Pool
+  waitForReceipt: (id: string, signal: AbortSignal) => Promise<void>
   domain: GenerationDomain
   config: EnabledBackend
   transport?: typeof fetch
@@ -89,6 +89,7 @@ export function createBackendGeneration(options: {
         return {
           conversation: ConversationSchema.parse(conversation),
           piChat: record.piChat,
+          roomCli: record.roomCli,
           chat: record.turn.mode.kind === 'chat',
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
@@ -187,7 +188,20 @@ export function createBackendGeneration(options: {
       const assembler = createContextSnapshotPort({
         conversation,
         secretInteractions: binding.secretInteractions && Boolean(options.secrets),
-        model,
+        model: binding.roomCli
+          ? {
+              async countTokens({ input }) {
+                // Local CLIs receive excerpted context. Bound the source snapshot without a provider call.
+                return {
+                  kind: 'ok',
+                  value: {
+                    tokens: Buffer.byteLength(JSON.stringify(input)),
+                    counterVersion: 'room-cli-utf8-upper-bound-v1'
+                  }
+                }
+              }
+            }
+          : model,
         readProject: (input) =>
           domainTransaction(options.pool, (client) => requireProject({ ...input, client })),
         readCompletedTurns: (input) =>
@@ -208,8 +222,17 @@ export function createBackendGeneration(options: {
         model: {
           ...model,
           stream: (request) => {
-            if (binding.chat && parseRoomCliRequest(request.snapshot.currentMessage.text))
-              return streamRoomCli(options.pool, request.snapshot, request.signal)
+            if (binding.roomCli) {
+              if (!activeClaim) fail('attempt-conflict')
+              return streamRoomCli(
+                options.pool,
+                activeClaim,
+                binding.roomCli,
+                request.snapshot,
+                request.signal,
+                options.waitForReceipt
+              )
+            }
             if (!binding.piChat) return model.stream(request)
             if (!activeClaim || !options.config.piChatDirectory) fail('unsupported-capability')
             return streamClaimedPiChat({
@@ -229,14 +252,15 @@ export function createBackendGeneration(options: {
             askUserSession = binding.userInteractions
               ? options.userRequests?.forClaim(claim)
               : undefined
-            memoryBinding = await ensureTencentBinding({
-              pool: options.pool,
-              config: official.config,
-              services: official.services,
-              claim,
-              conversationId: conversation.id,
-              signal
-            })
+            if (!binding.roomCli)
+              memoryBinding = await ensureTencentBinding({
+                pool: options.pool,
+                config: official.config,
+                services: official.services,
+                claim,
+                conversationId: conversation.id,
+                signal
+              })
             secretSession = binding.secretInteractions
               ? options.secrets?.forClaim(claim)
               : undefined
@@ -325,11 +349,7 @@ export function createBackendGeneration(options: {
                 }
               })
             const initial = await readSource()
-            if (
-              !initial.extracted &&
-              binding.chat &&
-              parseRoomCliRequest(initial.currentMessage.text)
-            ) {
+            if (!initial.extracted && binding.roomCli) {
               const result = await options.domain.commit({
                 claim,
                 change: { kind: 'extraction-complete', expectedVersion: initial.context.version }

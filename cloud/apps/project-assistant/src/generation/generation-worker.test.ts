@@ -10,10 +10,12 @@ it('allows another subject to run while one waits and aborts in-flight work on s
       fields: [],
       rows: [
         {
+          roomCli: false,
           turnId: '10000000-0000-4000-8000-000000000001',
           subject: '20000000-0000-4000-8000-000000000001'
         },
         {
+          roomCli: false,
           turnId: '10000000-0000-4000-8000-000000000002',
           subject: '20000000-0000-4000-8000-000000000002'
         }
@@ -58,10 +60,12 @@ it('aborts other pending turns when a worker fails instead of waiting for human 
     query: async () => ({
       rows: [
         {
+          roomCli: false,
           turnId: '10000000-0000-4000-8000-000000000001',
           subject: '20000000-0000-4000-8000-000000000001'
         },
         {
+          roomCli: false,
           turnId: '10000000-0000-4000-8000-000000000002',
           subject: '20000000-0000-4000-8000-000000000002'
         }

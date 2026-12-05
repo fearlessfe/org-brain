@@ -92,7 +92,7 @@ export async function listMessages(
   const head =
     page.includeActiveTurn &&
     (await client.query<{ turn_id: string }>(
-      'SELECT turn_id FROM project_assistant.room_generation_heads WHERE conversation_id=$1',
+      'SELECT turn_id FROM project_assistant.generation_heads_v2 WHERE conversation_id=$1',
       [page.conversationId]
     ))
   const items = rows.slice(0, page.limit)

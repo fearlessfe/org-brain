@@ -182,23 +182,42 @@ export const RoomCliStagesSchema = z
   .min(1)
   .max(8)
 
+export const RoomCliIntentSchema = z
+  .object({
+    version: z.literal(2),
+    host: z.string().trim().min(1).max(160).optional(),
+    stages: RoomCliStagesSchema
+  })
+  .strict()
+export type RoomCliIntent = z.infer<typeof RoomCliIntentSchema>
+
 // Only an explicit invocation in the current user's message starts a CLI.
 export function parseRoomCliRequest(text: string) {
+  const lines = text.trim().split(/\r?\n/)
+  const host = /^@host\s+(.+)$/i.exec(lines[0] ?? '')
+  if (host) lines.shift()
+  if (!/^@(codex|kimi|agy)\b/i.test(lines[0] ?? '')) return null
+  return parseStageLines(lines, host?.[1]?.trim())
+}
+
+export function suggestRoomCliRequest(text: string) {
   const lines = text.trim().split(/\r?\n/)
   const host = /^@host\s+(.+)$/i.exec(lines[0] ?? '')
   if (host) lines.shift()
   const message = lines.join('\n')
   const natural =
     /^(?:请(?:帮我)?|帮我|我想)?(?:调用|使用|用|让)\s*(?=(?:codex|kimi|agy)\b)|^(?:please\s+)?(?:use|run)\s+(?=(?:codex|kimi|agy)\b)/i
-  const directives = natural.test(message)
-    ? ('@' + message.replace(natural, ''))
-        .replace(
-          /[,，；;]\s*(?:(?:然后|再|最后|then)\s*)?(?:(?:调用|使用|用|让)\s*)?(?=(?:codex|kimi|agy)\b)/gi,
-          '\n@'
-        )
-        .split('\n')
-    : lines
-  if (!/^@(codex|kimi|agy)\b/i.test(directives[0] ?? '')) return null
+  if (!natural.test(message)) return null
+  const directives = ('@' + message.replace(natural, ''))
+    .replace(
+      /[,，；;]\s*(?:(?:然后|再|最后|then)\s*)?(?:(?:调用|使用|用|让)\s*)?(?=(?:codex|kimi|agy)\b)/gi,
+      '\n@'
+    )
+    .split('\n')
+  return parseStageLines(directives, host?.[1]?.trim())
+}
+
+function parseStageLines(directives: string[], host?: string) {
   const stages: z.infer<typeof RoomCliStagesSchema> = []
   for (const line of directives) {
     const directive = /^@(codex|kimi|agy)\b\s*(.*)$/i.exec(line)
@@ -213,5 +232,5 @@ export function parseRoomCliRequest(text: string) {
       previous.instruction += '\n' + line
     }
   }
-  return { host: host?.[1]?.trim(), stages }
+  return { host, stages }
 }

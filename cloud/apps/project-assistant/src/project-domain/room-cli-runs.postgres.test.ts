@@ -24,6 +24,15 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         OperationSchemas.pairExecutionHost.output.parse(
           (await f.call('pairExecutionHost', { projectId: project.id, label })).body
         )
+      const catalog = await f.call('listProjects', { includeChangeSequence: true })
+      const listed = OperationSchemas.listProjects.output
+        .parse(catalog.body)
+        .items.find((p) => p.id === project.id)
+      const head = await f.database.pool.query(
+        'SELECT sequence::float8 FROM project_assistant.project_change_counters WHERE project_id=$1',
+        [project.id]
+      )
+      expect(listed?.changeSequence).toBe(head.rows[0]?.sequence)
       const host = await pair('repo')
       const other = await pair('other')
       const workerId = randomUUID()
@@ -33,7 +42,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
           body: JSON.stringify(body)
         })
-      const poll = { kind: 'poll', workerId, roomAgents: ['codex', 'kimi', 'agy'] }
+      const poll = { kind: 'poll', workerId, roomStageAgents: ['codex', 'kimi', 'agy'] }
       await post(host.endpoint, host.token, poll)
       const turn = OperationSchemas.submitTurn.output.parse(
         (
@@ -41,10 +50,29 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             requestId: randomUUID(),
             conversationId: room.id,
             mode: { kind: 'chat' },
-            text: '@host repo\n请用 Codex 出方案，Kimi 执行，agy review'
+            roomCli: {
+              version: 2,
+              host: 'repo',
+              stages: [
+                { agent: 'codex', instruction: '出方案' },
+                { agent: 'kimi', instruction: '执行' },
+                { agent: 'agy', instruction: 'review' }
+              ]
+            },
+            text: '@host repo\n@codex 出方案\n@kimi 执行\n@agy review'
           })
         ).body
       )
+      const legacyHeads = await f.database.applicationPool.query(
+        'SELECT turn_id FROM project_assistant.room_generation_heads WHERE turn_id=$1',
+        [turn.id]
+      )
+      expect(legacyHeads.rows).toEqual([])
+      const approved = await f.database.applicationPool.query(
+        'SELECT room_cli_authorizer FROM project_assistant.generation_attempts WHERE id=$1',
+        [turn.attempt.id]
+      )
+      expect(approved.rows[0]?.room_cli_authorizer).toBe(f.subject)
       const job = async () => (await (await post(host.endpoint, host.token, poll)).json()).job
       await expect.poll(job, { timeout: 20000 }).toMatchObject({ room: true })
       const claim = await job()
@@ -56,12 +84,56 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           method: 'tools/call',
           params: { name: 'get_task_context', arguments: {} }
         })
+      const start = (token: string) => post(API_PREFIX + '/room-cli/start', token, {})
+      expect((await (await start(claim.contextToken)).json()).stage).toEqual({
+        agent: 'codex',
+        instruction: '出方案'
+      })
+      expect(f.requests.some((request) => request.path.endsWith('/count_tokens'))).toBe(false)
+      const bindings = await f.database.pool.query(
+        'SELECT 1 FROM project_assistant.tencent_proxy_workspaces WHERE project_id=$1',
+        [project.id]
+      )
+      expect(bindings.rowCount).toBe(0)
+      const chat = OperationSchemas.createConversation.output.parse(
+        (
+          await f.call('createConversation', {
+            projectId: project.id,
+            title: 'Cloud chat',
+            requestId: randomUUID()
+          })
+        ).body
+      )
+      const question = '使用 Codex 和 Kimi 有什么区别？'
+      const implicit = await f.call('submitTurn', {
+        conversationId: chat.id,
+        requestId: randomUUID(),
+        mode: { kind: 'chat' },
+        text: question,
+        roomCli: { version: 2, stages: [{ agent: 'codex', instruction: '和 Kimi 有什么区别？' }] }
+      })
+      expect(implicit.status).toBe(400)
+      const cloudTurn = OperationSchemas.submitTurn.output.parse(
+        (
+          await f.call('submitTurn', {
+            conversationId: chat.id,
+            requestId: randomUUID(),
+            mode: { kind: 'chat' },
+            text: question
+          })
+        ).body
+      )
+      await expect
+        .poll(
+          async () =>
+            OperationSchemas.getTurn.output.parse(
+              (await f.call('getTurn', { turnId: cloudTurn.id })).body
+            ).attempt.state.kind,
+          { timeout: 15000 }
+        )
+        .toBe('completed')
       const receipt = await (await context()).json()
-      expect(JSON.parse(receipt.result.content[0].text).stages).toEqual([
-        { agent: 'codex', instruction: '出方案' },
-        { agent: 'kimi', instruction: '执行' },
-        { agent: 'agy', instruction: 'review' }
-      ])
+      expect(JSON.parse(receipt.result.content[0].text).index).toBe(0)
       expect(
         (
           await post(other.endpoint, other.token, {
@@ -72,6 +144,20 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           })
         ).status
       ).toBe(404)
+      const complete = {
+        kind: 'room-result',
+        workerId,
+        runId: claim.runId,
+        answer: 'First stage receipt'
+      }
+      expect((await post(host.endpoint, host.token, complete)).status).toBe(200)
+      expect((await post(host.endpoint, host.token, complete)).status).toBe(200)
+      const nextJob = async () => {
+        const next = await job()
+        return next?.runId !== claim.runId ? next : null
+      }
+      await expect.poll(nextJob, { timeout: 15000 }).toMatchObject({ roomProtocol: 2 })
+      const second = await nextJob()
       expect(
         (
           await f.call('cancelTurn', {
@@ -83,8 +169,46 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       ).toBe(200)
       expect(await job()).toBeNull()
       expect((await context()).status).toBe(401)
+      expect((await start(second.contextToken)).ok).toBe(false)
+      const retry = await f.call('retryTurn', {
+        turnId: turn.id,
+        expectedAttemptId: turn.attempt.id,
+        requestId: randomUUID()
+      })
+      expect(retry.status).toBe(200)
+      await expect.poll(job, { timeout: 15000 }).toMatchObject({ roomProtocol: 2 })
+      const resumed = await job()
+      const assignment = await (await start(resumed.contextToken)).json()
+      expect(assignment).toMatchObject({
+        index: 1,
+        stage: { agent: 'kimi' },
+        previousStages: ['### codex\n\nFirst stage receipt']
+      })
+      expect(
+        (
+          await post(host.endpoint, host.token, {
+            kind: 'fail',
+            workerId,
+            runId: resumed.runId,
+            evidence: 'x'.repeat(900)
+          })
+        ).status
+      ).toBe(200)
+      const state = async () =>
+        OperationSchemas.getTurn.output.parse((await f.call('getTurn', { turnId: turn.id })).body)
+          .attempt.state
+      await expect
+        .poll(state, { timeout: 15000 })
+        .toMatchObject({ kind: 'failed', error: { message: 'x'.repeat(512) } })
+      const stored = await f.database.pool.query(
+        'SELECT phase,answer FROM project_assistant.room_cli_stages WHERE turn_id=$1 ORDER BY stage_index',
+        [turn.id]
+      )
+      expect(stored.rows).toContainEqual({ phase: 'complete', answer: 'First stage receipt' })
+      expect(stored.rows.filter((r) => r.phase === 'complete')).toHaveLength(1)
     } finally {
       await f.close()
     }
-  }
+  },
+  60000
 )

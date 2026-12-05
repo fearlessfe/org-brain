@@ -1,4 +1,4 @@
-import { runRoomCliStages, serveRoomContextStdio } from './project-room-cli'
+import { runRoomCliStage, serveRoomContextStdio } from './project-room-cli'
 import { once } from 'node:events'
 import { dirname, join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -70,16 +70,17 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     if (job.room) {
       session = await openExecutionMcpSession(connection)
       try {
-        const answer = await runRoomCliStages(cwd, journal, connection, session.endpoint)
+        const answer = await runRoomCliStage(cwd, journal, connection, session.endpoint)
         await writeJournal(join(journal, 'result.json'), { kind: 'room-result', answer }, false)
       } catch (error) {
-        failure = error instanceof Error ? error.message.slice(0, 3500) : 'CLI stage failed.'
+        failure = error instanceof Error ? error.message : 'CLI stage failed.'
         if (
           failure.includes(connection.token) ||
           failure.includes(new URL(session.endpoint).pathname.slice(1))
         ) {
           failure = 'CLI stage failed.'
         }
+        failure = failure.slice(0, 512) || 'CLI stage failed.'
         throw error
       }
       return

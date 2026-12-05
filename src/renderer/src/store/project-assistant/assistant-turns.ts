@@ -2,6 +2,10 @@ import { assistantErrorMessages } from './assistant-error-messages'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import {
   isWorkspaceAgentConversation,
+  parseRoomCliRequest,
+  suggestRoomCliRequest,
+  RoomCliIntentSchema,
+  supportsRoomCli,
   type ApiError,
   type OperationInput,
   type Turn
@@ -148,6 +152,39 @@ export function createAssistantTurns(
             }
           } as const
         }
+        const request = input.mode.kind === 'chat' ? parseRoomCliRequest(input.text) : null
+        // V1 infers execution from plain text on the server.
+        const capabilities = get().capabilities
+        const mayInferCli =
+          capabilities?.kind !== 'ready' ||
+          (capabilities.value.model.kind === 'supported' &&
+            capabilities.value.model.revision.endsWith(':room-cli-v1'))
+        const ambiguousLegacyChat =
+          input.mode.kind === 'chat' && mayInferCli && suggestRoomCliRequest(input.text)
+        const cli = request ? RoomCliIntentSchema.safeParse({ ...request, version: 2 }) : null
+        if (
+          ambiguousLegacyChat ||
+          (request && (capabilities?.kind !== 'ready' || !supportsRoomCli(capabilities.value)))
+        ) {
+          return {
+            kind: 'error',
+            error: {
+              code: 'unsupported-capability',
+              message: assistantErrorMessages.featureUnavailable,
+              retryable: false
+            }
+          } as const
+        }
+        if (cli && !cli.success) {
+          return {
+            kind: 'error',
+            error: {
+              code: 'invalid-input',
+              message: assistantErrorMessages.invalidCliStages,
+              retryable: false
+            }
+          } as const
+        }
         const capability = get().secretCapability
         const userCapability = get().userRequestCapability
         const enabled = cloudChat && capability?.kind === 'ready' && capability.value.input
@@ -155,6 +192,7 @@ export function createAssistantTurns(
           conversationId: input.conversationId,
           requestId: input.requestId,
           text: input.text,
+          ...(cli?.success ? { roomCli: cli.data } : {}),
           mode: input.mode,
           ...(enabled ? { secretInteractions: 1 } : {}),
           ...(input.mode.kind === 'chat' &&

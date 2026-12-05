@@ -32707,6 +32707,8 @@
     }
   },
   "projectAssistant": {
+    "runOnPairedHost": "Run on paired host",
+    "invalidCliStages": "Use 1–8 CLI stages and give each stage an instruction of up to 12,000 characters.",
     "repositories": "Repositories",
     "sharedRepositories": "Workspace repositories",
     "noRepositories": "No repositories linked to this workspace.",

@@ -1,12 +1,14 @@
-// Packaged CLI processes cannot resolve @orca-cloud/project-assistant-contract; main build bundles it here.
+// Packaged CLI processes use this bundled subset of the service contract.
 export {
   canonicalCloneKey,
-  DeliveryReviewUrlSchema,
   ExecutionAgentSchema,
   RoomCliStagesSchema,
-  GitDeliverySchema,
   ReworkStartSchema,
   type ExecutionCheckout,
-  type GitDelivery,
   type ReworkStart
-} from '@orca-cloud/project-assistant-contract'
+} from '@orca-cloud/project-assistant-contract/execution'
+export {
+  DeliveryReviewUrlSchema,
+  GitDeliverySchema,
+  type GitDelivery
+} from '@orca-cloud/project-assistant-contract/plan-work'

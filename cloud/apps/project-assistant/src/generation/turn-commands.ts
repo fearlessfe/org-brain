@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
   AttemptIdSchema,
+  parseRoomCliRequest,
+  RoomCliIntentSchema,
   OperationSchemas,
   TurnIdSchema,
   TurnSchema,
@@ -70,6 +72,19 @@ export async function submitTurn(
         conversationId: input.conversationId,
         write: true
       })
+      if (input.roomCli) {
+        if (project.owner !== identity.subject) fail('not-found')
+        const intent = RoomCliIntentSchema.safeParse({
+          ...parseRoomCliRequest(input.text),
+          version: 2
+        })
+        if (
+          input.mode.kind !== 'chat' ||
+          !intent.success ||
+          JSON.stringify(intent.data) !== JSON.stringify(input.roomCli)
+        )
+          fail('invalid-input')
+      }
       await hooks.validatePlanMode?.({ client, identity, projectId: project.id, mode: input.mode })
       const piChat = Boolean(hooks.piChatEnabled) && input.mode.kind === 'chat' && !workspaceAgent
       await assertConversationIdle(client, input.conversationId, piChat)
@@ -77,8 +92,8 @@ export async function submitTurn(
         attemptId = AttemptIdSchema.parse(randomUUID())
       const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
       await client.query(
-        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions,pi_chat)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions,pi_chat,room_cli)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           turnId,
           project.id,
@@ -90,12 +105,13 @@ export async function submitTurn(
           attemptId,
           input.secretInteractions === 1 && input.mode.kind === 'chat',
           input.userInteractions === 1 && input.mode.kind === 'chat',
-          piChat
+          piChat,
+          input.roomCli ?? null
         ]
       )
       await client.query(
-        `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,1,'{"kind":"queued"}')`,
-        [attemptId, turnId]
+        `INSERT INTO project_assistant.generation_attempts(id,turn_id,room_cli_authorizer,number,state) VALUES($1,$2,$3,1,'{"kind":"queued"}')`,
+        [attemptId, turnId, input.roomCli ? identity.subject : null]
       )
       const message = await appendUserMessage({
         client,
@@ -134,12 +150,17 @@ export async function attemptCommand(
       await authorizeTurn({ client, identity, turnId: input.turnId })
     },
     execute: async () => {
-      const { record } = await authorizeTurn({
+      const { record, project } = await authorizeTurn({
         client,
         identity,
         turnId: input.turnId,
         write: true
       })
+      if (
+        record.roomCli &&
+        (project.owner !== identity.subject || record.turn.requestedBy !== identity.subject)
+      )
+        fail('not-found')
       if (record.turn.attempt.id !== input.expectedAttemptId) fail('attempt-conflict')
       if (operation === 'cancelTurn') {
         if (isActive(record.turn.attempt.state))
@@ -153,8 +174,13 @@ export async function attemptCommand(
         await assertConversationIdle(client, record.turn.conversationId)
         const id = AttemptIdSchema.parse(randomUUID())
         await client.query(
-          `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,state) VALUES($1,$2,$3,'{"kind":"queued"}')`,
-          [id, input.turnId, record.turn.attempt.number + 1]
+          `INSERT INTO project_assistant.generation_attempts(id,turn_id,number,room_cli_authorizer,state) VALUES($1,$2,$3,$4,'{"kind":"queued"}')`,
+          [
+            id,
+            input.turnId,
+            record.turn.attempt.number + 1,
+            record.roomCli ? identity.subject : null
+          ]
         )
         await client.query(
           'UPDATE project_assistant.turns SET current_attempt_id=$2,active=true WHERE id=$1',

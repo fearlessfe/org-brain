@@ -1,8 +1,9 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { requireClaim } from '../generation/generation-claims.js'
-import { requireConversation } from '../project-domain/project-access.js'
+import { fail } from '../project-domain/domain-error.js'
+import type { ConversationId } from '@orca-cloud/project-assistant-contract'
 import type { GenerationClaim } from '../ports/generation.js'
 import type { OfficialMemoryConfiguration } from './configuration.js'
 import type { OfficialServiceClient } from './service-client.js'
@@ -21,25 +22,27 @@ export async function ensureTencentBinding(options: {
   config: OfficialMemoryConfiguration
   services: OfficialServiceClient
   claim: GenerationClaim
-  conversationId: Parameters<typeof requireConversation>[0]['conversationId']
+  conversationId: ConversationId
   signal: AbortSignal
 }): Promise<TencentBinding> {
-  return domainTransaction(options.pool, async (client) => {
-    const { project } = await requireClaim(client, options.claim)
-    await requireConversation({
-      client,
-      identity: options.claim.identity,
-      conversationId: options.conversationId,
-      write: true
-    })
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-      `tencent-proxy:${project.id}`
-    ])
-    for (const subject of [...new Set([project.owner, options.claim.identity.subject])].sort()) {
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        `tencent-user:${subject}`
-      ])
+  const authorize = async (client: PoolClient) => {
+    const { project, record } = await requireClaim(client, options.claim)
+    if (record.turn.conversationId !== options.conversationId) fail('not-found')
+    return project
+  }
+  const project = await domainTransaction(options.pool, authorize)
+  const client = await options.pool.connect()
+  let discard = true
+  try {
+    // Session locks serialize remote creation across instances without locking the project row.
+    const subjects = [...new Set([project.owner, options.claim.identity.subject])].sort()
+    for (const key of [
+      `tencent-proxy:${project.id}`,
+      ...subjects.map((s) => `tencent-user:${s}`)
+    ]) {
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [key])
     }
+    options.signal.throwIfAborted()
     const owner = await provisionUser({ ...options, client, subject: project.owner })
     const user =
       options.claim.identity.subject === project.owner
@@ -75,23 +78,6 @@ export async function ensureTencentBinding(options: {
         })
       )
       workspace = { team_id: team.team_id, agent_id: agent.agent_id }
-      await client.query(
-        'INSERT INTO project_assistant.tencent_proxy_workspaces(project_id,team_id,agent_id) VALUES($1,$2,$3)',
-        [project.id, workspace.team_id, workspace.agent_id]
-      )
-    }
-    if (user.userId !== owner.userId) {
-      await options.services.request(
-        'core',
-        '/v3/meta/team-member/add',
-        {
-          team_id: workspace.team_id,
-          user_id: user.userId,
-          role: 'member',
-          status: 'active'
-        },
-        { signal: options.signal, userKey: owner.userKey }
-      )
     }
     const savedTask = await client.query<Record<string, unknown>>(
       'SELECT task_id FROM project_assistant.tencent_proxy_tasks WHERE conversation_id=$1',
@@ -116,11 +102,37 @@ export async function ensureTencentBinding(options: {
         })
       )
       taskId = task.task_id
+    }
+    await client.query('BEGIN')
+    const current = await authorize(client)
+    if (current.owner !== project.owner) fail('not-found')
+    if (!saved.rowCount)
+      await client.query(
+        'INSERT INTO project_assistant.tencent_proxy_workspaces(project_id,team_id,agent_id) VALUES($1,$2,$3)',
+        [project.id, workspace.team_id, workspace.agent_id]
+      )
+    if (!savedTask.rowCount)
       await client.query(
         'INSERT INTO project_assistant.tencent_proxy_tasks(conversation_id,task_id) VALUES($1,$2)',
         [options.conversationId, taskId]
       )
+    // Granting remote membership must serialize with revocation.
+    if (user.userId !== owner.userId) {
+      await options.services.request(
+        'core',
+        '/v3/meta/team-member/add',
+        {
+          team_id: workspace.team_id,
+          user_id: user.userId,
+          role: 'member',
+          status: 'active'
+        },
+        { signal: options.signal, userKey: owner.userKey }
+      )
     }
+    await client.query('COMMIT')
+    await client.query('SELECT pg_advisory_unlock_all()')
+    discard = false
     return {
       userKey: user.userKey,
       teamId: workspace.team_id,
@@ -128,5 +140,7 @@ export async function ensureTencentBinding(options: {
       taskId,
       conversationId: options.conversationId
     }
-  })
+  } finally {
+    client.release(discard)
+  }
 }

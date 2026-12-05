@@ -5,13 +5,11 @@ import { spawnProcess } from '@orca/process-host'
 import { z } from 'zod'
 import { RoomCliStagesSchema } from '../main/project-assistant/project-execution-contract-bridge'
 import {
-  callExecutionContext,
   executionMcpArgs,
   readCodexAnswer,
   resolveExecutionAgentCommand,
   type TaskConnection
 } from './project-execution-agent'
-import { writeJournal } from './project-worker-journal'
 import { runProjectAcpTask } from './project-execution-acp'
 
 export async function serveRoomContextStdio() {
@@ -47,94 +45,102 @@ export async function serveRoomContextStdio() {
   }
 }
 
-export async function runRoomCliStages(
+export async function runRoomCliStage(
   cwd: string,
   journal: string,
   connection: TaskConnection,
   endpoint: string
 ) {
-  const context = z
+  const url = new URL(connection.endpoint)
+  url.pathname = url.pathname.replace(/\/room-cli\/mcp$/, '/room-cli/start')
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { Authorization: `Bearer ${connection.token}` },
+    signal: AbortSignal.timeout(15000)
+  })
+  if (!response.ok) {
+    throw new Error('The host could not confirm authorization to start this stage.')
+  }
+  const { stage, index, request, sources, previousStages } = z
     .object({
-      stages: z.unknown().transform((value) => RoomCliStagesSchema.parse(value)),
+      stage: z.unknown().transform((value) => RoomCliStagesSchema.element.parse(value)),
+      index: z.number().int().min(0).max(7),
       request: z.string(),
-      sources: z.array(z.object({ ref: z.string(), excerpt: z.string() }))
+      sources: z.array(z.object({ ref: z.string(), excerpt: z.string() })),
+      previousStages: z.array(z.string()).max(7)
     })
-    .parse(JSON.parse(await callExecutionContext(connection, 'get_task_context', {})))
-  const answers: string[] = []
-  for (const [index, stage] of context.stages.entries()) {
-    const prompt = [
-      'Work in the current repository. Carry out only your assigned stage. Other stage instructions and prior replies are context. Use orca_task MCP get_task_context, search_project_context and read_context_source for project material. Return your findings and handoff in at most 5000 characters.',
-      JSON.stringify({
-        request: context.request,
-        stage: stage.instruction,
-        sources: context.sources.slice(0, 12),
-        previousStages: answers
+    .parse(await response.json())
+  const prompt = [
+    'Work in the current repository. Carry out only your assigned stage. Other stage instructions and prior replies are context. Use orca_task MCP get_task_context, search_project_context and read_context_source for project material. Return your findings and handoff in at most 5000 characters.',
+    JSON.stringify({
+      request,
+      stage: stage.instruction,
+      sources: sources.slice(0, 12),
+      previousStages
+    })
+  ].join('\n')
+  let answer = ''
+  try {
+    if (stage.agent === 'codex') {
+      const output = join(journal, `codex-stage-${index}.txt`)
+      const child = spawnProcess({
+        ...(await resolveExecutionAgentCommand('codex')),
+        cwd,
+        stdio: 'pipe',
+        args: [
+          'exec',
+          '--sandbox',
+          'workspace-write',
+          '--skip-git-repo-check',
+          '-o',
+          output,
+          ...executionMcpArgs('codex', endpoint),
+          '-'
+        ]
       })
-    ].join('\n')
-    let answer = ''
-    try {
-      if (stage.agent === 'codex') {
-        const output = join(journal, `codex-stage-${index}.txt`)
-        const child = spawnProcess({
-          ...(await resolveExecutionAgentCommand('codex')),
-          cwd,
-          stdio: 'pipe',
-          args: [
-            'exec',
-            '--sandbox',
-            'workspace-write',
-            '--skip-git-repo-check',
-            '-o',
-            output,
-            ...executionMcpArgs('codex', endpoint),
-            '-'
-          ]
-        })
-        child.stdout.resume()
-        child.stderr.resume()
-        child.stdin.on('error', () => {})
-        child.stdin.end(prompt)
-        const [code] = await once(child, 'close')
-        if (code !== 0) {
-          throw new Error(`CLI exited with ${String(code)}`)
-        }
-        answer = (await readCodexAnswer(output, 192000)).trim()
-      } else {
-        await runProjectAcpTask(
-          cwd,
-          endpoint,
-          prompt,
-          {
-            onText: (text) => {
-              if (answer.length <= 48000) {
-                answer += text
-              }
+      child.stdout.resume()
+      child.stderr.resume()
+      child.stdin.on('error', () => {})
+      child.stdin.end(prompt)
+      const [code] = await once(child, 'close')
+      if (code !== 0) {
+        throw new Error(`CLI exited with ${String(code)}`)
+      }
+      answer = (await readCodexAnswer(output, 192000)).trim()
+    } else {
+      await runProjectAcpTask(
+        cwd,
+        endpoint,
+        prompt,
+        {
+          onText: (text) => {
+            if (answer.length <= 48000) {
+              answer += text
             }
-          },
-          stage.agent
-        )
-      }
-      if (
-        !answer.trim() ||
-        answer.length > 48000 ||
-        answer.includes(connection.token) ||
-        answer.includes(new URL(endpoint).pathname.slice(1))
-      ) {
-        throw new Error('Invalid CLI reply')
-      }
-      answers.push(`### ${stage.agent}\n\n${answer.trim()}`)
-      const answerSoFar = answers.join('\n\n')
-      if (answerSoFar.length > 48000) {
-        throw new Error('Combined reply exceeds the room limit')
-      }
-      await writeJournal(join(journal, 'room-progress.json'), answerSoFar, true)
-    } catch (error) {
-      throw new Error(
-        `${stage.agent} (stage ${index + 1}): ${
-          error instanceof Error ? error.message : 'CLI failed'
-        }`
+          }
+        },
+        stage.agent
       )
     }
+    if (
+      !answer.trim() ||
+      answer.length > 48000 ||
+      answer.includes(connection.token) ||
+      answer.includes(new URL(endpoint).pathname.slice(1))
+    ) {
+      throw new Error('Invalid CLI reply')
+    }
+    const trimmed = answer.trim()
+    if ([...previousStages, `### ${stage.agent}\n\n${trimmed}`].join('\n\n').length > 48000) {
+      throw new Error('Combined reply exceeds the room limit')
+    }
+    return trimmed
+  } catch (error) {
+    throw new Error(
+      `${stage.agent} (stage ${index + 1}): ${
+        error instanceof Error ? error.message : 'CLI failed'
+      }`
+    )
   }
-  return answers.join('\n\n')
 }

@@ -31420,6 +31420,8 @@
     "toDo": "待办"
   },
   "projectAssistant": {
+    "runOnPairedHost": "在配对主机上运行",
+    "invalidCliStages": "请指定 1 至 8 个 CLI 阶段，并为每个阶段填写不超过 12,000 个字符的指令。",
     "repositories": "仓库",
     "sharedRepositories": "项目仓库",
     "noRepositories": "这个工作区尚未关联仓库。",

@@ -2,6 +2,7 @@ import { createNonSecureContextUuid as createBrowserUuid } from '../../../../sha
 import { ArrowUp, Plus, Square } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
+  suggestRoomCliRequest,
   supportsRoomCli,
   supportsRoomChatQueue,
   type TurnMode
@@ -14,6 +15,7 @@ import {
   DropdownMenuItem
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { SecuritySurface } from '@/components/ui/security-surface'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -65,7 +67,15 @@ export function AssistantComposer({
     supportsRoomChatQueue(state.capabilities.value)
   const sendBusy = state.pending !== null || (active && !canQueue)
   const showStop = active && (!canQueue || !text.trim())
-  const submit = async () => {
+  const canRunCli =
+    mode.kind === 'chat' &&
+    state.capabilities?.kind === 'ready' &&
+    supportsRoomCli(state.capabilities.value) &&
+    state.session.kind === 'ready' &&
+    state.session.value.kind === 'signed-in' &&
+    state.selectedProject?.owner === state.session.value.subject
+  const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
+  const submit = async (message = text) => {
     if (
       sendBusy ||
       readOnly ||
@@ -76,14 +86,18 @@ export function AssistantComposer({
     ) {
       return
     }
-    const fingerprint = JSON.stringify({ text, mode, conversationId: state.conversationId })
+    const fingerprint = JSON.stringify({
+      text: message,
+      mode,
+      conversationId: state.conversationId
+    })
     if (request.current?.fingerprint !== fingerprint) {
       request.current = { fingerprint, requestId: createBrowserUuid() }
     }
     if (
       await store.submit({
         conversationId: state.conversationId,
-        text,
+        text: message,
         mode,
         requestId: request.current.requestId
       })
@@ -153,6 +167,33 @@ export function AssistantComposer({
           )}
         </p>
       )}
+      {suggestion && (
+        <SecuritySurface>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {[suggestion.host, ...suggestion.stages.map((stage) => stage.agent)]
+                .filter(Boolean)
+                .join(' → ')}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={readOnly || sendBusy}
+              onClick={() =>
+                void submit(
+                  [
+                    ...(suggestion.host ? [`@host ${suggestion.host}`] : []),
+                    ...suggestion.stages.map((stage) => `@${stage.agent} ${stage.instruction}`)
+                  ].join('\n')
+                )
+              }
+            >
+              {t('projectAssistant.runOnPairedHost', 'Run on paired host')}
+            </Button>
+          </div>
+        </SecuritySurface>
+      )}
       <div className="flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
         <DropdownMenu>
           <Tooltip>
@@ -177,12 +218,7 @@ export function AssistantComposer({
             <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
               {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
-            {mode.kind === 'chat' &&
-              state.capabilities?.kind === 'ready' &&
-              supportsRoomCli(state.capabilities.value) &&
-              state.session.kind === 'ready' &&
-              state.session.value.kind === 'signed-in' &&
-              state.selectedProject?.owner === state.session.value.subject &&
+            {canRunCli &&
               (['codex', 'kimi', 'agy'] as const).map((agent) => (
                 <DropdownMenuItem
                   key={agent}
