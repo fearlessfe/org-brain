@@ -16,6 +16,7 @@ import {
   readWorkerRegistration,
   prepareWorkerDirectory,
   jobSchema,
+  planJobSchema,
   receiptSchema,
   readJournal,
   writeJournal,
@@ -29,7 +30,7 @@ class RunRetired extends Error {}
 class LegacyHostProtocol extends Error {}
 async function probeHostAgents(cwd: string) {
   const agents = await Promise.all(
-    jobSchema.shape.agent.options.map(async (agent) =>
+    planJobSchema.shape.agent.options.map(async (agent) =>
       (agent === 'pi' ? await supportsProjectPi(cwd) : await resolveExecutableCommandAsync(agent))
         ? agent
         : null
@@ -106,8 +107,11 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
   const interrupt = () => stop.abort()
   process.once('SIGINT', interrupt)
   process.once('SIGTERM', interrupt)
+  let progress: { id: string; answer: string } | undefined
   let contact = true
   let legacy = false
+  let advertiseRoom = true
+  let agyInstalled = false
   let includePi = true
   let rework = true
   let capabilities: Awaited<ReturnType<typeof probeHostAgents>> | undefined
@@ -119,6 +123,7 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
           (!capabilities || Date.now() - Date.parse(capabilities.checkedAt) >= 60_000)
         ) {
           capabilities = await probeHostAgents(cwd)
+          agyInstalled = advertiseRoom && Boolean(await resolveExecutableCommandAsync('agy'))
           if (!includePi) {
             capabilities.agents = capabilities.agents.filter((agent) => agent !== 'pi')
           }
@@ -128,6 +133,13 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
             connection,
             {
               kind: 'poll',
+              ...(advertiseRoom &&
+                capabilities && {
+                  roomAgents: [
+                    ...capabilities.agents.filter((agent) => agent === 'kimi' || agent === 'codex'),
+                    ...(agyInstalled ? ['agy'] : [])
+                  ]
+                }),
               capabilities: capabilities && { ...capabilities, ...(rework && { rework: true }) }
             },
             stop.signal
@@ -176,6 +188,20 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
                 false
               )
             } else if (heartbeat !== null || !active) {
+              if (job.room && active) {
+                const answer = await readJournal(
+                  join(directory, 'room-progress.json'),
+                  z.string().min(1).max(48000)
+                )
+                if (answer && (progress?.id !== job.runId || progress.answer !== answer)) {
+                  await post(
+                    connection,
+                    { kind: 'room-progress', runId: job.runId, answer },
+                    stop.signal
+                  )
+                  progress = { id: job.runId, answer }
+                }
+              }
               await post(connection, { kind: 'observe', runId: job.runId, verdict }, stop.signal)
               if (verdict === 'live') {
                 active?.renew()
@@ -188,6 +214,11 @@ async function listenForJobs(cwd: string, root: string, replace: boolean, stop: 
           break
         }
         if (error instanceof LegacyHostProtocol) {
+          if (advertiseRoom) {
+            advertiseRoom = false
+            capabilities = undefined
+            continue
+          }
           if (includePi && capabilities?.agents.includes('pi')) {
             includePi = false
             capabilities = undefined

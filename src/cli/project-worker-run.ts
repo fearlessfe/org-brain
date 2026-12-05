@@ -1,7 +1,10 @@
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
-import { forceTerminateProcessTree } from '@orca/process-host/process-tree-termination'
+import {
+  forceTerminateProcessTree,
+  posixProcessGroupQuiet
+} from '@orca/process-host/process-tree-termination'
 import type { z } from 'zod'
 import type { jobSchema } from './project-worker-journal'
 import { writeJournal } from './project-worker-journal'
@@ -16,7 +19,10 @@ export function startWorkerRun(
   hostEndpoint: string
 ) {
   const endpoint = new URL(hostEndpoint)
-  endpoint.pathname = endpoint.pathname.replace(/execution-host$/, 'execution-context/mcp')
+  endpoint.pathname = endpoint.pathname.replace(
+    /execution-host$/,
+    job.room ? 'room-cli/mcp' : 'execution-context/mcp'
+  )
   const child = spawnProcess({
     program: process.execPath,
     args: [join(__dirname, 'project-worker-supervisor.js'), '--managed'],
@@ -41,17 +47,27 @@ export function startWorkerRun(
     }
   }
   renew()
+  let groupNeedsVerification = false
   const exited = once(child, 'exit')
     .catch(() => undefined)
     .then(async () => {
       clearTimeout(expired)
-      // On Windows the supervisor's kernel job handle closes with it.
-      if (process.platform !== 'win32' && child.pid && !(await terminate())) {
-        throw new Error('Could not verify that the previous execution process group stopped.')
+      // A detached group can briefly outlive its leader while CLI descendants exit.
+      if (process.platform !== 'win32' && child.pid && !(await posixProcessGroupQuiet(child.pid))) {
+        groupNeedsVerification = !(await terminate())
       }
       await writeJournal(join(journal, 'result.json'), { kind: 'fail', evidence: reason }, false)
     })
   void exited.catch(() => {})
+  async function confirmExit() {
+    await exited
+    if (groupNeedsVerification && child.pid) {
+      if (!(await posixProcessGroupQuiet(child.pid))) {
+        throw new Error('The previous execution process group is still active.')
+      }
+      groupNeedsVerification = false
+    }
+  }
   child.stdin?.on('error', () => {})
   child.stdin?.end(JSON.stringify({ job, journal, cwd, endpoint: endpoint.href }))
   return {
@@ -66,11 +82,11 @@ export function startWorkerRun(
       ) {
         throw new Error('Could not stop the previous execution process tree.')
       }
-      await exited
+      await confirmExit()
     },
     async check() {
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) {
-        await exited
+        await confirmExit()
       }
     }
   }

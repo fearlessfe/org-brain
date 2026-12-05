@@ -1,3 +1,5 @@
+import { streamRoomCli } from './project-domain/room-cli-runs.js'
+import { parseRoomCliRequest } from '@orca-cloud/project-assistant-contract'
 import { addClaimedWorkspaceRepository } from './project-domain/claimed-workspace-repository.js'
 import { createWorkspaceRepositoryTool } from './conversation-agent/workspace-repository-tool.js'
 import { streamClaimedPiChat } from './generation/pi-chat-stream.js'
@@ -203,21 +205,22 @@ export function createBackendGeneration(options: {
       })
       const runner = createGenerationRunner({
         domain: options.domain,
-        model: binding.piChat
-          ? {
-              ...model,
-              stream: (request) => {
-                if (!activeClaim || !options.config.piChatDirectory) fail('unsupported-capability')
-                return streamClaimedPiChat({
-                  pool: options.pool,
-                  directory: options.config.piChatDirectory,
-                  claim: activeClaim,
-                  model,
-                  ...request
-                })
-              }
-            }
-          : model,
+        model: {
+          ...model,
+          stream: (request) => {
+            if (binding.chat && parseRoomCliRequest(request.snapshot.currentMessage.text))
+              return streamRoomCli(options.pool, request.snapshot, request.signal)
+            if (!binding.piChat) return model.stream(request)
+            if (!activeClaim || !options.config.piChatDirectory) fail('unsupported-capability')
+            return streamClaimedPiChat({
+              pool: options.pool,
+              directory: options.config.piChatDirectory,
+              claim: activeClaim,
+              model,
+              ...request
+            })
+          }
+        },
         workerId,
         leaseMs: options.config.limits.leaseMs,
         prepare: ({ claim, signal }) =>
@@ -322,7 +325,17 @@ export function createBackendGeneration(options: {
                 }
               })
             const initial = await readSource()
-            if (!initial.extracted)
+            if (
+              !initial.extracted &&
+              binding.chat &&
+              parseRoomCliRequest(initial.currentMessage.text)
+            ) {
+              const result = await options.domain.commit({
+                claim,
+                change: { kind: 'extraction-complete', expectedVersion: initial.context.version }
+              })
+              if (result.kind === 'error') throw new DomainError(result.error)
+            } else if (!initial.extracted)
               await extractTurnContext({
                 claim,
                 context: initial.context,

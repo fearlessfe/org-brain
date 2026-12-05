@@ -1,7 +1,11 @@
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { ArrowUp, Plus, Square } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { supportsRoomChatQueue, type TurnMode } from '@orca-cloud/project-assistant-contract'
+import {
+  supportsRoomCli,
+  supportsRoomChatQueue,
+  type TurnMode
+} from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -173,6 +177,26 @@ export function AssistantComposer({
             <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
               {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
+            {mode.kind === 'chat' &&
+              state.capabilities?.kind === 'ready' &&
+              supportsRoomCli(state.capabilities.value) &&
+              state.session.kind === 'ready' &&
+              state.session.value.kind === 'signed-in' &&
+              state.selectedProject?.owner === state.session.value.subject &&
+              (['codex', 'kimi', 'agy'] as const).map((agent) => (
+                <DropdownMenuItem
+                  key={agent}
+                  onSelect={() =>
+                    setText((current) =>
+                      /^@(host|codex|kimi|agy)\b/i.test(current.trimStart())
+                        ? `${current}\n@${agent} `
+                        : `@${agent} ${current}`
+                    )
+                  }
+                >
+                  @{agent}
+                </DropdownMenuItem>
+              ))}
           </DropdownMenuContent>
         </DropdownMenu>
         <Textarea

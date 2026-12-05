@@ -21,7 +21,7 @@ export const hostConnection = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/)
 })
 export const workerConnection = hostConnection.extend({ workerId: z.string().uuid() })
-export const jobSchema = z.object({
+export const planJobSchema = z.object({
   runId: z.string().uuid(),
   agent: z.enum(ExecutionAgentSchema.options),
   start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
@@ -29,6 +29,10 @@ export const jobSchema = z.object({
   supportsDeliverySnapshot: z.literal(true).optional(),
   contextToken: z.string().regex(/^[a-f0-9]{64}$/)
 })
+export const jobSchema = z.union([
+  planJobSchema.extend({ room: z.undefined().optional() }),
+  planJobSchema.pick({ runId: true, contextToken: true }).extend({ room: z.literal(true) })
+])
 export const deliverableSchema = z
   .object({
     artifact: z.string().trim().min(1).max(4000),
@@ -36,6 +40,7 @@ export const deliverableSchema = z
   })
   .strict()
 export const receiptSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('room-result'), answer: z.string().min(1).max(48000) }),
   deliverableSchema.extend({
     kind: z.literal('complete'),
     gitDelivery: z

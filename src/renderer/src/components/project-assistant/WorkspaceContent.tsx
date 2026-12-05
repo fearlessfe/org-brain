@@ -13,6 +13,7 @@ import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
 import { MemberInput } from './TeamMembership'
 import { teamWorkLabel as teamLabel } from './team-work-labels'
+import { HostPairing } from './PlanExecution'
 import { AssistantPlans } from './AssistantPlans'
 import { AssistantError } from './AssistantFeedback'
 
@@ -87,6 +88,7 @@ export function WorkspaceContent({
             busy={state.pending !== null}
             owner={owner}
           />
+          {owner && !readOnly && <HostPairing state={state} store={store} />}
           {owner && !readOnly && state.conversationId && (
             <details>
               <summary>{teamLabel('roomMembers')}</summary>

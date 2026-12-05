@@ -217,5 +217,11 @@ export const migrations: readonly Migration[] = [
     name: 'workspace-repositories',
     checksum: 'bdc1d0398a944807b30564879ad8b33b1f96c367c2ea9034ae6f10dfa9c64479',
     sql: readFileSync(new URL('./sql/035-workspace-repositories.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 36,
+    name: 'room-cli-runs',
+    checksum: '0c187af0ecbcfdb163bb896dba4307f05c03796e096092f5a0ec8e91968ac1b9',
+    sql: readFileSync(new URL('./sql/036-room-cli-runs.sql', import.meta.url), 'utf8')
   }
 ]

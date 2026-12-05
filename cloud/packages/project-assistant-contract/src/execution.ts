@@ -168,3 +168,50 @@ export const ProjectExecutionOperations = {
       .strict()
   }
 } as const
+
+export const RoomCliAgentSchema = z.enum(['codex', 'kimi', 'agy'])
+export const RoomCliStagesSchema = z
+  .array(
+    z
+      .object({
+        agent: RoomCliAgentSchema,
+        instruction: z.string().trim().min(1).max(12000)
+      })
+      .strict()
+  )
+  .min(1)
+  .max(8)
+
+// Only an explicit invocation in the current user's message starts a CLI.
+export function parseRoomCliRequest(text: string) {
+  const lines = text.trim().split(/\r?\n/)
+  const host = /^@host\s+(.+)$/i.exec(lines[0] ?? '')
+  if (host) lines.shift()
+  const message = lines.join('\n')
+  const natural =
+    /^(?:请(?:帮我)?|帮我|我想)?(?:调用|使用|用|让)\s*(?=(?:codex|kimi|agy)\b)|^(?:please\s+)?(?:use|run)\s+(?=(?:codex|kimi|agy)\b)/i
+  const directives = natural.test(message)
+    ? ('@' + message.replace(natural, ''))
+        .replace(
+          /[,，；;]\s*(?:(?:然后|再|最后|then)\s*)?(?:(?:调用|使用|用|让)\s*)?(?=(?:codex|kimi|agy)\b)/gi,
+          '\n@'
+        )
+        .split('\n')
+    : lines
+  if (!/^@(codex|kimi|agy)\b/i.test(directives[0] ?? '')) return null
+  const stages: z.infer<typeof RoomCliStagesSchema> = []
+  for (const line of directives) {
+    const directive = /^@(codex|kimi|agy)\b\s*(.*)$/i.exec(line)
+    if (directive) {
+      stages.push({
+        agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),
+        instruction: directive[2] ?? ''
+      })
+    } else {
+      const previous = stages.at(-1)
+      if (!previous) return null
+      previous.instruction += '\n' + line
+    }
+  }
+  return { host: host?.[1]?.trim(), stages }
+}

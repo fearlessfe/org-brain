@@ -3,6 +3,7 @@ export {
   canonicalCloneKey,
   DeliveryReviewUrlSchema,
   ExecutionAgentSchema,
+  RoomCliStagesSchema,
   GitDeliverySchema,
   ReworkStartSchema,
   type ExecutionCheckout,

@@ -38,6 +38,7 @@ export function createApp(backend?: ProjectAssistantBackend) {
   )
   if (backend) {
     app.route('/', executionContextMcp(backend.executionContext))
+    app.route('/', executionContextMcp(backend.roomCliContext, '/room-cli/mcp'))
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     if (backend.officialControl)
       app.route(

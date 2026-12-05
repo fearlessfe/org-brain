@@ -40,6 +40,9 @@ export async function runProjectPi(
   priorDelivery?: GitDelivery
 ) {
   const { journal, job } = input
+  if (job.room) {
+    throw new Error('Pi requires a plan job')
+  }
   const { taskId, planId, version, piParent, rework } = task.context
   if (!taskId || !planId) {
     throw new ExecutionCheckoutError('The task service must supply a Pi task identity.')

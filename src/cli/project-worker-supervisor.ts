@@ -1,12 +1,14 @@
+import { runRoomCliStages, serveRoomContextStdio } from './project-room-cli'
 import { once } from 'node:events'
 import { dirname, join } from 'node:path'
-import { open, rm, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { spawnProcess } from '@orca/process-host'
 import { openExecutionMcpSession } from './project-execution-mcp-session'
 import { assignHostProcessToStrictKillOnCloseJob } from '../main/windows/windows-pty-job'
 import {
   prepareExecutionTask,
   executionMcpArgs,
+  readCodexAnswer,
   resolveExecutionAgentCommand
 } from './project-execution-agent'
 import { DeliveryReviewUrlSchema } from '../main/project-assistant/project-execution-contract-bridge'
@@ -65,6 +67,23 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
   let report = ''
   let failure = 'The execution host could not prepare the task or read its execution context.'
   try {
+    if (job.room) {
+      session = await openExecutionMcpSession(connection)
+      try {
+        const answer = await runRoomCliStages(cwd, journal, connection, session.endpoint)
+        await writeJournal(join(journal, 'result.json'), { kind: 'room-result', answer }, false)
+      } catch (error) {
+        failure = error instanceof Error ? error.message.slice(0, 3500) : 'CLI stage failed.'
+        if (
+          failure.includes(connection.token) ||
+          failure.includes(new URL(session.endpoint).pathname.slice(1))
+        ) {
+          failure = 'CLI stage failed.'
+        }
+        throw error
+      }
+      return
+    }
     let start: ExecutionStart | undefined
     if (job.start?.kind === 'worktree') {
       const receipt = await readJournal(
@@ -103,8 +122,8 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     session = await openExecutionMcpSession(connection)
     failure = 'The agent could not complete the requested task.'
     if (job.agent === 'kimi') {
-      const { runKimiTask } = await import('./project-execution-kimi.js')
-      await runKimiTask(task.cwd, session.endpoint, prompt, {
+      const { runProjectAcpTask } = await import('./project-execution-acp.js')
+      await runProjectAcpTask(task.cwd, session.endpoint, prompt, {
         onText: (text) => {
           report = (report + text).slice(-20000)
         }
@@ -155,18 +174,7 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
         throw new Error(failure)
       }
       if (job.agent === 'codex') {
-        const file = await open(resultFile, 'r')
-        try {
-          const buffer = Buffer.alloc(65537)
-          const { bytesRead } = await file.read(buffer)
-          if (bytesRead === buffer.length) {
-            throw new Error('Final report exceeds limit')
-          }
-          report = buffer.toString('utf8', 0, bytesRead)
-        } finally {
-          await file.close()
-          await rm(resultFile, { force: true })
-        }
+        report = await readCodexAnswer(resultFile, 65536)
       }
     }
     failure = 'The agent did not return a valid deliverable and verification report.'
@@ -212,6 +220,9 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
 }
 
 async function main() {
+  if (process.argv.includes('--room-context-stdio')) {
+    return serveRoomContextStdio()
+  }
   delete process.env.ELECTRON_RUN_AS_NODE
   if (process.argv.includes('--managed')) {
     if (!process.connected) {

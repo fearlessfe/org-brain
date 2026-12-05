@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
-import { runKimiTask } from './project-execution-kimi'
+import { runProjectAcpTask } from './project-execution-acp'
 import { parseDeliveryReport, superviseProjectJob } from './project-worker-supervisor'
 
 vi.mock('./project-execution-agent', () => ({
@@ -12,7 +12,7 @@ vi.mock('./project-execution-agent', () => ({
     cwd
   })
 }))
-vi.mock('./project-execution-kimi', () => ({ runKimiTask: vi.fn() }))
+vi.mock('./project-execution-acp', () => ({ runProjectAcpTask: vi.fn() }))
 
 it('runs a dispatch once across concurrent listeners and reuses its receipt after a restart', async () => {
   const journal = await mkdtemp(join(tmpdir(), 'orca-worker-test-'))
@@ -24,13 +24,15 @@ it('runs a dispatch once across concurrent listeners and reuses its receipt afte
       journal
     }
     const report = { artifact: 'Report', evidence: 'Verified all criteria' }
-    vi.mocked(runKimiTask).mockImplementation(async (_cwd, _connection, _prompt, callbacks) => {
-      callbacks?.onText(JSON.stringify(report))
-    })
+    vi.mocked(runProjectAcpTask).mockImplementation(
+      async (_cwd, _connection, _prompt, callbacks) => {
+        callbacks?.onText(JSON.stringify(report))
+      }
+    )
     await Promise.all([superviseProjectJob(input), superviseProjectJob(input)])
     await superviseProjectJob(input)
 
-    expect(runKimiTask).toHaveBeenCalledTimes(1)
+    expect(runProjectAcpTask).toHaveBeenCalledTimes(1)
     expect(JSON.parse(await readFile(join(journal, 'result.json'), 'utf8'))).toEqual({
       kind: 'complete',
       ...report

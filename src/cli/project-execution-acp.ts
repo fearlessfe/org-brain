@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline/promises'
 import { spawnProcess } from '@orca/process-host'
 import { forceTerminateProcessTree } from '@orca/process-host/process-tree-termination'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { AcpJsonRpcPeer } from '../main/acp/transport/acp-json-rpc-peer'
 import { AcpRpcError } from '../main/acp/transport/acp-errors'
@@ -9,17 +10,21 @@ import { resolveExecutionAgentCommand } from './project-execution-agent'
 const readPermissions = new Set([
   'mcp__orca_task__get_task_context',
   'mcp__orca_task__search_project_context',
-  'mcp__orca_task__read_context_source'
+  'mcp__orca_task__read_context_source',
+  'Run mcp_orca_task_get_task_context',
+  'Run mcp_orca_task_search_project_context',
+  'Run mcp_orca_task_read_context_source'
 ])
 
-export async function runKimiTask(
+export async function runProjectAcpTask(
   cwd: string,
   endpoint: string,
   prompt: string,
-  unattended?: { onText: (text: string) => void }
+  unattended?: { onText: (text: string) => void },
+  agent: 'kimi' | 'agy' = 'kimi'
 ) {
   const child = spawnProcess({
-    ...(await resolveExecutionAgentCommand('kimi')),
+    ...(await resolveExecutionAgentCommand(agent)),
     args: ['acp'],
     cwd,
     detached: !unattended && process.platform !== 'win32',
@@ -29,6 +34,7 @@ export async function runKimiTask(
     ? undefined
     : createInterface({ input: process.stdin, output: process.stderr })
   child.stderr.pipe(process.stderr)
+  let receivedAnswer = false
   const peer = new AcpJsonRpcPeer(child.stdout, child.stdin, {
     onNotification(method, params) {
       const chunk = z
@@ -40,6 +46,7 @@ export async function runKimiTask(
         })
         .safeParse(params)
       if (method === 'session/update' && chunk.success) {
+        receivedAnswer ||= Boolean(chunk.data.update.content.text.trim())
         if (unattended) {
           unattended.onText(chunk.data.update.content.text)
         } else {
@@ -94,6 +101,7 @@ export async function runKimiTask(
       clientInfo: { name: 'orca', version: '1' }
     })
     if (
+      agent === 'kimi' &&
       !z
         .object({
           agentCapabilities: z.object({ mcpCapabilities: z.object({ http: z.literal(true) }) })
@@ -117,16 +125,27 @@ export async function runKimiTask(
         await peer.request('session/new', {
           cwd,
           mcpServers: [
-            {
-              type: 'http',
-              name: 'orca_task',
-              url: endpoint,
-              headers: []
-            }
+            agent === 'agy'
+              ? {
+                  name: 'orca_task',
+                  command: process.execPath,
+                  args: [join(__dirname, 'project-worker-supervisor.js'), '--room-context-stdio'],
+                  env: [
+                    { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+                    { name: 'ORCA_ROOM_CONTEXT_URL', value: endpoint }
+                  ]
+                }
+              : {
+                  type: 'http',
+                  name: 'orca_task',
+                  url: endpoint,
+                  headers: []
+                }
           ]
         })
       )
     if (
+      agent === 'kimi' &&
       unattended &&
       modes?.availableModes.some(
         (mode) => mode.id === 'auto' && mode.description === 'Auto-approve safe operations.'
@@ -134,11 +153,22 @@ export async function runKimiTask(
     ) {
       await peer.request('session/set_mode', { sessionId, modeId: 'auto' })
     }
-    await peer.request(
-      'session/prompt',
-      { sessionId, prompt: [{ type: 'text', text: prompt }] },
-      { timeoutMs: null }
-    )
+    const sendPrompt = (text: string) =>
+      peer.request(
+        'session/prompt',
+        { sessionId, prompt: [{ type: 'text', text }] },
+        { timeoutMs: null }
+      )
+    const response = await sendPrompt(prompt)
+    if (unattended) {
+      z.object({ stopReason: z.literal('end_turn') }).parse(response)
+    }
+    if (agent === 'agy' && unattended && !receivedAnswer) {
+      const summary = await sendPrompt(
+        'Return the final written response for this stage using the observations already collected. Do not repeat operations or change files.'
+      )
+      z.object({ stopReason: z.literal('end_turn') }).parse(summary)
+    }
     if (!unattended) {
       process.stdout.write('\n')
     }

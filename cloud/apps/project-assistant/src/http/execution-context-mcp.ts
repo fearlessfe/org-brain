@@ -2,7 +2,8 @@ import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import type { createExecutionContext } from '../project-domain/execution-context.js'
+import type { ContextCommand } from '../project-domain/execution-context.js'
+import type { Result } from '@orca-cloud/project-assistant-contract'
 
 const envelope = z.object({
   jsonrpc: z.literal('2.0'),
@@ -13,7 +14,7 @@ const envelope = z.object({
 const catalog = [
   {
     name: 'get_task_context',
-    description: 'Read the approved plan, acceptance criteria and context fixed for this attempt.',
+    description: 'Read the assigned instructions and context fixed for this run.',
     properties: {},
     required: []
   },
@@ -48,9 +49,15 @@ const call = z.discriminatedUnion('name', [
   })
 ])
 
-export function executionContextMcp(domain: ReturnType<typeof createExecutionContext>) {
+export function executionContextMcp(
+  domain: {
+    authorize(token: string): Promise<Result<unknown>>
+    call(token: string, command: ContextCommand, signal: AbortSignal): Promise<Result<unknown>>
+  },
+  suffix = '/execution-context/mcp'
+) {
   const app = new Hono()
-  const path = API_PREFIX + '/execution-context/mcp'
+  const path = API_PREFIX + suffix
   app.all(path, bodyLimit({ maxSize: 16384 }), async (c) => {
     c.header('Cache-Control', 'no-store')
     if (c.req.header('origin') && c.req.header('origin') !== new URL(c.req.url).origin)

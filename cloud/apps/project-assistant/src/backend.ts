@@ -1,3 +1,4 @@
+import { createRoomCliContext } from './project-domain/room-cli-runs.js'
 import { createProjectExecution } from './project-domain/project-execution.js'
 import { createContributionDraftWorker } from './project-domain/contribution-draft-worker.js'
 import { createContributionDomain } from './project-domain/contribution-review.js'
@@ -10,7 +11,8 @@ import { createOfficialMemoryControl } from './official-memory/control.js'
 import {
   CapabilitiesSchema,
   CONTRACT_VERSION,
-  PI_ROOM_CHAT_REVISION
+  PI_ROOM_CHAT_REVISION,
+  ROOM_CLI_REVISION
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import type { BackendConfig } from './config.js'
@@ -228,7 +230,7 @@ export function createProjectAssistantBackend(options: {
       config.model.kind === 'enabled'
         ? {
             kind: 'supported',
-            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}`
+            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}${ROOM_CLI_REVISION}`
           }
         : { kind: 'unsupported', reason: 'Model is not configured' },
     memory: officialServices
@@ -255,6 +257,7 @@ export function createProjectAssistantBackend(options: {
       verifier.directory,
       config.model.kind === 'enabled'
     ),
+    roomCliContext: createRoomCliContext(pool, config.identity.issuer),
     executionContext,
     domain,
     verifier,

@@ -1,3 +1,4 @@
+import { open, rm } from 'node:fs/promises'
 import { executionWorktree, type ExecutionStart } from './project-execution-worktree'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline/promises'
@@ -164,6 +165,21 @@ export async function prepareExecutionTask(
   return { prompt, cwd: workingDirectory, context: task }
 }
 
+export async function readCodexAnswer(path: string, limit: number) {
+  const file = await open(path, 'r')
+  try {
+    const buffer = Buffer.alloc(limit + 1)
+    const { bytesRead } = await file.read(buffer)
+    if (bytesRead > limit) {
+      throw new Error('Final response exceeds limit')
+    }
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await file.close()
+    await rm(path, { force: true })
+  }
+}
+
 export async function resolveExecutionAgentCommand(agent: string) {
   const program = await resolveExecutableCommandAsync(agent)
   if (!program) {
@@ -193,8 +209,8 @@ export async function runProjectExecutionAgent(agent: string, cwd: string) {
   const session = await openExecutionMcpSession(connection)
   try {
     if (agent === 'kimi') {
-      const { runKimiTask } = await import('./project-execution-kimi.js')
-      await runKimiTask(task.cwd, session.endpoint, task.prompt)
+      const { runProjectAcpTask } = await import('./project-execution-acp.js')
+      await runProjectAcpTask(task.cwd, session.endpoint, task.prompt)
       return
     }
     const child = spawnProcess({

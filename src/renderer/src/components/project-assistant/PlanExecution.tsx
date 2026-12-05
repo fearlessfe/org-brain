@@ -167,7 +167,13 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
     </section>
   )
 }
-function HostPairing({ state, store }: { state: AssistantState; store: ProjectAssistantStore }) {
+export function HostPairing({
+  state,
+  store
+}: {
+  state: AssistantState
+  store: ProjectAssistantStore
+}) {
   const id = useId()
   const rows = useBoundedHostRows(
     state.executionHosts.kind === 'ready' ? state.executionHosts.value.hosts : []
@@ -176,7 +182,13 @@ function HostPairing({ state, store }: { state: AssistantState; store: ProjectAs
   const [label, setLabel] = useState('')
   const [copied, setCopied] = useState<ConnectionCopyResult | null>(null)
   return (
-    <details>
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open) {
+          void store.loadExecutionHosts()
+        }
+      }}
+    >
       <summary>{teamWorkLabel('manageHosts')}</summary>
       <div className="space-y-3 py-2">
         <p className="text-xs text-muted-foreground">{teamWorkLabel('pairHelp')}</p>
