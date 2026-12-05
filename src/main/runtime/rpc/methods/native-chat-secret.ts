@@ -55,6 +55,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.request',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestStart,
     handler: async (
       { sessionId, spawnToken, ...selector },
@@ -71,6 +72,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.view',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestStart,
     handler: async (
       { sessionId, spawnToken, ...selector },
@@ -86,6 +88,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.viewApprove',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestCancel,
     handler: async (params, ctx): Promise<NativeChatSecretViewResult> => {
       if (!secretRequestClient(ctx) || ctx.runtime.getRuntimeId() !== params.expectedRuntimeId) {
@@ -101,6 +104,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.use',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretUseStart,
     handler: async (
       { sessionId, spawnToken, ...details },
@@ -115,6 +119,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.useApprove',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestCancel,
     handler: (params, ctx) => {
       if (!secretRequestClient(ctx) || ctx.runtime.getRuntimeId() !== params.expectedRuntimeId) {
@@ -133,6 +138,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.pending',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestRead,
     handler: ({ sessionId, acceptsUse, acceptsView }, ctx) => {
       if (!secretRequestClient(ctx)) {
@@ -151,6 +157,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.cancel',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretRequestCancel,
     handler: (params, ctx) => {
       if (secretRequestClient(ctx) && ctx.runtime.getRuntimeId() === params.expectedRuntimeId) {
@@ -162,6 +169,7 @@ export const NATIVE_CHAT_SECRET_METHODS = [
   defineMethod({
     name: 'nativeChatSecret.upload',
     permission: 'workspace',
+    share: 'not-shared',
     params: NativeChatSecretUpload,
     handler: async (params, ctx): Promise<NativeChatSecretUploadResult> => {
       if (!(params.request ? secretRequestClient(ctx) : pairedRuntimeClient(ctx))) {

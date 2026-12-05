@@ -11,10 +11,7 @@ export const NativeChatComposer = forwardRef<NativeChatComposerHandle, NativeCha
   function NativeChatComposer(props, ref): React.JSX.Element {
     const secretUpload = useComposerSecretUpload(props)
     return (
-      <NativeChatTextAttachmentScope
-        key={props.paneKey}
-        enabled={Boolean(props.structuredTransport)}
-      >
+      <NativeChatTextAttachmentScope enabled={Boolean(props.structuredTransport)}>
         <NativeChatComposerPane {...props} secretUpload={secretUpload} ref={ref} />
       </NativeChatTextAttachmentScope>
     )

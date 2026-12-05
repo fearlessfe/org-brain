@@ -37,10 +37,12 @@ const SETUP: SetupMilestones = { done: 3, total: 5 }
 
 function RailShell({
   milestones = null,
-  height = 600
+  height = 600,
+  settingsActive = false
 }: {
   milestones?: SetupMilestones | null
   height?: number
+  settingsActive?: boolean
 }): React.JSX.Element {
   const help = useHelpMenuController(null, 'grouped')
   return (
@@ -49,7 +51,7 @@ function RailShell({
         <AppRailAccountMenu
           help={help}
           milestones={milestones}
-          settingsActive={false}
+          settingsActive={settingsActive}
           onOpenSettings={() => {}}
           tabStop
         />
@@ -81,6 +83,23 @@ export const signedOut = defineFixture({
   render: () => (
     <AccountFixture>
       <RailShell height={120} />
+    </AccountFixture>
+  )
+})
+/** Settings is the open page: the avatar's own fill strengthens, with no tile behind it. */
+export const signedInActive = defineFixture({
+  width: 300,
+  render: () => (
+    <AccountFixture email={ALEX}>
+      <RailShell height={120} settingsActive />
+    </AccountFixture>
+  )
+})
+export const signedOutActive = defineFixture({
+  width: 300,
+  render: () => (
+    <AccountFixture>
+      <RailShell height={120} settingsActive />
     </AccountFixture>
   )
 })

@@ -82,7 +82,6 @@ export async function openRepositoryDirectory(repo: Repo, current: () => boolean
       )
     )
   }
-  state.setRightSidebarExplorerView('files')
   state.setRightSidebarTab('explorer')
   state.setRightSidebarOpen(true)
 }

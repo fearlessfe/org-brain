@@ -48,7 +48,9 @@ export async function interruptCodexTurn(input: {
     }
   }
   if (threadId === session.threadId) {
-    session.abortedTurnIds?.add(turnId)
+    if (!session.activeTurnIds || session.activeTurnIds.has(turnId)) {
+      session.abortedTurnIds?.add(turnId)
+    }
     cancelCodexSecureInput(session, turnId)
     if (!session.dispatchEchoes.hasOpened(threadId, turnId)) {
       session.dispatchEchoes.endTurn(threadId, turnId, { status: 'interrupted' })
