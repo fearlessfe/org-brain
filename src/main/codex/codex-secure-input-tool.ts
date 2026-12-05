@@ -13,8 +13,8 @@ import type { CodexAppServerServerRequest } from './app-server/codex-app-server-
 import { CODEX_DYNAMIC_TOOL_CALL_METHOD } from './structured/prompts/codex-server-request-disposition'
 import type { CodexSession } from './structured/session-lifecycle/codex-structured-session-state'
 
-let lookupInputSchema: ReturnType<typeof z.toJSONSchema> | undefined
-let useInputSchema: ReturnType<typeof z.toJSONSchema> | undefined
+let lookupInputSchema: ReturnType<typeof NativeChatSecretLookup.toJSONSchema> | undefined
+let useInputSchema: ReturnType<typeof NativeChatSecretUse.toJSONSchema> | undefined
 
 export const CODEX_SECURE_INPUT_TOOL = {
   type: 'function',
