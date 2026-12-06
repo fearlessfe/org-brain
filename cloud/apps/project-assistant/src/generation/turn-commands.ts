@@ -76,6 +76,7 @@ export async function submitTurn(
         if (project.owner !== identity.subject) fail('not-found')
         const intent = RoomCliIntentSchema.safeParse({
           ...parseRoomCliRequest(input.text),
+          hostId: input.roomCli.hostId,
           version: 2
         })
         if (

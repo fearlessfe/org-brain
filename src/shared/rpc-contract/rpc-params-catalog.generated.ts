@@ -2206,6 +2206,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'pairing.getDirectEndpoints': PairingGetDirectEndpointsParamsSchema,
   'pairing.getEndpoints': PairingGetEndpointsParamsSchema,
   'pairing.listDevices': null,
+  'pairing.projectWorkerIds': null,
   'pairing.provisionRelay': PairingProvisionRelayParamsSchema,
   'pairing.registerDeviceKey': RegisterDeviceKeyParamsSchema,
   'pairing.revokeDevice': PairingRevokeDeviceParamsSchema,

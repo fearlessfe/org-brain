@@ -7,6 +7,7 @@ import {
   List,
   MoreHorizontal,
   PanelLeftClose,
+  PanelsTopLeft,
   Server,
   SquareTerminal,
   UserCircle
@@ -250,13 +251,20 @@ export function HostScreenHeader({
         titleOpacity={collapsingTitle?.barTitleOpacity}
         dividerOpacity={collapsingTitle?.barDividerOpacity}
         trailing={
-          <NavBarButton
-            ref={moreRef}
-            icon={MoreHorizontal}
-            accessibilityLabel={t('hostScreen.hostScreenHeader.moreActions', 'More actions')}
-            onPress={() => setMenuOpen(true)}
-            active={menuOpen}
-          />
+          <>
+            <NavBarButton
+              icon={PanelsTopLeft}
+              accessibilityLabel={t('home.cloudWorkspaces', 'Jiesheng')}
+              onPress={() => router.push(`/workspaces/${encodeURIComponent(hostId)}`)}
+            />
+            <NavBarButton
+              ref={moreRef}
+              icon={MoreHorizontal}
+              accessibilityLabel={t('hostScreen.hostScreenHeader.moreActions', 'More actions')}
+              onPress={() => setMenuOpen(true)}
+              active={menuOpen}
+            />
+          </>
         }
       />
       <PullDownMenu

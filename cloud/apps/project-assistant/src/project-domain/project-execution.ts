@@ -67,8 +67,8 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
         await requireProject({ client, identity, projectId: input.projectId, lock: 'shared' })
         const result = await client.query(
           `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? (input.includeRework ? ',capabilities' : ", capabilities - 'rework' AS capabilities") : ''}
-        FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() ORDER BY label,id`,
-          [input.projectId]
+        FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() AND ($2::uuid[] IS NULL OR (worker_id=ANY($2) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
+          [input.projectId, input.workerIds ?? null]
         )
         return ops.listExecutionHosts.output.parse({
           hosts: result.rows,

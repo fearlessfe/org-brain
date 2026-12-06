@@ -1,3 +1,4 @@
+import { useDeviceExecutionHosts, workspaceWorkerLabel } from './use-device-execution-hosts'
 import { useState } from 'react'
 import { Alert, ScrollView, Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
@@ -26,12 +27,14 @@ export function WorkspaceTask({
   bridge,
   project,
   plan,
-  subject
+  subject,
+  pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   project: Project
   plan: Plan
   subject: string
+  pairedHostId: string
 }) {
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
@@ -51,10 +54,11 @@ export function WorkspaceTask({
     queryFn: () => valueOf(getPlanExecution(bridge, planId)),
     refetchInterval: 5000
   })
-  const hosts = useQuery({
+  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId)
+  const historyHosts = useQuery({
     queryKey: ['hosts', projectId],
     queryFn: () => valueOf(listExecutionHosts(bridge, projectId)),
-    refetchInterval: 10000
+    enabled: Boolean(execution.data?.runs.length)
   })
   const roles = useQuery({
     queryKey: ['roles', planId, version],
@@ -71,7 +75,7 @@ export function WorkspaceTask({
   const [agent, setAgent] = useState<Agent>()
   const action = useWorkspaceAction()
   const state = work.error ? undefined : work.data
-  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const host = hosts.data?.length === 1 ? hosts.data[0] : hosts.data?.find((h) => h.id === hostId)
   const available: readonly Agent[] =
     host?.capabilities?.agents ?? (host ? LegacyExecutionAgents : [])
   const selected = agent && available.includes(agent) ? agent : available[0]
@@ -201,20 +205,24 @@ export function WorkspaceTask({
                 <Text style={styles.title}>
                   {t('home.workspaceComputer', 'Execution computer')}
                 </Text>
-                <QueryFeedback query={hosts} />
+                {hosts.problem ? (
+                  <Text style={styles.error}>{hosts.problem}</Text>
+                ) : (
+                  <QueryFeedback query={hosts} />
+                )}
                 {!hosts.error &&
-                  hosts.data?.hosts.map((h) => (
+                  hosts.data?.map((h) => (
                     <Action
                       key={h.id}
-                      primary={h.id === hostId}
-                      label={h.label}
+                      primary={h.id === host?.id}
+                      label={workspaceWorkerLabel(h, hosts.data ?? [])}
                       onPress={() => {
                         setHost(h.id)
                         setAgent(undefined)
                       }}
                     />
                   ))}
-                {hosts.data?.hosts.length === 0 && (
+                {hosts.data?.length === 0 && (
                   <Text style={styles.meta}>
                     {t(
                       'home.workspaceNoHosts',
@@ -266,7 +274,7 @@ export function WorkspaceTask({
           <ExecutionResult
             key={r.runId}
             run={r}
-            host={hosts.data?.hosts.find((h) => h.id === r.hostId)?.label ?? r.hostId}
+            host={historyHosts.data?.hosts.find((h) => h.id === r.hostId)?.label ?? r.hostId}
           />
         ))}
       {action.error && (

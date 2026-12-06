@@ -3,6 +3,10 @@ import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   isWorkspaceAgentConversation,
+  parseRoomCliRequest,
+  suggestRoomCliRequest,
+  RoomCliIntentSchema,
+  supportsRoomCli,
   supportsRoomChatQueue
 } from '@orca-cloud/project-assistant-contract'
 import type {
@@ -17,17 +21,20 @@ import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
+import { useDeviceExecutionHosts, workspaceWorkerLabel } from './use-device-execution-hosts'
 import { valueOf } from './workspace-service'
 
 export function WorkspaceConversation({
   bridge,
   room,
   subject,
-  writable
+  writable,
+  pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
   subject: string
+  pairedHostId: string
   writable: boolean
 }) {
   const styles = useWorkspaceStyles()
@@ -107,8 +114,60 @@ export function WorkspaceConversation({
   const scroll = useRef<ScrollViewInstance>(null)
   const atBottom = useRef(true)
   const mode: TurnMode = plan ? { kind: 'new-plan', title: title.trim() } : { kind: 'chat' }
+  const request = plan ? null : parseRoomCliRequest(text)
+  const hosts = useDeviceExecutionHosts(bridge, room.projectId, pairedHostId, !!request)
+  const matches = hosts.data?.filter((host) => !request?.host || host.label === request.host)
+  const [workerId, selectWorker] = useState<string>()
+  const target = matches?.length === 1 ? matches[0] : matches?.find((host) => host.id === workerId)
+  const cli =
+    request && target
+      ? RoomCliIntentSchema.safeParse({ ...request, version: 2, hostId: target.id })
+      : null
+  const legacyMayExecute =
+    !plan &&
+    (!capabilities.data ||
+      (capabilities.data.model.kind === 'supported' &&
+        capabilities.data.model.revision.endsWith(':room-cli-v1'))) &&
+    suggestRoomCliRequest(text)
+  const unsupported = t(
+    'home.workspaceDeviceCliUnavailable',
+    'This workspace service cannot run a local agent on the selected computer.'
+  )
+  function executionProblem() {
+    if (!request) {
+      return legacyMayExecute ? unsupported : null
+    }
+    if (!capabilities.data || !supportsRoomCli(capabilities.data)) {
+      return unsupported
+    }
+    if (hosts.problem) {
+      return hosts.problem
+    }
+    if (matches?.length === 0) {
+      return t(
+        'home.workspaceNoHosts',
+        'Pair a computer in this workspace’s execution host settings and start orca project worker on that computer.'
+      )
+    }
+    if (matches && matches.length > 1 && !target) {
+      return t('home.workspaceWorkerAmbiguous', 'Choose a worker on this computer.')
+    }
+    return cli && !cli.success
+      ? t('home.workspaceInvalidStages', 'Include an instruction for each requested agent.')
+      : null
+  }
+  const cliProblem = executionProblem()
+  const executionBlocked = Boolean(cliProblem || (request && !cli?.success))
   const send = async () => {
-    const input = { text: text.trim(), conversationId, mode }
+    if (executionBlocked) {
+      return
+    }
+    const input = {
+      text: text.trim(),
+      conversationId,
+      mode,
+      ...(cli?.success && { roomCli: cli.data })
+    }
     if (
       await action.run(input, async (requestId) => {
         const next = await valueOf(bridge.submitTurn({ ...input, requestId }))
@@ -225,11 +284,30 @@ export function WorkspaceConversation({
               <Action
                 primary
                 label={t('projectAssistant.send', 'Send')}
-                disabled={!text.trim() || action.busy || (plan && !title.trim())}
+                disabled={
+                  executionBlocked || !text.trim() || action.busy || (plan && !title.trim())
+                }
                 onPress={() => void send()}
               />
             )}
           </View>
+          {request && matches && matches.length > 1 && (
+            <View style={styles.row}>
+              {matches.map((host) => (
+                <Action
+                  key={host.id}
+                  primary={target?.id === host.id}
+                  label={workspaceWorkerLabel(host, matches)}
+                  onPress={() => selectWorker(host.id)}
+                />
+              ))}
+            </View>
+          )}
+          {cliProblem && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {cliProblem}
+            </Text>
+          )}
           {action.error && <Text style={styles.error}>{action.error.message}</Text>}
         </View>
       )}

@@ -1,4 +1,4 @@
-import { PanelsTopLeft, Settings } from 'lucide-react-native'
+import { Settings } from 'lucide-react-native'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Animated as ScrollAnimated, RefreshControl } from 'react-native'
 import Animated, {
@@ -64,18 +64,11 @@ export function MobileHomeFeedTab(props: {
       title={title}
       tabTitle={tabTitle}
       trailing={
-        <>
-          <NavBarButton
-            icon={PanelsTopLeft}
-            accessibilityLabel={t('home.cloudWorkspaces', 'Jiesheng')}
-            onPress={() => data.router.push('/workspaces')}
-          />
-          <NavBarButton
-            icon={Settings}
-            accessibilityLabel={t('common.settings', 'Settings')}
-            onPress={props.onOpenSettings}
-          />
-        </>
+        <NavBarButton
+          icon={Settings}
+          accessibilityLabel={t('common.settings', 'Settings')}
+          onPress={props.onOpenSettings}
+        />
       }
     />
   )

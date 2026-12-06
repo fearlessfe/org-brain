@@ -107,6 +107,7 @@ export const ProjectExecutionOperations = {
     input: z
       .object({
         projectId: ProjectIdSchema,
+        workerIds: z.array(id).max(1024).optional(),
         includeCapabilities: z.literal(true).optional(),
         includeRework: z.literal(true).optional()
       })
@@ -185,6 +186,7 @@ export const RoomCliStagesSchema = z
 export const RoomCliIntentSchema = z
   .object({
     version: z.literal(2),
+    hostId: id.optional(),
     host: z.string().trim().min(1).max(160).optional(),
     stages: RoomCliStagesSchema
   })

@@ -147,14 +147,15 @@ async function prepareStage(
     `SELECT h.id,h.label FROM project_assistant.execution_hosts h
     WHERE h.project_id=$1 AND h.subject=$2 AND NOT h.revoked AND h.expires_at>clock_timestamp()
     AND h.room_stage_seen>clock_timestamp()-interval '30 seconds' AND h.room_stage_agents @> $3::text[]
-    AND ($4::text IS NULL OR h.label=$4) AND (NOT EXISTS(SELECT 1 FROM project_assistant.room_cli_stages WHERE turn_id=$5)
+    AND ($6::uuid IS NULL OR h.id=$6) AND ($4::text IS NULL OR h.label=$4) AND (NOT EXISTS(SELECT 1 FROM project_assistant.room_cli_stages WHERE turn_id=$5)
       OR h.id IN (SELECT host_id FROM project_assistant.room_cli_stages WHERE turn_id=$5))`,
     [
       claim.projectId,
       claim.identity.subject,
       intent.stages.slice(index).map((s) => s.agent),
       intent.host ?? null,
-      claim.turnId
+      claim.turnId,
+      intent.hostId ?? null
     ]
   )
   const host = hosts.rows[0]
