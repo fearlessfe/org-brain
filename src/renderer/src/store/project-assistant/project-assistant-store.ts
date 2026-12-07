@@ -8,6 +8,7 @@ import type {
   Project,
   ProjectAssistantBridge
 } from '@orca-cloud/project-assistant-contract'
+import { createMessageImageCache } from './assistant-image-cache'
 import { createAssistantRuntime } from './assistant-runtime'
 import { createAssistantCatalog } from './assistant-catalog'
 import { createAssistantTurns } from './assistant-turns'
@@ -35,6 +36,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     void turns.restoreLatestTurn()
   }
   const { get, set, mutate } = runtime
+  const imageCache = createMessageImageCache(bridge)
   let sessionEvents = 0
   let workspaceActive = true
   const acceptSession = (session: Session, resumeExisting = false) => {
@@ -65,6 +67,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
       }
       return
     }
+    imageCache.clear()
     runtime.reset(session)
     if (workspaceActive && session.kind === 'signed-in') {
       void catalog.loadProjects()
@@ -124,6 +127,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
         'session'
       ),
     signOut: async () => {
+      imageCache.clear()
       runtime.reset({ kind: 'signed-out' })
       await mutate(
         'sign-out',
@@ -165,6 +169,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
       runtime.cancelRead('source')
       set({ source: { kind: 'idle' } })
     },
+    getMessageImage: imageCache.get,
     showSource: createSourceReader(runtime),
     showSnapshot: (snapshotId: OperationInput<'getSnapshot'>['snapshotId']) => {
       set({ snapshot: { kind: 'loading' } })
@@ -185,12 +190,6 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     closeSnapshot: () => {
       runtime.cancelRead('snapshot')
       set({ snapshot: { kind: 'idle' } })
-    },
-    async selectConversation(conversationId: Parameters<typeof catalog.selectConversation>[0]) {
-      await catalog.selectConversation(conversationId)
-    },
-    async loadMessages(more = false) {
-      await catalog.loadMessages(more)
     },
     createWorkspace: (name: string) =>
       mutate(

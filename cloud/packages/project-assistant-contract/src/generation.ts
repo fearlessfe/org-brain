@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_MESSAGE_IMAGES, MessageImageSchema } from './message-images.js'
 import { ResponsePartsSchema } from './response-parts.js'
 import {
   AttemptIdSchema,
@@ -80,6 +81,7 @@ export const MessageSchema = z
     turnId: TurnIdSchema,
     author: AuthorSchema,
     text: z.string().max(128_000),
+    images: z.array(MessageImageSchema).min(1).max(MAX_MESSAGE_IMAGES).optional(),
     parts: ResponsePartsSchema.optional(),
     sequence: SequenceSchema.min(1),
     createdAt: TimestampSchema

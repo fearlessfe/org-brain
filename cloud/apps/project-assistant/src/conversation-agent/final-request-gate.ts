@@ -33,7 +33,7 @@ export function finalRequestTransport(options: {
       throw new Error('Unexpected final request')
     }
     const body = init.body
-    if (Buffer.byteLength(body) > 4_000_000) {
+    if (Buffer.byteLength(body) > 24_000_000) {
       throw new Error('Final request exceeds storage limit')
     }
     const request = FinalRequestSchema.parse(JSON.parse(body))

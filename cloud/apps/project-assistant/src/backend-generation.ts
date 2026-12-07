@@ -16,8 +16,14 @@ import { persistFinalRequest } from './generation/final-request-store.js'
 import type { GenerationClaim } from './ports/generation.js'
 import { randomUUID } from 'node:crypto'
 import { assembleContinuationInput } from './conversation-history/continuation-input.js'
-import { ConversationSchema, type MemoryRecall } from '@orca-cloud/project-assistant-contract'
-import type { Pool } from 'pg'
+import {
+  ConversationSchema,
+  type ImageId,
+  type ImageMediaType,
+  type MemoryRecall,
+  type Message
+} from '@orca-cloud/project-assistant-contract'
+import type { Pool, PoolClient } from 'pg'
 import { domainTransaction } from './postgres/domain-transaction.js'
 import { createGenerationRunner } from './generation/generation-runner.js'
 import type { GenerationDomain } from './generation/generation-domain.js'
@@ -35,6 +41,7 @@ import {
   longConversationEnabled,
   readConversationContinuation
 } from './conversation-history/conversation-history.js'
+import { loadConversationMessageImages } from './project-domain/messages.js'
 import { readPlanVersion } from './project-domain/plans.js'
 import {
   conversationColumns,
@@ -109,10 +116,22 @@ export function createBackendGeneration(options: {
       let secretSession: CloudSecretToolSession | undefined
       let askUserSession: ReturnType<UserRequests['forClaim']> | undefined
       let memoryBinding: TencentBinding | undefined
+      const messageImages = new Map<ImageId, { mediaType: ImageMediaType; data: string }>()
+      const cacheMessageImages = async (client: PoolClient, messages: readonly Message[]) => {
+        const ids = messages.flatMap((message) => message.images?.map((image) => image.id) ?? [])
+        for (const [id, data] of await loadConversationMessageImages(
+          client,
+          conversation.id,
+          ids
+        )) {
+          messageImages.set(id, data)
+        }
+      }
       const modelOptions = {
         conversation,
         configuration,
         transport: options.transport,
+        resolveImage: (id: ImageId) => messageImages.get(id),
         finalRequestGate: {
           inputLimit: inputTokens,
           windowLimit:
@@ -267,13 +286,17 @@ export function createBackendGeneration(options: {
             if (binding.piChat && claim.generation > 1) {
               const original = await domainTransaction(options.pool, async (client) => {
                 const { record } = await requireClaim(client, claim)
-                return record.snapshotId
-                  ? getContextSnapshot({
+                const snapshot = record.snapshotId
+                  ? await getContextSnapshot({
                       client,
                       identity: claim.identity,
                       input: { snapshotId: record.snapshotId }
                     })
                   : null
+                if (snapshot) {
+                  await cacheMessageImages(client, [snapshot.currentMessage, ...snapshot.history])
+                }
+                return snapshot
               })
               if (original) return original
             }
@@ -332,6 +355,7 @@ export function createBackendGeneration(options: {
                   'SELECT 1 FROM project_assistant.generation_effects WHERE turn_id=$1 LIMIT 1',
                   [claim.turnId]
                 )
+                await cacheMessageImages(client, [currentMessage, ...history])
                 return {
                   context,
                   currentMessage,
@@ -349,7 +373,7 @@ export function createBackendGeneration(options: {
                 }
               })
             const initial = await readSource()
-            if (!initial.extracted && binding.roomCli) {
+            if (!initial.extracted && (binding.roomCli || initial.currentMessage.text.trim().length === 0)) {
               const result = await options.domain.commit({
                 claim,
                 change: { kind: 'extraction-complete', expectedVersion: initial.context.version }

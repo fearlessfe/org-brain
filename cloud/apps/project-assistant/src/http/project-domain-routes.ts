@@ -65,5 +65,10 @@ export function createProjectDomainRoutes(options: {
   )
   route('listMessages', OperationSchemas.listMessages.input, options.domain.listMessages)
   route('getMessage', OperationSchemas.getMessage.input, options.domain.getMessage)
+  route(
+    'getMessageImage',
+    OperationSchemas.getMessageImage.input,
+    options.domain.getMessageImage
+  )
   return app
 }

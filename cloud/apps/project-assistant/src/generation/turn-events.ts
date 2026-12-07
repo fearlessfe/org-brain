@@ -1,5 +1,4 @@
 import {
-  MessageSchema,
   TurnEventSchema,
   WatchTurnSchema,
   type Identity,
@@ -8,7 +7,7 @@ import {
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { fail, parseCommand } from '../project-domain/domain-error.js'
-import { messageColumns } from '../project-domain/domain-rows.js'
+import { MessageRowsSchema, messageColumns } from '../project-domain/domain-rows.js'
 import { requireConversation } from '../project-domain/project-access.js'
 import { authorizeTurn, isActive } from './generation-records.js'
 
@@ -85,5 +84,5 @@ export async function readCompletedTurns(input: {
       [input.conversationId, version, before, limit]
     )
   ).rows
-  return z.array(MessageSchema).parse(rows)
+  return MessageRowsSchema.parse(rows)
 }

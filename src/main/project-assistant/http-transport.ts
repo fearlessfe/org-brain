@@ -91,7 +91,7 @@ export function createHttpTransport(config: WorkspaceConnection, request: typeof
         ...input,
         signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)])
       })
-      const text = await readFetchResponseTextWithinLimit(response, 2_000_000)
+      const text = await readFetchResponseTextWithinLimit(response, 6_000_000)
       return text ? JSON.parse(text) : null
     }
   }

@@ -32707,6 +32707,12 @@
     }
   },
   "projectAssistant": {
+    "attachImage": "Attach image",
+    "attachedImage": "Attached image",
+    "removeImage": "Remove image",
+    "imageLimitReached": "Up to {{max}} images per message.",
+    "imageAttachFailed": "Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.",
+    "imageLoadFailed": "Could not load image",
     "runOnPairedHost": "Run on paired host",
     "invalidCliStages": "Use 1–8 CLI stages and give each stage an instruction of up to 12,000 characters.",
     "repositories": "Repositories",

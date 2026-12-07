@@ -61,11 +61,20 @@ export const CapabilitiesSchema = z
   })
   .strict()
 export const PI_ROOM_CHAT_REVISION = 'pi-room-chat-v1:'
+export const MESSAGE_IMAGES_REVISION = ':images-v1'
 export const ROOM_CLI_REVISION = ':room-cli-v2'
 export function supportsRoomCli(capabilities: z.infer<typeof CapabilitiesSchema>) {
   return (
     capabilities.model.kind === 'supported' &&
     capabilities.model.revision.endsWith(ROOM_CLI_REVISION)
+  )
+}
+export function supportsMessageImages(
+  capabilities: z.infer<typeof CapabilitiesSchema> | undefined
+) {
+  return (
+    capabilities?.model.kind === 'supported' &&
+    capabilities.model.revision.includes(MESSAGE_IMAGES_REVISION)
   )
 }
 export function supportsRoomChatQueue(

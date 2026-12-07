@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SnapshotSchema } from '@orca-cloud/project-assistant-contract'
+import { ImageIdSchema, SnapshotSchema } from '@orca-cloud/project-assistant-contract'
 import { checkedCheckout } from './context-extraction.js'
 import { createMastraModelPort } from './mastra-model.js'
 import { authorMessage, checkedModelFetch, providerMessages } from './model-request.js'
@@ -45,7 +45,12 @@ describe('Mastra and Anthropic transport', () => {
         model: configuration.model,
         max_tokens: input.input.maxOutputTokens,
         system: [{ type: 'text', text: input.input.system }],
-        messages: providerMessages(input.input),
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: input.input.messages[0]!.content }]
+          }
+        ],
         stream: true
       })
     }
@@ -54,6 +59,73 @@ describe('Mastra and Anthropic transport', () => {
     expect(capture.requests).toHaveLength(2)
     expect(capture.requests[0]?.headers.get('x-thread-id')).toBe(conversation.threadId)
     expect(capture.requests[1]?.headers.get('x-resource-id')).toBe(conversation.resourceId)
+  })
+
+  it('sends attached message images as Anthropic base64 image blocks and counts tokens with them', async () => {
+    const imageId = ImageIdSchema.parse('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const byteSize = Buffer.from(pngBase64, 'base64').byteLength
+    const imageRef = { id: imageId, mediaType: 'image/png' as const, byteSize }
+    const base = snapshot()
+    const currentMessage = { ...base.currentMessage, text: '', images: [imageRef] }
+    const multimodalSnapshot = SnapshotSchema.parse({
+      ...base,
+      currentMessage,
+      input: {
+        ...base.input,
+        messages: [...base.input.messages.slice(0, -1), authorMessage(currentMessage)]
+      }
+    })
+    const resolveImage = (id: typeof imageId) =>
+      id === imageId ? { mediaType: 'image/png' as const, data: pngBase64 } : undefined
+    const countCapture = captureTransport(() => Response.json({ input_tokens: 150 }))
+    const countPort = createMastraModelPort({
+      conversation,
+      configuration,
+      transport: countCapture.transport,
+      resolveImage
+    })
+
+    const counted = await countPort.countTokens({
+      input: multimodalSnapshot.input,
+      signal: signal()
+    })
+    expect(counted).toMatchObject({ kind: 'ok', value: { tokens: 150 } })
+    const expectedMessages = [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: multimodalSnapshot.input.messages[0]!.content },
+          {
+            type: 'image',
+            source: { type: 'base64', media_type: 'image/png', data: pngBase64 }
+          }
+        ]
+      }
+    ]
+    expect(countCapture.requests[0]?.body).toMatchObject({ messages: expectedMessages })
+
+    const capture = captureTransport(() => streamResponse())
+    const port = createMastraModelPort({
+      conversation,
+      configuration,
+      transport: capture.transport,
+      resolveImage
+    })
+    expect(
+      await collect(port.stream({ snapshot: multimodalSnapshot, signal: signal() }))
+    ).toEqual([
+      { kind: 'delta', text: '回答' },
+      { kind: 'finished', reason: 'complete', usage: { inputTokens: 12, outputTokens: 2 } }
+    ])
+    expect(capture.requests[0]?.body).toEqual({
+      model: configuration.model,
+      max_tokens: multimodalSnapshot.input.maxOutputTokens,
+      system: [{ type: 'text', text: multimodalSnapshot.input.system }],
+      messages: expectedMessages,
+      stream: true
+    })
   })
 
   it('represents trusted authors separately from user text containing spoofed tags', () => {
@@ -101,7 +173,17 @@ describe('Mastra and Anthropic transport', () => {
     expect((await collect(port.stream({ snapshot: input, signal: signal() }))).at(-1)?.kind).toBe(
       'finished'
     )
-    expect(capture.requests[0]?.body).toMatchObject({ messages: providerMessages(input.input) })
+    expect(capture.requests[0]?.body).toMatchObject({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'existing speaker envelope' },
+            { type: 'text', text: input.input.messages[1]!.content }
+          ]
+        }
+      ]
+    })
   })
 
   it('reports truncation distinctly without claiming a complete answer', async () => {

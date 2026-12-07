@@ -5,6 +5,7 @@ import {
   parseRoomCliRequest,
   suggestRoomCliRequest,
   RoomCliIntentSchema,
+  supportsMessageImages,
   supportsRoomCli,
   type ApiError,
   type OperationInput,
@@ -155,6 +156,21 @@ export function createAssistantTurns(
         const request = input.mode.kind === 'chat' ? parseRoomCliRequest(input.text) : null
         // V1 infers execution from plain text on the server.
         const capabilities = get().capabilities
+        const unsupportedFeature = {
+          kind: 'error',
+          error: {
+            code: 'unsupported-capability',
+            message: assistantErrorMessages.featureUnavailable,
+            retryable: false
+          }
+        } as const
+        if (
+          input.images?.length &&
+          capabilities?.kind === 'ready' &&
+          !supportsMessageImages(capabilities.value)
+        ) {
+          return unsupportedFeature
+        }
         const mayInferCli =
           capabilities?.kind !== 'ready' ||
           (capabilities.value.model.kind === 'supported' &&
@@ -164,16 +180,12 @@ export function createAssistantTurns(
         const cli = request ? RoomCliIntentSchema.safeParse({ ...request, version: 2 }) : null
         if (
           ambiguousLegacyChat ||
-          (request && (capabilities?.kind !== 'ready' || !supportsRoomCli(capabilities.value)))
+          (request &&
+            (Boolean(input.images?.length) ||
+              capabilities?.kind !== 'ready' ||
+              !supportsRoomCli(capabilities.value)))
         ) {
-          return {
-            kind: 'error',
-            error: {
-              code: 'unsupported-capability',
-              message: assistantErrorMessages.featureUnavailable,
-              retryable: false
-            }
-          } as const
+          return unsupportedFeature
         }
         if (cli && !cli.success) {
           return {
@@ -192,6 +204,7 @@ export function createAssistantTurns(
           conversationId: input.conversationId,
           requestId: input.requestId,
           text: input.text,
+          ...(input.images?.length ? { images: input.images } : {}),
           ...(cli?.success ? { roomCli: cli.data } : {}),
           mode: input.mode,
           ...(enabled ? { secretInteractions: 1 } : {}),

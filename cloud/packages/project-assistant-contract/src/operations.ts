@@ -9,8 +9,14 @@ import { SecretOperationSchemas } from './cloud-secrets.js'
 import { ContextPatchSchema, ContextProposalSchema, ContextVersionSchema } from './context.js'
 import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './generation.js'
 import {
+  MAX_MESSAGE_IMAGES,
+  MessageImageDataSchema,
+  MessageImageInputSchema
+} from './message-images.js'
+import {
   AttemptIdSchema,
   ConversationIdSchema,
+  ImageIdSchema,
   MessageIdSchema,
   PlanIdSchema,
   ProjectIdSchema,
@@ -41,17 +47,18 @@ export const SubmitTurnSchema = z
   .object({
     conversationId: ConversationIdSchema,
     requestId: RequestIdSchema,
-    text: z
-      .string()
-      .min(1)
-      .max(48_000)
-      .refine((text) => text.trim().length > 0, 'Message is empty'),
+    text: z.string().max(48_000),
+    images: z.array(MessageImageInputSchema).min(1).max(MAX_MESSAGE_IMAGES).optional(),
     mode: TurnModeSchema,
     roomCli: RoomCliIntentSchema.optional(),
     secretInteractions: z.literal(1).optional(),
     userInteractions: z.literal(1).optional()
   })
   .strict()
+  .refine(
+    (input) => input.text.trim().length > 0 || (input.images !== undefined && input.images.length > 0),
+    'Message is empty'
+  )
 export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSchema.optional() })
   .strict()
   .refine(
@@ -128,6 +135,10 @@ export const OperationSchemas = {
       .strict()
   },
   getMessage: { input: z.object({ messageId: MessageIdSchema }).strict(), output: MessageSchema },
+  getMessageImage: {
+    input: z.object({ imageId: ImageIdSchema }).strict(),
+    output: MessageImageDataSchema
+  },
   getTurnSnapshot: { input: TurnRequestSchema, output: SnapshotSchema },
   submitTurn: { input: SubmitTurnSchema, output: TurnSchema },
   getTurn: { input: TurnRequestSchema, output: TurnSchema },

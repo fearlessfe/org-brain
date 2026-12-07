@@ -31420,6 +31420,12 @@
     "toDo": "待办"
   },
   "projectAssistant": {
+    "attachImage": "添加图片",
+    "attachedImage": "附带的图片",
+    "removeImage": "移除图片",
+    "imageLimitReached": "每条消息最多添加 {{max}} 张图片。",
+    "imageAttachFailed": "无法添加图片，请选择较小的 PNG、JPEG、GIF 或 WebP 图片。",
+    "imageLoadFailed": "无法加载图片",
     "runOnPairedHost": "在配对主机上运行",
     "invalidCliStages": "请指定 1 至 8 个 CLI 阶段，并为每个阶段填写不超过 12,000 个字符的指令。",
     "repositories": "仓库",

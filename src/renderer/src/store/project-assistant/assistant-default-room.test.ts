@@ -122,13 +122,20 @@ it('opens the initial discussion after creating a workspace without a second cre
 it('does not open a late initial room after switching workspaces', async () => {
   const { bridge } = createAssistantFixture()
   const pending = deferred<Result<OperationOutput<'listConversations'>>>()
-  vi.spyOn(bridge, 'listConversations').mockReturnValueOnce(pending.promise)
+  const listConversations = vi
+    .spyOn(bridge, 'listConversations')
+    .mockReturnValueOnce(pending.promise)
   store = createProjectAssistantStore(bridge)
   await store.start()
   const selecting = store.selectProject(project.id)
-  await store.selectProject(otherProject.id)
+  await vi.waitFor(() => {
+    expect(listConversations).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: project.id })
+    )
+  })
+  const selectingOther = store.selectProject(otherProject.id)
   pending.resolve(ok({ items: [conversation], nextCursor: null }))
-  await selecting
+  await Promise.all([selecting, selectingOther])
   expect(store.getState().projectId).toBe(otherProject.id)
   expect(store.getState().conversationId).toBeNull()
 })

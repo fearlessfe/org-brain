@@ -3,10 +3,15 @@ import { z } from 'zod'
 import type { ModelInput } from '@orca-cloud/project-assistant-contract'
 import { CloudSecretToolResultSchema } from '@orca-cloud/project-assistant-contract'
 import { cloudSecretToolCatalog } from '../cloud-secrets/model-tools.js'
-import { providerMessages } from './model-request.js'
+import {
+  ImageBlockSchema,
+  providerMessages,
+  type MessageImageResolver
+} from './model-request.js'
 
 const BlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }).strict(),
+  ImageBlockSchema,
   z.object({ type: z.literal('thinking'), thinking: z.string(), signature: z.string() }).strict(),
   z.object({ type: z.literal('redacted_thinking'), data: z.string() }).strict(),
   z
@@ -197,6 +202,7 @@ export function checkedSecretModelFetch(options: {
   receiptSchema?: z.ZodType<unknown>
   timeoutMs: number
   abort: () => void
+  resolveImage?: MessageImageResolver
 }): typeof fetch {
   const frames: Frame[] = []
   return async (url, init) => {
@@ -216,7 +222,7 @@ export function checkedSecretModelFetch(options: {
       ) {
         throw new Error('Model tools differ from catalog')
       }
-      const expected = flattened(providerMessages(options.input))
+      const expected = flattened(providerMessages(options.input, options.resolveImage))
       for (const frame of frames) {
         expected.push(...flattened([frame]))
         const results: Block[] = []

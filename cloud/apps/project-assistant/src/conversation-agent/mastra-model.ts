@@ -43,7 +43,11 @@ import {
 } from './context-extraction.js'
 import { parseModelConfiguration, type ModelConfiguration } from './model-configuration.js'
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
-import { checkedModelFetch } from './model-request.js'
+import {
+  checkedModelFetch,
+  resolveMessageImage,
+  type MessageImageResolver
+} from './model-request.js'
 import { countModelTokens } from './token-counter.js'
 import {
   cloudSecretToolCatalog,
@@ -64,6 +68,7 @@ export function modelAgent(options: {
   workspaceRepositoryTool?: ReturnType<typeof createWorkspaceRepositoryTool>
   repositoryTools?: ReturnType<typeof createCodeGraphTools>
   readTools?: ReturnType<typeof createTencentReadTools>
+  resolveImage?: MessageImageResolver
 }) {
   const { input, configuration, transport, controller, format } = options
   const executed = () => [
@@ -103,14 +108,16 @@ export function modelAgent(options: {
             WorkspaceRepositoryResult
           ]),
           timeoutMs: configuration.timeoutMs,
-          abort: () => controller.abort()
+          abort: () => controller.abort(),
+          resolveImage: options.resolveImage
         })
       : checkedModelFetch({
           input,
           baseUrl: configuration.baseUrl,
           transport,
           abort: () => controller.abort(),
-          format
+          format,
+          resolveImage: options.resolveImage
         })
   })
   const agent = new Agent({
@@ -135,12 +142,31 @@ export function modelAgent(options: {
   return agent
 }
 
-export function agentMessages(input: ModelInput): CoreMessage[] {
-  return input.messages.map((message) =>
-    message.role === 'user'
+export function agentMessages(
+  input: ModelInput,
+  resolveImage?: MessageImageResolver
+): CoreMessage[] {
+  return input.messages.map((message) => {
+    if (message.role === 'user' && message.images?.length) {
+      return {
+        role: 'user' as const,
+        content: [
+          { type: 'text' as const, text: message.content },
+          ...message.images.map((image) => {
+            const resolved = resolveMessageImage(image, resolveImage)
+            return {
+              type: 'image' as const,
+              image: resolved.data,
+              mimeType: resolved.mediaType
+            }
+          })
+        ]
+      }
+    }
+    return message.role === 'user'
       ? { role: 'user', content: message.content }
       : { role: 'assistant', content: message.content }
-  )
+  })
 }
 
 export function executionOptions(
@@ -181,6 +207,7 @@ export function createMastraModelPort(options: {
   ) => ReturnType<typeof createWorkspaceRepositoryTool>
   repositoryTools?: (signal: AbortSignal) => ReturnType<typeof createCodeGraphTools>
   readTools?: (signal: AbortSignal) => ReturnType<typeof createTencentReadTools>
+  resolveImage?: MessageImageResolver
 }): ModelPort {
   const conversation = ConversationSchema.parse(options.conversation)
   const configuration = parseModelConfiguration(options.configuration)
@@ -246,6 +273,7 @@ export function createMastraModelPort(options: {
         ...request,
         configuration,
         transport,
+        resolveImage: options.resolveImage,
         ...(options.askUserSession?.() ||
         options.secretSession?.() ||
         options.readTools ||
@@ -315,8 +343,9 @@ export function createMastraModelPort(options: {
           ...(options.readTools ? { readTools: options.readTools(signal) } : {}),
           ...(secretSession
             ? { secretTools: createCloudSecretModelTools(secretSession, signal) }
-            : {})
-        }).stream(agentMessages(input), {
+            : {}),
+          resolveImage: options.resolveImage
+        }).stream(agentMessages(input, options.resolveImage), {
           ...executionOptions(conversation, signal, input),
           ...(askUserSession ||
           secretSession ||

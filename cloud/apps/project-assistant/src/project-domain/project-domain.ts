@@ -3,7 +3,7 @@ import type { Pool } from 'pg'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { createConversation, listConversations } from './conversations.js'
 import { domainResult } from './domain-error.js'
-import { getMessage, listMessages } from './messages.js'
+import { getMessage, getMessageImage, listMessages } from './messages.js'
 import {
   createProject,
   listProjects,
@@ -28,6 +28,13 @@ export function createProjectDomain(options: {
       identity: Identity
       input: OperationInput<'getMessage'>
     }) => execute((client) => getMessage(client, identity, input)),
+    getMessageImage: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'getMessageImage'>
+    }) => execute((client) => getMessageImage(client, identity, input)),
     listProjects: ({
       identity,
       input

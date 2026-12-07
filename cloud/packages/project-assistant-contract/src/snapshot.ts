@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ContextSourceSchema, ContextVersionSchema } from './context.js'
 import { MessageSchema, UsageSchema } from './generation.js'
+import { MAX_MESSAGE_IMAGES, MessageImageSchema } from './message-images.js'
 import {
   AttemptIdSchema,
   AuthorSchema,
@@ -82,7 +83,15 @@ export const ModelInputSchema = z
     templateVersion: z.string().min(1).max(128),
     system: z.string().min(1),
     messages: z
-      .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) }).strict())
+      .array(
+        z
+          .object({
+            role: z.enum(['user', 'assistant']),
+            content: z.string().min(1),
+            images: z.array(MessageImageSchema).min(1).max(MAX_MESSAGE_IMAGES).optional()
+          })
+          .strict()
+      )
       .min(1),
     maxOutputTokens: SequenceSchema.min(1)
   })

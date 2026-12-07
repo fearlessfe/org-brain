@@ -7,7 +7,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { ModelConfiguration } from './model-configuration.js'
 import { INVALID_MODEL_INPUT, modelError } from './model-errors.js'
-import { providerMessages } from './model-request.js'
+import { providerMessages, type MessageImageResolver } from './model-request.js'
 import type { cloudSecretToolCatalog } from '../cloud-secrets/model-tools.js'
 
 const CountResponseSchema = z.object({
@@ -26,6 +26,7 @@ export async function countModelTokens(options: {
   configuration: ModelConfiguration
   transport: typeof fetch
   tools?: ReturnType<typeof cloudSecretToolCatalog>
+  resolveImage?: MessageImageResolver
 }): Promise<Result<{ tokens: number; counterVersion: string }>> {
   const { configuration, transport } = options
   const parsed = ModelInputSchema.safeParse(options.input)
@@ -47,7 +48,7 @@ export async function countModelTokens(options: {
       body: JSON.stringify({
         model: parsed.data.model,
         system: [{ type: 'text', text: parsed.data.system }],
-        messages: providerMessages(parsed.data),
+        messages: providerMessages(parsed.data, options.resolveImage),
         ...(options.tools ? { tools: options.tools } : {})
       })
     }

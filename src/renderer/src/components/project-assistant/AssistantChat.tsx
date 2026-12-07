@@ -7,6 +7,7 @@ import type { ProjectAssistantStore } from '@/store/project-assistant/project-as
 import { actorLabel } from './TeamMembership'
 import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
+import { AssistantMessageImages } from './AssistantMessageImages'
 import { AssistantResponse } from './AssistantResponse'
 import { AssistantTurn } from './AssistantTurn'
 import { AssistantUserRequest } from './AssistantUserRequest'
@@ -123,9 +124,16 @@ export function AssistantChat({
                               </span>
                             )}
                             {fromUser ? (
-                              <p className="min-w-0 max-w-[85%] rounded-3xl bg-primary px-5 py-3 text-sm break-words whitespace-pre-wrap text-primary-foreground">
-                                {message.text}
-                              </p>
+                              <>
+                                {message.images && message.images.length > 0 && (
+                                  <AssistantMessageImages store={store} images={message.images} />
+                                )}
+                                {message.text.length > 0 && (
+                                  <p className="min-w-0 max-w-[85%] rounded-3xl bg-primary px-5 py-3 text-sm break-words whitespace-pre-wrap text-primary-foreground">
+                                    {message.text}
+                                  </p>
+                                )}
+                              </>
                             ) : (
                               <div className="w-full min-w-0 break-words">
                                 <AssistantResponse text={message.text} parts={message.parts} />

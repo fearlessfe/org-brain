@@ -12,6 +12,7 @@ import { createOfficialMemoryControl } from './official-memory/control.js'
 import {
   CapabilitiesSchema,
   CONTRACT_VERSION,
+  MESSAGE_IMAGES_REVISION,
   PI_ROOM_CHAT_REVISION,
   ROOM_CLI_REVISION
 } from '@orca-cloud/project-assistant-contract'
@@ -235,7 +236,7 @@ export function createProjectAssistantBackend(options: {
       config.model.kind === 'enabled'
         ? {
             kind: 'supported',
-            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}${ROOM_CLI_REVISION}`
+            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}${MESSAGE_IMAGES_REVISION}${ROOM_CLI_REVISION}`
           }
         : { kind: 'unsupported', reason: 'Model is not configured' },
     memory: officialServices

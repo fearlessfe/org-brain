@@ -25,6 +25,7 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     alignSelf: 'flex-end',
     maxWidth: '90%',
     padding: spacing.md,
+    gap: spacing.sm,
     backgroundColor: colors.chatUserSurface,
     borderRadius: radii.control
   },
@@ -34,7 +35,70 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle
   },
-  group: { gap: spacing.sm }
+  messageField: {
+    maxHeight: 120
+  },
+  group: { gap: spacing.sm },
+  imageGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm
+  },
+  draftImageTile: {
+    position: 'relative',
+    width: 64,
+    height: 64,
+    borderRadius: radii.control,
+    overflow: 'hidden',
+    backgroundColor: colors.bgRaised
+  },
+  draftImage: {
+    width: 64,
+    height: 64
+  },
+  draftImageRemove: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)'
+  },
+  draftImageRemoveText: {
+    color: colors.onAccent,
+    fontSize: 12,
+    fontWeight: '600'
+  },
+  messageImage: {
+    width: 140,
+    height: 140,
+    borderRadius: radii.control,
+    backgroundColor: colors.bgRaised
+  },
+  imageFallback: {
+    width: 140,
+    height: 100,
+    borderRadius: radii.control,
+    backgroundColor: colors.bgRaised,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.sm
+  },
+  imageModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+    gap: spacing.md
+  },
+  imageModalPicture: {
+    width: '100%',
+    height: '78%'
+  }
 }))
 
 export function useWorkspaceStyles() {

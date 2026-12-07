@@ -9,7 +9,10 @@ const CLOSED: SoftKeyboardState = { height: 0, visible: false }
 
 // Use iOS will-events to animate with the keyboard, Android did-events where will-events do not exist. Share one subscription for height and visibility.
 export function useSoftKeyboard(): SoftKeyboardState {
-  const [keyboard, setKeyboard] = useState<SoftKeyboardState>(CLOSED)
+  const [keyboard, setKeyboard] = useState<SoftKeyboardState>(() => {
+    const height = Math.max(0, currentSoftKeyboardHeight())
+    return { height, visible: height > 0 }
+  })
 
   useEffect(
     () =>

@@ -229,5 +229,11 @@ export const migrations: readonly Migration[] = [
     name: 'room-cli-stages',
     checksum: 'a354b80c83ca37d35974fcc6209b32ef1ef7e7f35b2d88e8c39525ce8cd0a37d',
     sql: readFileSync(new URL('./sql/037-room-cli-stages.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 38,
+    name: 'message-images',
+    checksum: 'e0493ef968741bf8a143d79e7fc40db804c2433b453ba3724e14bbcb7445d682',
+    sql: readFileSync(new URL('./sql/038-message-images.sql', import.meta.url), 'utf8')
   }
 ]

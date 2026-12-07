@@ -1,12 +1,15 @@
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import { ArrowUp, Plus, Square } from 'lucide-react'
+import { ArrowUp, ImagePlus, Plus, Square } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
+  MAX_MESSAGE_IMAGES,
   suggestRoomCliRequest,
   supportsRoomCli,
   supportsRoomChatQueue,
   type TurnMode
 } from '@orca-cloud/project-assistant-contract'
+import { pastedImageFiles } from './assistant-image-preparation'
+import { AssistantDraftImages, useAssistantDraftImages } from './AssistantMessageImages'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -40,6 +43,9 @@ export function AssistantComposer({
   const t = useTranslate()
   const id = useId()
   const [text, setText] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const draftImages = useAssistantDraftImages(readOnly)
+  const { images, attaching } = draftImages
   const currentMode = useRef(mode)
   useLayoutEffect(() => {
     currentMode.current = mode
@@ -66,9 +72,10 @@ export function AssistantComposer({
     state.capabilities?.kind === 'ready' &&
     supportsRoomChatQueue(state.capabilities.value)
   const sendBusy = state.pending !== null || (active && !canQueue)
-  const showStop = active && (!canQueue || !text.trim())
+  const showStop = active && (!canQueue || (!text.trim() && images.length === 0))
   const canRunCli =
     mode.kind === 'chat' &&
+    images.length === 0 &&
     state.capabilities?.kind === 'ready' &&
     supportsRoomCli(state.capabilities.value) &&
     state.session.kind === 'ready' &&
@@ -76,11 +83,13 @@ export function AssistantComposer({
     state.selectedProject?.owner === state.session.value.subject
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
   const submit = async (message = text) => {
+    const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
     if (
       sendBusy ||
+      attaching ||
       readOnly ||
       staleRevision ||
-      !text.trim() ||
+      (!message.trim() && attached.length === 0) ||
       !state.conversationId ||
       (mode.kind === 'new-plan' && !mode.title.trim())
     ) {
@@ -88,6 +97,7 @@ export function AssistantComposer({
     }
     const fingerprint = JSON.stringify({
       text: message,
+      images: attached,
       mode,
       conversationId: state.conversationId
     })
@@ -98,11 +108,13 @@ export function AssistantComposer({
       await store.submit({
         conversationId: state.conversationId,
         text: message,
+        ...(attached.length ? { images: attached } : {}),
         mode,
         requestId: request.current.requestId
       })
     ) {
       setText((current) => (current === text ? '' : current))
+      draftImages.clear()
       request.current = null
       if (mode.kind !== 'chat' && currentMode.current === mode) {
         setMode({ kind: 'chat' })
@@ -194,6 +206,24 @@ export function AssistantComposer({
           </div>
         </SecuritySurface>
       )}
+      {draftImages.error && (
+        <p role="alert" className="text-xs text-destructive">
+          {draftImages.error}
+        </p>
+      )}
+      <AssistantDraftImages images={images} disabled={sendBusy} onRemove={draftImages.remove} />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          void draftImages.addFiles(files)
+        }}
+      />
       <div className="flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
         <DropdownMenu>
           <Tooltip>
@@ -215,6 +245,12 @@ export function AssistantComposer({
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" side="top">
+            <DropdownMenuItem
+              disabled={attaching || images.length >= MAX_MESSAGE_IMAGES}
+              onSelect={() => fileInputRef.current?.click()}
+            >
+              {t('projectAssistant.attachImage', 'Attach image')}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
               {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
@@ -235,16 +271,38 @@ export function AssistantComposer({
               ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-round"
+              aria-label={t('projectAssistant.attachImage', 'Attach image')}
+              disabled={readOnly || sendBusy || attaching || images.length >= MAX_MESSAGE_IMAGES}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t('projectAssistant.attachImage', 'Attach image')}</TooltipContent>
+        </Tooltip>
         <Textarea
           variant="composer"
           id={id}
           rows={1}
           placeholder={t('projectAssistant.sendMessage', 'Send a message')}
-          required
+          required={images.length === 0}
           maxLength={48000}
           value={text}
           onChange={(event) => setText(event.target.value)}
           disabled={readOnly}
+          onPaste={(event) => {
+            const pasted = pastedImageFiles(event.clipboardData?.items)
+            if (pasted.length > 0) {
+              event.preventDefault()
+              void draftImages.addFiles(pasted)
+            }
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
@@ -275,9 +333,10 @@ export function AssistantComposer({
                 aria-label={t('projectAssistant.send', 'Send')}
                 disabled={
                   sendBusy ||
+                  attaching ||
                   readOnly ||
                   staleRevision ||
-                  !text.trim() ||
+                  (!text.trim() && images.length === 0) ||
                   (mode.kind === 'new-plan' && !mode.title.trim())
                 }
               >

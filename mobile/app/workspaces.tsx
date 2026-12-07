@@ -2,19 +2,13 @@ import { JieshengIntroduction } from '../src/workspaces/JieshengIntroduction'
 import * as Linking from 'expo-linking'
 import { Stack } from 'expo-router'
 import { useEffect, useState } from 'react'
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  View
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ProjectAssistantBridge, SessionSchema } from '@orca-cloud/project-assistant-contract'
 import { TextField } from '../src/components/composer-input/TextField'
 import { useMobileTranslation } from '../src/i18n/use-mobile-translation'
+import { useMobileSessionKeyboardLift } from '../src/terminal/session/input-controls/use-mobile-session-keyboard-lift'
 import { Action, useWorkspaceStyles } from '../src/workspaces/WorkspaceControls'
 import { WorkspaceCatalog } from '../src/workspaces/WorkspaceCatalog'
 import { openWorkspaceService, valueOf } from '../src/workspaces/workspace-service'
@@ -37,6 +31,8 @@ function SignedIn({ bridge, subject }: { bridge: ProjectAssistantBridge; subject
 export default function WorkspaceRoute() {
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
+  const insets = useSafeAreaInsets()
+  const keyboardPadding = useMobileSessionKeyboardLift(insets.bottom)
   const [service, setService] = useState<ReturnType<typeof openWorkspaceService>>()
   const [retry, setRetry] = useState(0)
   const [session, setSession] = useState<Session | null>(null)
@@ -116,9 +112,8 @@ export default function WorkspaceRoute() {
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
       <Stack.Screen options={{ title: t('home.cloudWorkspaces', 'Jiesheng'), headerShown: true }} />
-      <KeyboardAvoidingView
-        style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <View
+        style={[styles.screen, keyboardPadding > 0 ? { paddingBottom: keyboardPadding } : null]}
       >
         {service === undefined ? (
           <ActivityIndicator />
@@ -179,7 +174,7 @@ export default function WorkspaceRoute() {
             ) : null}
           </ScrollView>
         )}
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   )
 }

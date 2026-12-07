@@ -71,6 +71,8 @@ export function registerProjectAssistantIpc(input: {
           client.bridge.getTurnSnapshot(parseInput(OperationSchemas.getTurnSnapshot.input, raw)),
         getMessage: (raw) =>
           client.bridge.getMessage(parseInput(OperationSchemas.getMessage.input, raw)),
+        getMessageImage: (raw) =>
+          client.bridge.getMessageImage(parseInput(OperationSchemas.getMessageImage.input, raw)),
         listMessages: (raw) =>
           client.bridge.listMessages(parseInput(OperationSchemas.listMessages.input, raw)),
         submitTurn: (raw) =>

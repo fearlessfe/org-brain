@@ -9168,6 +9168,15 @@
     }
   },
   "projectAssistant": {
+    "attachImage": "Attach image",
+    "attachedImage": "Attached image",
+    "removeImage": "Remove image",
+    "imageLimitReached": "Up to {{max}} images per message.",
+    "imagePermissionDenied": "Photo permission denied.",
+    "imageTooLarge": "Image is too large to send.",
+    "imageAttachFailed": "Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.",
+    "imageLoadFailed": "Could not load image",
+    "imagesUnavailable": "Update the workspace service to send images.",
     "repositories": "Repositories",
     "noRepositories": "No repositories linked to this workspace.",
     "repositoriesUnavailable": "Update the workspace service to use shared repositories.",

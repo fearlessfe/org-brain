@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  MAX_MESSAGE_IMAGES,
   isWorkspaceAgentConversation,
+  supportsMessageImages,
   supportsRoomChatQueue
 } from '@orca-cloud/project-assistant-contract'
 import type {
@@ -15,7 +17,16 @@ import type {
 import { isActiveTurn, listRoomMessages } from '../../../src/shared/project-assistant-room-turn'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useKeyboardOcclusion } from '../platform/keyboard/keyboard-occlusion'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
+import { WorkspaceMessageImages } from './WorkspaceMessageImages'
+import {
+  WorkspaceImagePermissionError,
+  WorkspaceImageTooLargeError,
+  WorkspaceImageUnsupportedError,
+  pickWorkspaceImages,
+  type PickedWorkspaceImage
+} from './workspace-image-picker'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
@@ -100,15 +111,81 @@ export function WorkspaceConversation({
     }
   }, [cache, conversationId, turn.data, room.projectId])
   const [text, setText] = useState('')
+  const [images, setImages] = useState<PickedWorkspaceImage[]>([])
+  const [pickingImages, setPickingImages] = useState(false)
+  const [imageError, setImageError] = useState<string | null>(null)
   const [plan, setPlan] = useState(false)
   const [title, setTitle] = useState('')
+  const keyboardHeight = useKeyboardOcclusion()
   const canQueue = !plan && turn.data?.mode.kind === 'chat' && queueEnabled
   const action = useWorkspaceAction()
   const scroll = useRef<ScrollViewInstance>(null)
   const atBottom = useRef(true)
+  useEffect(() => {
+    if (keyboardHeight > 0 && atBottom.current) {
+      scroll.current?.scrollToEnd({ animated: false })
+    }
+  }, [keyboardHeight])
   const mode: TurnMode = plan ? { kind: 'new-plan', title: title.trim() } : { kind: 'chat' }
+  const attachImages = async () => {
+    if (pickingImages || action.busy) {
+      return
+    }
+    const remaining = MAX_MESSAGE_IMAGES - images.length
+    if (remaining <= 0) {
+      setImageError(
+        t('projectAssistant.imageLimitReached', 'Up to {{max}} images per message.', {
+          max: MAX_MESSAGE_IMAGES
+        })
+      )
+      return
+    }
+    setPickingImages(true)
+    setImageError(null)
+    try {
+      const picked = await pickWorkspaceImages(remaining)
+      if (picked.length > 0) {
+        setImages((current) => [...current, ...picked].slice(0, MAX_MESSAGE_IMAGES))
+      }
+    } catch (error) {
+      if (error instanceof WorkspaceImagePermissionError) {
+        setImageError(t('projectAssistant.imagePermissionDenied', 'Photo permission denied.'))
+      } else if (error instanceof WorkspaceImageTooLargeError) {
+        setImageError(t('projectAssistant.imageTooLarge', 'Image is too large to send.'))
+      } else if (error instanceof WorkspaceImageUnsupportedError) {
+        setImageError(
+          t(
+            'projectAssistant.imageAttachFailed',
+            'Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.'
+          )
+        )
+      } else {
+        setImageError(
+          t(
+            'projectAssistant.imageAttachFailed',
+            'Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.'
+          )
+        )
+      }
+    } finally {
+      setPickingImages(false)
+    }
+  }
+  const hasDraft = text.trim().length > 0 || images.length > 0
   const send = async () => {
-    const input = { text: text.trim(), conversationId, mode }
+    if (images.length > 0 && capabilities.data && !supportsMessageImages(capabilities.data)) {
+      setImageError(
+        t('projectAssistant.imagesUnavailable', 'Update the workspace service to send images.')
+      )
+      return
+    }
+    const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
+    const input = {
+      text: text.trim(),
+      ...(attached.length ? { images: attached } : {}),
+      conversationId,
+      mode
+    }
     if (
       await action.run(input, async (requestId) => {
         const next = await valueOf(bridge.submitTurn({ ...input, requestId }))
@@ -117,6 +194,8 @@ export function WorkspaceConversation({
       })
     ) {
       setText('')
+      setImages([])
+      setImageError(null)
       setTitle('')
       setPlan(false)
       atBottom.current = true
@@ -126,6 +205,8 @@ export function WorkspaceConversation({
     <View style={styles.screen}>
       <ScrollView
         ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
         contentContainerStyle={styles.stack}
         onContentSizeChange={() => {
           if (atBottom.current) {
@@ -150,13 +231,18 @@ export function WorkspaceConversation({
         )}
         {!page.error &&
           messages.map((m) => (
-            <View key={m.id} style={m.author.kind === 'user' ? styles.user : undefined}>
+            <View key={m.id} style={m.author.kind === 'user' ? styles.user : styles.group}>
               {m.author.kind === 'user' && m.author.subject !== subject && (
                 <Text style={styles.meta}>{m.author.subject}</Text>
               )}
-              <Text selectable style={styles.body}>
-                {m.text}
-              </Text>
+              {m.images && m.images.length > 0 && (
+                <WorkspaceMessageImages bridge={bridge} images={m.images} />
+              )}
+              {m.text.length > 0 && (
+                <Text selectable style={styles.body}>
+                  {m.text}
+                </Text>
+              )}
             </View>
           ))}
         {running && (
@@ -184,8 +270,34 @@ export function WorkspaceConversation({
               maxLength={200}
             />
           )}
+          {images.length > 0 && (
+            <View style={styles.imageGrid}>
+              {images.map((image) => (
+                <View key={image.id} style={styles.draftImageTile}>
+                  <Image
+                    source={{ uri: image.previewUri }}
+                    style={styles.draftImage}
+                    resizeMode="cover"
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('projectAssistant.removeImage', 'Remove image')}
+                    disabled={action.busy}
+                    onPress={() => {
+                      setImages((current) => current.filter((item) => item.id !== image.id))
+                      setImageError(null)
+                    }}
+                    style={styles.draftImageRemove}
+                  >
+                    <Text style={styles.draftImageRemoveText}>✕</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
           <TextField
             multiline
+            style={styles.messageField}
             label={t('projectAssistant.message', 'Message')}
             value={text}
             editable={!action.busy}
@@ -193,6 +305,11 @@ export function WorkspaceConversation({
             maxLength={48000}
           />
           <View style={styles.row}>
+            <Action
+              label={t('projectAssistant.attachImage', 'Attach image')}
+              disabled={action.busy || pickingImages || images.length >= MAX_MESSAGE_IMAGES}
+              onPress={() => void attachImages()}
+            />
             <Action
               label={
                 plan
@@ -202,7 +319,7 @@ export function WorkspaceConversation({
               disabled={action.busy || running}
               onPress={() => setPlan(!plan)}
             />
-            {running && turn.data && (!canQueue || !text.trim()) ? (
+            {running && turn.data && (!canQueue || !hasDraft) ? (
               <Action
                 label={t('projectAssistant.stop', 'Stop')}
                 disabled={action.busy}
@@ -225,11 +342,12 @@ export function WorkspaceConversation({
               <Action
                 primary
                 label={t('projectAssistant.send', 'Send')}
-                disabled={!text.trim() || action.busy || (plan && !title.trim())}
+                disabled={!hasDraft || action.busy || pickingImages || (plan && !title.trim())}
                 onPress={() => void send()}
               />
             )}
           </View>
+          {imageError && <Text style={styles.error}>{imageError}</Text>}
           {action.error && <Text style={styles.error}>{action.error.message}</Text>}
         </View>
       )}

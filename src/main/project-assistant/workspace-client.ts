@@ -121,6 +121,7 @@ export function createWorkspaceClient(input: {
     createConversation: operation('createConversation', OperationSchemas.createConversation),
     listMessages: operation('listMessages', OperationSchemas.listMessages),
     getMessage: operation('getMessage', OperationSchemas.getMessage),
+    getMessageImage: operation('getMessageImage', OperationSchemas.getMessageImage),
     getTurnSnapshot: operation('getTurnSnapshot', OperationSchemas.getTurnSnapshot),
     submitTurn: operation('submitTurn', OperationSchemas.submitTurn),
     getTurn: operation('getTurn', OperationSchemas.getTurn),

@@ -1,7 +1,7 @@
 import type { ConversationId, Identity } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
-import { messageColumns } from '../project-domain/domain-rows.js'
+import { MessageRowSchema, messageColumns } from '../project-domain/domain-rows.js'
 import { requireConversation } from '../project-domain/project-access.js'
 import { fail } from '../project-domain/domain-error.js'
 import { CheckpointSchema, CompletionEventSchema } from './checkpoint-contract.js'
@@ -72,7 +72,12 @@ export async function readCompletionEvents(
        WHERE m.id=ANY($1::uuid[]) ORDER BY m.sequence`,
     [references.flatMap((row) => [row.user_message_id, row.assistant_message_id])]
   )
-  const byId = new Map(messages.rows.map((row) => [row.id, row]))
+  const byId = new Map<string, ReturnType<typeof MessageRowSchema.parse>>(
+    messages.rows.map((row) => {
+      const parsed = MessageRowSchema.parse(row)
+      return [parsed.id, parsed]
+    })
+  )
   return references.map((row) => {
     const event = CompletionEventSchema.parse({
       ...row,

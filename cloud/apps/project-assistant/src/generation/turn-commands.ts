@@ -80,6 +80,7 @@ export async function submitTurn(
         })
         if (
           input.mode.kind !== 'chat' ||
+          input.images?.length ||
           !intent.success ||
           JSON.stringify(intent.data) !== JSON.stringify(input.roomCli)
         )
@@ -118,7 +119,8 @@ export async function submitTurn(
         identity,
         conversationId: input.conversationId,
         turnId,
-        text: input.text
+        text: input.text,
+        images: input.images
       })
       await client.query('UPDATE project_assistant.turns SET message_id=$2 WHERE id=$1', [
         turnId,

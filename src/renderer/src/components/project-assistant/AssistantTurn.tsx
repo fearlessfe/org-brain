@@ -34,7 +34,7 @@ export function AssistantTurn({
           <p role="status" className="text-xs text-muted-foreground">
             {turnLabel(state.kind, t)}
           </p>
-          {(view.text || view.parts?.length) && (
+          {Boolean(view.text || view.parts?.length) && (
             <div className="min-w-0 break-words">
               <AssistantResponse text={view.text} parts={view.parts} growing={active} />
             </div>

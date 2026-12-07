@@ -8922,6 +8922,15 @@
     "cloneFailedLine": "无法克隆 {{name}}。"
   },
   "projectAssistant": {
+    "attachImage": "添加图片",
+    "attachedImage": "附带的图片",
+    "removeImage": "移除图片",
+    "imageLimitReached": "每条消息最多添加 {{max}} 张图片。",
+    "imagePermissionDenied": "未获得相册权限。",
+    "imageTooLarge": "图片过大，无法发送。",
+    "imageAttachFailed": "无法添加图片，请选择较小的 PNG、JPEG、GIF 或 WebP 图片。",
+    "imageLoadFailed": "无法加载图片",
+    "imagesUnavailable": "请更新工作区服务以发送图片。",
     "repositories": "仓库",
     "noRepositories": "这个工作区尚未关联仓库。",
     "repositoriesUnavailable": "请更新工作区服务以使用共享仓库。",
