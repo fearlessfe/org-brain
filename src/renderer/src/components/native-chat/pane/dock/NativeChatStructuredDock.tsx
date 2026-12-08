@@ -13,7 +13,11 @@ export function NativeChatStructuredDock({
   children: ReactNode
 }) {
   return (
-    <NativeChatDock shown={shown} keepFloatingTerminalTriggerClear={pane.isVisible}>
+    <NativeChatDock
+      shown={shown}
+      active={pane.isVisible}
+      keepFloatingTerminalTriggerClear={pane.isVisible}
+    >
       {pane.isVisible && pane.isFocusedGroup ? (
         <NativeChatSecretRequestForm target={pane.target} sessionId={pane.sessionId} />
       ) : null}

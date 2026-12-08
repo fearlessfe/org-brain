@@ -55,6 +55,9 @@ export const BRIDGE_RELAYED_GROUP_ROUTE_GRANT = 'relayedGroupRoute'
 // This shell serves /workspaces/[hostId] scoped to a paired computer; older shells have only /workspaces.
 export const BRIDGE_DEVICE_WORKSPACES_ROUTE_GRANT = 'deviceWorkspacesRoute'
 
+// This shell forwards orca://<source>/link return links into the focused page; older shells never do.
+export const BRIDGE_CONNECTOR_RETURN_GRANT = 'connectorReturn'
+
 // Granted to every page this shell opens, whatever its route declares.
 export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_FAULT_GRANT,
@@ -64,5 +67,6 @@ export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_CHAT_VISUAL_FRAME_GRANT,
   BRIDGE_LONG_EXTERNAL_LINK_GRANT,
   BRIDGE_RELAYED_GROUP_ROUTE_GRANT,
-  BRIDGE_DEVICE_WORKSPACES_ROUTE_GRANT
+  BRIDGE_DEVICE_WORKSPACES_ROUTE_GRANT,
+  BRIDGE_CONNECTOR_RETURN_GRANT
 ]

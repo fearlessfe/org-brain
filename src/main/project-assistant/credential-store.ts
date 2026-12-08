@@ -18,7 +18,10 @@ const EnvelopeSchema = lazyZodSchema(() =>
 export function createProjectAssistantCredentialStore(input: {
   userDataPath: string
   serviceKey: string
-  encryption?: typeof guardedSafeStorage
+  encryption?: Pick<
+    typeof guardedSafeStorage,
+    'isEncryptionAvailable' | 'encryptString' | 'decryptString'
+  >
 }): CredentialStore & { flush(): Promise<void> } {
   const serviceKey = z
     .string()

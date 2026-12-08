@@ -12,7 +12,7 @@ import { ShareSkillsSettingsPane } from '../skills/sharing/ShareSkillsSettingsPa
 import { SettingsSection } from '../section-layout/SettingsSection'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
-import type { SettingsRenderContext } from './settings-render-context'
+import { getSettingsHostServerName, type SettingsRenderContext } from './settings-render-context'
 import { SettingsGroup } from '../section-layout/SettingsGroup'
 import { WorkspaceCleanupSettingsPane } from '../workspace-cleanup/WorkspaceCleanupSettingsPane'
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
@@ -109,7 +109,7 @@ export function renderIntegrationsSettingsSection(
   context: SettingsRenderContext,
   t: Translate = translate
 ): React.JSX.Element {
-  const { navigation, view } = context
+  const { model, navigation, view } = context
   return (
     <SettingsSection
       id="integrations"
@@ -120,7 +120,9 @@ export function renderIntegrationsSettingsSection(
       )}
       searchEntries={navigation.getSectionSearchEntries('integrations')}
     >
-      {view.isSectionMounted('integrations') ? <IntegrationsPane /> : null}
+      {view.isSectionMounted('integrations') ? (
+        <IntegrationsPane hostScope={model.settingsHostScope} />
+      ) : null}
     </SettingsSection>
   )
 }
@@ -130,15 +132,24 @@ export function renderMobileSettingsSection(
   t: Translate = translate
 ): React.JSX.Element | null {
   const { model, navigation, view } = context
+  const serverName = getSettingsHostServerName(model, t)
   return model.showDesktopOnlySettings ? (
     <SettingsSection
       id="mobile"
       title={t('auto.components.settings.Settings.c40dadaac8', 'Mobile')}
       badge="Beta"
-      description={t(
-        'auto.components.settings.Settings.c6c01ac209',
-        'Control terminals and agents from your phone.'
-      )}
+      description={
+        serverName === null
+          ? t(
+              'auto.components.settings.Settings.c6c01ac209',
+              'Control terminals and agents from your phone.'
+            )
+          : t(
+              'components.settings.mobile.localOnlyNotice',
+              'Control terminals and agents from your phone. These settings apply to this computer, not {{host}}.',
+              { host: serverName }
+            )
+      }
       searchEntries={navigation.getSectionSearchEntries('mobile')}
     >
       {view.isSectionMounted('mobile') ? <MobileSettingsPane /> : null}

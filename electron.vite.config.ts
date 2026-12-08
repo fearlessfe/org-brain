@@ -19,6 +19,7 @@ import {
   ONE_BYTE_UNMINIFIED_OUTPUT
 } from './config/build-plugins/sandboxed-script-bundles'
 import { createMainLocaleSubsetPlugin } from './config/build-plugins/main-locale-subset'
+import { createMainEnglishSourceGuardPlugin } from './config/build-plugins/main-english-source-guard'
 import { createSucraseUnusedTransformersPlugin } from './config/build-plugins/sucrase-unused-transformers'
 import { createKatexWoff2OnlyPlugin } from './config/build-plugins/katex-woff2-only'
 import { createMinifyLocaleJsonPlugin } from './config/build-plugins/minify-locale-json'
@@ -232,7 +233,8 @@ export const electronViteConfig: UserConfig = {
           createProcessHostDevRebuildPlugin(),
           createDarkBuildMarkerPlugin(),
           createSandboxedScriptBundlesPlugin(),
-          createMainLocaleSubsetPlugin()
+          createMainLocaleSubsetPlugin(),
+          createMainEnglishSourceGuardPlugin()
         ]
       }
     },
@@ -264,10 +266,7 @@ export const electronViteConfig: UserConfig = {
   renderer: {
     // Shared node_modules installs must not share dependency optimization state across worktrees.
     cacheDir: resolve('.cache/vite/renderer'),
-    define: {
-      ORCA_BUILD_COMMIT: ORCA_BUILD_COMMIT_LITERAL,
-      ...DARK_BUILD_DEFINES
-    },
+    define: { ORCA_BUILD_COMMIT: ORCA_BUILD_COMMIT_LITERAL, ...DARK_BUILD_DEFINES },
     resolve: {
       alias: {
         ...markdownParserAliases,
@@ -288,12 +287,7 @@ export const electronViteConfig: UserConfig = {
       createPdfjsViewerAssetsPlugin(),
       createViteCacheRetentionPlugin()
     ],
-    worker: {
-      format: 'es',
-      rollupOptions: {
-        output: { charset: 'ascii' }
-      }
-    },
+    worker: { format: 'es', rollupOptions: { output: { charset: 'ascii' } } },
     build: {
       manifest: true,
       reportCompressedSize: false,

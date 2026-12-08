@@ -25,6 +25,7 @@ import { pairingAuthorizationForContext } from './pairing/relay-pairing-authoriz
 import { deriveRelayHostId } from './director/relay-http-client'
 import { RelayDemandLedger } from './demand/relay-demand-ledger'
 import { createRelayRegionPreferenceReader } from './region-selection/relay-region-preference-reader'
+import { createRelayNetworkRoutes } from './relay-network-routes'
 
 type DesktopRelayServiceOptions = {
   userDataPath: string
@@ -91,7 +92,8 @@ export class DesktopRelayService {
           resolvePreferredRegion: regionPreference?.resolvePreferredRegion,
           measureRegionDecision: regionPreference?.measureRegionDecision,
           onAssignedCellActive: regionPreference?.noteAssignedCell,
-          onStatus: options.onStatus
+          onStatus: options.onStatus,
+          ...createRelayNetworkRoutes()
         })
         void this.flushRevokeOutbox(broker)
         return broker
@@ -116,10 +118,8 @@ export class DesktopRelayService {
 
   fenceAndCloseNow(hostCloseReason?: RelayHostCloseReason): void {
     // Hard sign-out fences must stop ticks until the next auth mutation re-arms demand.
-    if (this.livenessTimer) {
-      clearInterval(this.livenessTimer)
-      this.livenessTimer = null
-    }
+    clearInterval(this.livenessTimer ?? undefined)
+    this.livenessTimer = null
     this.coordinator.fenceAndCloseNow(hostCloseReason)
   }
 
@@ -238,14 +238,10 @@ export class DesktopRelayService {
 
   stop(): void {
     this.stopped = true
-    if (this.demandExpiryTimer) {
-      clearTimeout(this.demandExpiryTimer)
-      this.demandExpiryTimer = null
-    }
-    if (this.livenessTimer) {
-      clearInterval(this.livenessTimer)
-      this.livenessTimer = null
-    }
+    clearTimeout(this.demandExpiryTimer ?? undefined)
+    this.demandExpiryTimer = null
+    clearInterval(this.livenessTimer ?? undefined)
+    this.livenessTimer = null
     this.coordinator.stop()
   }
 
@@ -315,10 +311,8 @@ export class DesktopRelayService {
     if (!this.livenessTimer) {
       this.livenessTimer = setInterval(() => this.ensureLive(), RELAY_LIVENESS_INTERVAL_MS)
     }
-    if (this.demandExpiryTimer) {
-      clearTimeout(this.demandExpiryTimer)
-      this.demandExpiryTimer = null
-    }
+    clearTimeout(this.demandExpiryTimer ?? undefined)
+    this.demandExpiryTimer = null
     this.coordinator.reconcile()
     const expiresAt = this.demandLedger.nextPendingExpiry()
     if (expiresAt !== null) {
