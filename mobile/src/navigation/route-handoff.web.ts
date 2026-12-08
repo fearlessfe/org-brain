@@ -5,6 +5,7 @@ import {
   BRIDGE_ROUTE_HREF_PATTERN
 } from '../mobile-web-shell/bridge/protocol/bridge-caps'
 import {
+  BRIDGE_DEVICE_WORKSPACES_ROUTE_GRANT,
   BRIDGE_RELAYED_GROUP_ROUTE_GRANT,
   BRIDGE_SESSION_PANE_RETURN_GRANT
 } from '../mobile-web-shell/bridge/protocol/bridge-frame-fields'
@@ -100,6 +101,11 @@ export function handOffRoute(
 }
 
 const GROUP_ROUTE_PATHNAME = /^\/h\/[^/]+\/group\/[^/]+\/?$/
+const DEVICE_WORKSPACES_ROUTE_PATHNAME = /^\/workspaces\/[^/]+\/?$/
+
+function isDeviceWorkspacesHref(href: string): boolean {
+  return DEVICE_WORKSPACES_ROUTE_PATHNAME.test(pathnameOf(href))
+}
 
 function isRelayedGroupHref(href: string): boolean {
   const queryStart = href.indexOf('?')
@@ -124,9 +130,10 @@ function postRouteToShell(
     return 'refused'
   }
   // Older native shells drop executionHost on /group/ routes and would open the paired computer instead.
+  const nativeGrants = client.getShellSession()?.grants.native ?? []
   if (
-    isRelayedGroupHref(target) &&
-    !(client.getShellSession()?.grants.native ?? []).includes(BRIDGE_RELAYED_GROUP_ROUTE_GRANT)
+    (isRelayedGroupHref(target) && !nativeGrants.includes(BRIDGE_RELAYED_GROUP_ROUTE_GRANT)) ||
+    (isDeviceWorkspacesHref(target) && !nativeGrants.includes(BRIDGE_DEVICE_WORKSPACES_ROUTE_GRANT))
   ) {
     report('shell-refused', target)
     return 'refused'

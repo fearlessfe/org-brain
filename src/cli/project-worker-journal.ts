@@ -1,3 +1,4 @@
+import { workerRegistrationsPath } from '../shared/project-worker-registration'
 import { createHash, randomUUID } from 'node:crypto'
 import { link, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -58,7 +59,10 @@ export const supervisorInput = z.object({
   job: jobSchema
 })
 export const workerDirectory = (cwd: string) =>
-  join(getDefaultUserDataPath(), 'project-workers', createHash('sha256').update(cwd).digest('hex'))
+  join(
+    workerRegistrationsPath(getDefaultUserDataPath()),
+    createHash('sha256').update(cwd).digest('hex')
+  )
 export function fsError(error: unknown, code: string) {
   return error instanceof Error && 'code' in error && error.code === code
 }

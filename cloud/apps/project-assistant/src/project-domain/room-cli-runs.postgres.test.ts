@@ -34,7 +34,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       expect(listed?.changeSequence).toBe(head.rows[0]?.sequence)
       const host = await pair('repo')
-      const other = await pair('other')
+      const other = await pair('repo')
       const workerId = randomUUID()
       const post = (path: string, token: string, body: unknown) =>
         fetch(f.base + path, {
@@ -44,6 +44,18 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         })
       const poll = { kind: 'poll', workerId, roomStageAgents: ['codex', 'kimi', 'agy'] }
       await post(host.endpoint, host.token, poll)
+      const otherWorkerId = randomUUID()
+      await post(other.endpoint, other.token, { ...poll, workerId: otherWorkerId })
+      const local = OperationSchemas.listExecutionHosts.output.parse(
+        (
+          await f.call('listExecutionHosts', {
+            projectId: project.id,
+            workerIds: [workerId]
+          })
+        ).body
+      )
+      expect(local.hosts.map((h) => h.id)).toEqual([host.hostId])
+      expect(local.hosts[0]?.roomStageAgents).toEqual(['codex', 'kimi', 'agy'])
       const turn = OperationSchemas.submitTurn.output.parse(
         (
           await f.call('submitTurn', {
@@ -52,14 +64,14 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             mode: { kind: 'chat' },
             roomCli: {
               version: 2,
-              host: 'repo',
+              hostId: host.hostId,
               stages: [
                 { agent: 'codex', instruction: '出方案' },
                 { agent: 'kimi', instruction: '执行' },
                 { agent: 'agy', instruction: 'review' }
               ]
             },
-            text: '@host repo\n@codex 出方案\n@kimi 执行\n@agy review'
+            text: '@codex 出方案\n@kimi 执行\n@agy review'
           })
         ).body
       )
@@ -75,6 +87,13 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(approved.rows[0]?.room_cli_authorizer).toBe(f.subject)
       const job = async () => (await (await post(host.endpoint, host.token, poll)).json()).job
       await expect.poll(job, { timeout: 20000 }).toMatchObject({ room: true })
+      expect(
+        (
+          await (
+            await post(other.endpoint, other.token, { ...poll, workerId: otherWorkerId })
+          ).json()
+        ).job
+      ).toBeNull()
       const claim = await job()
       expect(await job()).toEqual(claim)
       const context = () =>
@@ -138,7 +157,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         (
           await post(other.endpoint, other.token, {
             kind: 'room-result',
-            workerId,
+            workerId: otherWorkerId,
             runId: claim.runId,
             answer: 'foreign'
           })
@@ -206,6 +225,43 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       )
       expect(stored.rows).toContainEqual({ phase: 'complete', answer: 'First stage receipt' })
       expect(stored.rows.filter((r) => r.phase === 'complete')).toHaveLength(1)
+
+      await f.database.pool.query(
+        "UPDATE project_assistant.execution_hosts SET room_stage_seen=now()-interval '1 hour' WHERE id=$1",
+        [host.hostId]
+      )
+      await post(other.endpoint, other.token, { ...poll, workerId: otherWorkerId })
+      const offline = OperationSchemas.submitTurn.output.parse(
+        (
+          await f.call('submitTurn', {
+            requestId: randomUUID(),
+            conversationId: room.id,
+            mode: { kind: 'chat' },
+            text: '@codex check',
+            roomCli: {
+              version: 2,
+              hostId: host.hostId,
+              stages: [{ agent: 'codex', instruction: 'check' }]
+            }
+          })
+        ).body
+      )
+      await expect
+        .poll(
+          async () =>
+            OperationSchemas.getTurn.output.parse(
+              (await f.call('getTurn', { turnId: offline.id })).body
+            ).attempt.state,
+          { timeout: 15000 }
+        )
+        .toMatchObject({ kind: 'failed', error: { code: 'unsupported-capability' } })
+      expect(
+        (
+          await (
+            await post(other.endpoint, other.token, { ...poll, workerId: otherWorkerId })
+          ).json()
+        ).job
+      ).toBeNull()
     } finally {
       await f.close()
     }

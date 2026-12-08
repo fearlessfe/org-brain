@@ -21,6 +21,7 @@ export const PAIRED_DESKTOP_METHODS = [
   'notifications.testPush',
   'notifications.unregisterPush',
   'notifications.unsubscribe',
+  'pairing.projectWorkerIds',
   'pairing.getEndpoints',
   'pairing.getDirectEndpoints',
   'pairing.provisionRelay',

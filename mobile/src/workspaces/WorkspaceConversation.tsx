@@ -23,22 +23,27 @@ import { WorkspaceMessageImages } from './WorkspaceMessageImages'
 import {
   WorkspaceImagePermissionError,
   WorkspaceImageTooLargeError,
-  WorkspaceImageUnsupportedError,
   pickWorkspaceImages,
   type PickedWorkspaceImage
 } from './workspace-image-picker'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
+import { workspaceWorkerLabel } from './use-device-execution-hosts'
+import { useRoomCliIntent } from './use-room-cli-intent'
 import { valueOf } from './workspace-service'
 
 export function WorkspaceConversation({
   bridge,
   room,
   subject,
-  writable
+  owner,
+  writable,
+  pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
   subject: string
+  owner: boolean
+  pairedHostId: string
   writable: boolean
 }) {
   const styles = useWorkspaceStyles()
@@ -152,13 +157,6 @@ export function WorkspaceConversation({
         setImageError(t('projectAssistant.imagePermissionDenied', 'Photo permission denied.'))
       } else if (error instanceof WorkspaceImageTooLargeError) {
         setImageError(t('projectAssistant.imageTooLarge', 'Image is too large to send.'))
-      } else if (error instanceof WorkspaceImageUnsupportedError) {
-        setImageError(
-          t(
-            'projectAssistant.imageAttachFailed',
-            'Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.'
-          )
-        )
       } else {
         setImageError(
           t(
@@ -172,7 +170,21 @@ export function WorkspaceConversation({
     }
   }
   const hasDraft = text.trim().length > 0 || images.length > 0
+  const { request, matches, target, selectWorker, roomCli, cliProblem, executionBlocked } =
+    useRoomCliIntent({
+      bridge,
+      projectId: room.projectId,
+      pairedHostId,
+      owner,
+      plan,
+      text,
+      hasImages: images.length > 0,
+      capabilities
+    })
   const send = async () => {
+    if (executionBlocked) {
+      return
+    }
     if (images.length > 0 && capabilities.data && !supportsMessageImages(capabilities.data)) {
       setImageError(
         t('projectAssistant.imagesUnavailable', 'Update the workspace service to send images.')
@@ -184,7 +196,8 @@ export function WorkspaceConversation({
       text: text.trim(),
       ...(attached.length ? { images: attached } : {}),
       conversationId,
-      mode
+      mode,
+      ...(roomCli && { roomCli })
     }
     if (
       await action.run(input, async (requestId) => {
@@ -342,11 +355,34 @@ export function WorkspaceConversation({
               <Action
                 primary
                 label={t('projectAssistant.send', 'Send')}
-                disabled={!hasDraft || action.busy || pickingImages || (plan && !title.trim())}
+                disabled={
+                  executionBlocked ||
+                  !hasDraft ||
+                  action.busy ||
+                  pickingImages ||
+                  (plan && !title.trim())
+                }
                 onPress={() => void send()}
               />
             )}
           </View>
+          {request && !images.length && matches && matches.length > 1 && (
+            <View style={styles.row}>
+              {matches.map((host) => (
+                <Action
+                  key={host.id}
+                  primary={target?.id === host.id}
+                  label={workspaceWorkerLabel(host, matches)}
+                  onPress={() => selectWorker(host.id)}
+                />
+              ))}
+            </View>
+          )}
+          {cliProblem && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {cliProblem}
+            </Text>
+          )}
           {imageError && <Text style={styles.error}>{imageError}</Text>}
           {action.error && <Text style={styles.error}>{action.error.message}</Text>}
         </View>

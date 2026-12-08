@@ -1,3 +1,5 @@
+import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import { listRegisteredWorkerIds } from '../../../../../shared/project-worker-registration'
 import { SHARE_SELF } from '../../../../../shared/bots/bot-share-rpc-methods'
 import { defineMethod } from '../../core'
 import {
@@ -45,6 +47,15 @@ import {
 } from '../../../../../shared/remote-runtime/pairing/pairing-device-admin-contract'
 
 export const PAIRING_METHODS = [
+  defineMethod({
+    name: 'pairing.projectWorkerIds',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: async () => ({
+      workerIds: await listRegisteredWorkerIds(getAppEnvironment().getPath('userData'))
+    })
+  }),
   defineMethod({
     name: PAIRING_CREATE_OFFER_METHOD,
     // Only this host's owner CLI gets the context; paired clients and phones never hold pairing-admin.

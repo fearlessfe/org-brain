@@ -1,3 +1,4 @@
+import { workerRegistrationFile } from '../shared/project-worker-registration'
 import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -84,7 +85,7 @@ export async function runProjectWorker(cwd: string, replace = false) {
 }
 
 async function listenForJobs(cwd: string, root: string, replace: boolean, stop: AbortController) {
-  const registrationFile = join(root, 'host.json')
+  const registrationFile = workerRegistrationFile(root)
   let connection = replace ? null : await readWorkerRegistration(registrationFile)
   if (!connection) {
     const host = await readExecutionConnection(

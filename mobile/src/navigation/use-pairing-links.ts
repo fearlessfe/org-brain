@@ -6,13 +6,17 @@ import { consumeInitialLaunchIntent } from './initial-launch-intent'
 import { parseBotLinkTarget } from '../bots/bot-link-target'
 import { publishBotLink } from '../bots/pending-bot-link'
 import { takeConnectorReturn } from '../bots/connectors/connector-return-link'
+import { takeWorkspaceAuthCallback } from '../workspaces/workspace-auth-callback'
 
 export function usePairingLinks(): void {
   const router = useRouter()
   useEffect(() => {
     let disposed = false
-    function handleUrl(url: string) {
+    function handleUrl(url: string, initial = false) {
       if (disposed) {
+        return
+      }
+      if (takeWorkspaceAuthCallback(url, { initial })) {
         return
       }
       const code = extractPairingCodeFromUrl(url)
@@ -37,7 +41,7 @@ export function usePairingLinks(): void {
       void Linking.getInitialURL()
         .then((url) => {
           if (url && !intent.discarded) {
-            handleUrl(url)
+            handleUrl(url, true)
           }
         })
         .catch(() => {})
