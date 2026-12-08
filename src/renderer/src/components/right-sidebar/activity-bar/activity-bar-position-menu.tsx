@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Power } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ActivityBarPosition } from '../../../../../shared/ui-chrome/ui-chrome-types'
@@ -94,9 +94,18 @@ export function ActivityBarPositionMenu({
     }
   }
   const [disabling, setDisabling] = useState(false)
+  const hidingFocusHandoffRef = useRef(false)
   const canHide = Boolean(selected?.pluginKey && !hidden.includes(selected.id))
   return (
-    <ContextMenuContent data-activity-bar-menu="">
+    <ContextMenuContent
+      data-activity-bar-menu=""
+      onCloseAutoFocus={(event) => {
+        if (hidingFocusHandoffRef.current) {
+          hidingFocusHandoffRef.current = false
+          event.preventDefault()
+        }
+      }}
+    >
       {selected && (showMoves || canHide) && (
         <>
           {showMoves && (
@@ -126,6 +135,7 @@ export function ActivityBarPositionMenu({
                   }
                 }
                 setHidden([...hidden, selected.id])
+                hidingFocusHandoffRef.current = true
                 scheduleActivityBarFocusHandoff(neighbour?.id)
               }}
             >
