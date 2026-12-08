@@ -65,8 +65,11 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
       tx(async (client) => {
         const input = ops.listExecutionHosts.input.parse(raw)
         await requireProject({ client, identity, projectId: input.projectId, lock: 'shared' })
+        const stageSelect = input.workerIds
+          ? `,CASE WHEN room_stage_seen>clock_timestamp()-interval '30 seconds' THEN room_stage_agents ELSE NULL END AS "roomStageAgents"`
+          : ''
         const result = await client.query(
-          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? (input.includeRework ? ',capabilities' : ", capabilities - 'rework' AS capabilities") : ''}
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? (input.includeRework ? ',capabilities' : ", capabilities - 'rework' AS capabilities") : ''}${stageSelect}
         FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() AND ($2::uuid[] IS NULL OR (worker_id=ANY($2) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
           [input.projectId, input.workerIds ?? null]
         )

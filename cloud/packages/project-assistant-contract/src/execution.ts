@@ -63,6 +63,7 @@ export type ReworkStart = z.infer<typeof ReworkStartSchema>
 const id = z.string().uuid()
 export const LegacyExecutionAgents = ['codex', 'claude', 'kimi'] as const
 export const ExecutionAgentSchema = z.enum([...LegacyExecutionAgents, 'pi'])
+export const RoomCliAgentSchema = z.enum(['codex', 'kimi', 'agy'])
 export const HostCapabilitiesSchema = z
   .object({
     rework: z.literal(true).optional(),
@@ -75,7 +76,12 @@ const host = z
     id,
     label: z.string(),
     lastSeen: TimestampSchema.nullable(),
-    capabilities: HostCapabilitiesSchema.nullable().optional()
+    capabilities: HostCapabilitiesSchema.nullable().optional(),
+    roomStageAgents: z
+      .array(RoomCliAgentSchema)
+      .max(RoomCliAgentSchema.options.length)
+      .nullable()
+      .optional()
   })
   .strict()
 const run = z
@@ -170,7 +176,6 @@ export const ProjectExecutionOperations = {
   }
 } as const
 
-export const RoomCliAgentSchema = z.enum(['codex', 'kimi', 'agy'])
 export const RoomCliStagesSchema = z
   .array(
     z

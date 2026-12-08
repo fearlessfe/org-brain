@@ -145,6 +145,7 @@ function Workspace({
           bridge={bridge}
           room={room}
           subject={subject}
+          owner={project.owner === subject}
           writable={writable}
         />
       ) : plan ? (

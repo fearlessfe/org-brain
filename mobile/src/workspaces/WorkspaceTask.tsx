@@ -54,7 +54,6 @@ export function WorkspaceTask({
     queryFn: () => valueOf(getPlanExecution(bridge, planId)),
     refetchInterval: 5000
   })
-  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId)
   const historyHosts = useQuery({
     queryKey: ['hosts', projectId],
     queryFn: () => valueOf(listExecutionHosts(bridge, projectId)),
@@ -69,12 +68,19 @@ export function WorkspaceTask({
   const owner = subject === project.owner
   const executor = write && (owner || (!roles.error && subject === roles.data?.executor))
   const reviewer = write && (owner || (!roles.error && subject === roles.data?.reviewer))
+  const state = work.error ? undefined : work.data
+  const runPending = execution.data?.runs.some((r) =>
+    ['queued', 'claimed', 'running'].includes(r.phase)
+  )
+  const canDispatch = Boolean(
+    executor && state && state.version === version && state.stage === 'in-progress' && !runPending
+  )
+  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId, canDispatch)
   const [reason, setReason] = useState('')
   const [criteria, setCriteria] = useState('')
   const [hostId, setHost] = useState('')
   const [agent, setAgent] = useState<Agent>()
   const action = useWorkspaceAction()
-  const state = work.error ? undefined : work.data
   const host = hosts.data?.length === 1 ? hosts.data[0] : hosts.data?.find((h) => h.id === hostId)
   const available: readonly Agent[] =
     host?.capabilities?.agents ?? (host ? LegacyExecutionAgents : [])
@@ -86,9 +92,6 @@ export function WorkspaceTask({
     const input = { planId, version, expectedRevision: state.revision, action: step }
     void action.run(input, (requestId) => valueOf(bridge.updatePlanWork({ ...input, requestId })))
   }
-  const runPending = execution.data?.runs.some((r) =>
-    ['queued', 'claimed', 'running'].includes(r.phase)
-  )
   const config = execution.data?.configuration
   const dispatch = () => {
     if (
@@ -114,7 +117,7 @@ export function WorkspaceTask({
       t('home.workspaceDispatch', 'Dispatch task'),
       [
         plan.title + ' · v' + version,
-        host.label + ' · ' + names[selected],
+        workspaceWorkerLabel(host, hosts.data ?? []) + ' · ' + names[selected],
         folder,
         input.checkout?.branch
       ]
@@ -205,8 +208,10 @@ export function WorkspaceTask({
                 <Text style={styles.title}>
                   {t('home.workspaceComputer', 'Execution computer')}
                 </Text>
-                {hosts.problem ? (
-                  <Text style={styles.error}>{hosts.problem}</Text>
+                {hosts.offlineProblem ? (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {hosts.offlineProblem}
+                  </Text>
                 ) : (
                   <QueryFeedback query={hosts} />
                 )}

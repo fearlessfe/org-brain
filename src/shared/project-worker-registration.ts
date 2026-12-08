@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { lazyZodSchema } from './schema/lazy-zod-schema'
 import { readNodeFileWithinLimit } from './file-content/node-bounded-file-reader'
 
+export const MAX_REGISTERED_WORKER_IDS = 1024
 export const workerRegistrationsPath = (profile: string) => join(profile, 'project-workers')
 export const workerRegistrationFile = (directory: string) => join(directory, 'host.json')
 
@@ -19,7 +20,7 @@ export async function listRegisteredWorkerIds(profile: string): Promise<string[]
     }
     throw error
   })
-  const ids: string[] = []
+  const entries: { workerId: string; mtimeMs: number }[] = []
   for (const directory of directories) {
     if (!directory.isDirectory() || !/^[a-f0-9]{64}$/.test(directory.name)) {
       continue
@@ -29,17 +30,20 @@ export async function listRegisteredWorkerIds(profile: string): Promise<string[]
       const file = await readNodeFileWithinLimit(path, 16 * 1024, { regularFileOnly: true })
       const entry = registration.safeParse(JSON.parse(file.buffer.toString('utf8')))
       if (entry.success) {
-        ids.push(entry.data.workerId)
+        entries.push({ workerId: entry.data.workerId, mtimeMs: file.stats.mtimeMs })
       }
-    } catch (error) {
-      if (
-        error instanceof SyntaxError ||
-        (error instanceof Error && 'code' in error && error.code === 'ENOENT')
-      ) {
-        continue
-      }
-      throw new Error('Could not read project worker registrations.')
+    } catch {
+      // Skip unreadable, oversized, or transiently replaced worker entries so active workers stay visible.
+      continue
     }
   }
-  return ids
+  entries.sort((left, right) => right.mtimeMs - left.mtimeMs)
+  const seen = new Set<string>()
+  for (const entry of entries) {
+    seen.add(entry.workerId)
+    if (seen.size >= MAX_REGISTERED_WORKER_IDS) {
+      break
+    }
+  }
+  return [...seen]
 }

@@ -28,12 +28,14 @@ export function WorkspaceConversation({
   bridge,
   room,
   subject,
+  owner,
   writable,
   pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
   subject: string
+  owner: boolean
   pairedHostId: string
   writable: boolean
 }) {
@@ -115,8 +117,21 @@ export function WorkspaceConversation({
   const atBottom = useRef(true)
   const mode: TurnMode = plan ? { kind: 'new-plan', title: title.trim() } : { kind: 'chat' }
   const request = plan ? null : parseRoomCliRequest(text)
-  const hosts = useDeviceExecutionHosts(bridge, room.projectId, pairedHostId, !!request)
-  const matches = hosts.data?.filter((host) => !request?.host || host.label === request.host)
+  const suggested = plan ? null : suggestRoomCliRequest(text)
+  const roomCliSupported = Boolean(capabilities.data && supportsRoomCli(capabilities.data))
+  const hosts = useDeviceExecutionHosts(
+    bridge,
+    room.projectId,
+    pairedHostId,
+    Boolean(request && owner && roomCliSupported)
+  )
+  const labelMatches = hosts.data?.filter((host) => !request?.host || host.label === request.host)
+  const matches = labelMatches?.filter(
+    (host) =>
+      host.roomStageAgents === undefined ||
+      (host.roomStageAgents !== null &&
+        (request?.stages.every((stage) => host.roomStageAgents?.includes(stage.agent)) ?? true))
+  )
   const [workerId, selectWorker] = useState<string>()
   const target = matches?.length === 1 ? matches[0] : matches?.find((host) => host.id === workerId)
   const cli =
@@ -124,30 +139,49 @@ export function WorkspaceConversation({
       ? RoomCliIntentSchema.safeParse({ ...request, version: 2, hostId: target.id })
       : null
   const legacyMayExecute =
-    !plan &&
-    (!capabilities.data ||
-      (capabilities.data.model.kind === 'supported' &&
-        capabilities.data.model.revision.endsWith(':room-cli-v1'))) &&
-    suggestRoomCliRequest(text)
+    Boolean(suggested) &&
+    capabilities.data?.model.kind === 'supported' &&
+    capabilities.data.model.revision.endsWith(':room-cli-v1')
   const unsupported = t(
     'home.workspaceDeviceCliUnavailable',
     'This workspace service cannot run a local agent on the selected computer.'
   )
   function executionProblem() {
     if (!request) {
+      if (!suggested) {
+        return null
+      }
+      if (capabilities.error) {
+        return capabilities.error.message
+      }
       return legacyMayExecute ? unsupported : null
     }
-    if (!capabilities.data || !supportsRoomCli(capabilities.data)) {
+    if (capabilities.isPending) {
+      return null
+    }
+    if (capabilities.error) {
+      return capabilities.error.message
+    }
+    if (!roomCliSupported) {
       return unsupported
+    }
+    if (!owner) {
+      return t(
+        'home.workspaceOwnerOnlyCli',
+        'Only the workspace owner can run a local agent in a conversation.'
+      )
     }
     if (hosts.problem) {
       return hosts.problem
     }
-    if (matches?.length === 0) {
+    if (labelMatches?.length === 0) {
       return t(
         'home.workspaceNoHosts',
         'Pair a computer in this workspace’s execution host settings and start orca project worker on that computer.'
       )
+    }
+    if (labelMatches && labelMatches.length > 0 && matches?.length === 0) {
+      return t('home.workspaceNoAgent', 'This computer reports no available agents.')
     }
     if (matches && matches.length > 1 && !target) {
       return t('home.workspaceWorkerAmbiguous', 'Choose a worker on this computer.')
@@ -157,7 +191,9 @@ export function WorkspaceConversation({
       : null
   }
   const cliProblem = executionProblem()
-  const executionBlocked = Boolean(cliProblem || (request && !cli?.success))
+  const executionBlocked = Boolean(
+    cliProblem || (request && !cli?.success) || (!request && suggested && capabilities.isPending)
+  )
   const send = async () => {
     if (executionBlocked) {
       return

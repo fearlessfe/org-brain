@@ -1,4 +1,4 @@
-import { Activity, Edit3, PowerOff, RefreshCw } from 'lucide-react-native'
+import { Activity, Edit3, PanelsTopLeft, PowerOff, RefreshCw } from 'lucide-react-native'
 import type { ActionSheetAction } from './components/sheets/ActionSheetModal'
 import type { ConnectionState } from './transport/connection/connection-state'
 import type { HostProfile } from './host-catalog/host-profile'
@@ -13,6 +13,7 @@ export function getHostListActionSheetActions(args: {
   onReconnect: (hostId: string) => void
   onDisconnect: (hostId: string) => void
   onDiagnostics: (hostId: string) => void
+  onWorkspaces?: (hostId: string) => void
   onEdit: (hostId: string) => void
   onRemove: (host: HostProfile) => void
   t: Translate
@@ -50,6 +51,17 @@ export function getHostListActionSheetActions(args: {
               args.onDismiss()
               args.onDisconnect(host.id)
             }
+          }
+        ]
+      : []),
+    ...(args.onWorkspaces
+      ? [
+          {
+            id: 'cloudWorkspaces',
+            label: t('home.cloudWorkspaces', 'Jiesheng'),
+            icon: PanelsTopLeft,
+            closeBeforePress: true,
+            onPress: () => args.onWorkspaces?.(host.id)
           }
         ]
       : []),

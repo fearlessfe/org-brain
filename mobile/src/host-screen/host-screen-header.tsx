@@ -37,6 +37,7 @@ import { HostSharedLinksSheet } from './host-shared-links-sheet'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../src/shared/execution-host/execution-host'
 import { MCP_SERVERS_RUNTIME_CAPABILITY } from '../../../src/shared/mcp-servers/mcp-servers'
 import { useRouteCapability } from '../worktree/execution-hosts/use-route-capability'
+import { useDeviceWorkspacesRouteGrant } from './use-device-workspaces-route-grant'
 
 function isErrorVerdict(v: ConnectionVerdict): boolean {
   return isConnectionOutage(v) || v.kind === 'auth-failed'
@@ -157,6 +158,7 @@ export function HostScreenHeader({
   const disconnected = connState !== 'connected'
   // Only on a host that serves MCP servers; a host that hasn't answered yet lists nothing.
   const mcpServers = useRouteCapability(MCP_SERVERS_RUNTIME_CAPABILITY)
+  const canOpenWorkspaces = useDeviceWorkspacesRouteGrant()
   const hostPath = `/h/${encodeURIComponent(hostId)}`
 
   const navigationGroup: ActionSheetAction[] = [
@@ -252,11 +254,13 @@ export function HostScreenHeader({
         dividerOpacity={collapsingTitle?.barDividerOpacity}
         trailing={
           <>
-            <NavBarButton
-              icon={PanelsTopLeft}
-              accessibilityLabel={t('home.cloudWorkspaces', 'Jiesheng')}
-              onPress={() => router.push(`/workspaces/${encodeURIComponent(hostId)}`)}
-            />
+            {canOpenWorkspaces ? (
+              <NavBarButton
+                icon={PanelsTopLeft}
+                accessibilityLabel={t('home.cloudWorkspaces', 'Jiesheng')}
+                onPress={() => router.push(`/workspaces/${encodeURIComponent(hostId)}`)}
+              />
+            ) : null}
             <NavBarButton
               ref={moreRef}
               icon={MoreHorizontal}

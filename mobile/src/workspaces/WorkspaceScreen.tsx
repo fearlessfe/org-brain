@@ -1,6 +1,6 @@
 import { JieshengIntroduction } from './JieshengIntroduction'
 import * as Linking from 'expo-linking'
-import { Redirect, Stack } from 'expo-router'
+import { Redirect, Stack, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
@@ -18,6 +18,10 @@ import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, useWorkspaceStyles } from './WorkspaceControls'
 import { WorkspaceCatalog } from './WorkspaceCatalog'
+import {
+  claimInitialWorkspaceAuthCallback,
+  subscribeWorkspaceAuthCallback
+} from './workspace-auth-callback'
 import { openWorkspaceService, valueOf } from './workspace-service'
 
 type Session = ReturnType<typeof SessionSchema.parse>
@@ -43,6 +47,17 @@ function SignedIn({
   )
 }
 
+function CallbackSignedInRedirect() {
+  const router = useRouter()
+  const [canPop] = useState(() => router.canGoBack())
+  useEffect(() => {
+    if (canPop) {
+      router.back()
+    }
+  }, [canPop, router])
+  return canPop ? null : <Redirect href="/" />
+}
+
 export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
   const device = useHostProfile(pairedHostId ?? '')
   const name = device?.name
@@ -65,9 +80,6 @@ export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
     setError('')
     const off = client.bridge.onSessionChanged(setSession)
     const handleCallback = (url: string) => {
-      if (!url.startsWith('orca://workspaces')) {
-        return
-      }
       void valueOf(client.acceptAuthCallback(url)).then(
         (value) => {
           if (current) {
@@ -82,14 +94,14 @@ export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
         }
       )
     }
+    const offCallback = subscribeWorkspaceAuthCallback(handleCallback)
     void Linking.getInitialURL()
       .then((url) => {
-        if (current && url) {
+        if (current && url && claimInitialWorkspaceAuthCallback(url)) {
           handleCallback(url)
         }
       })
       .catch(() => {})
-    const linkSub = Linking.addEventListener('url', ({ url }) => handleCallback(url))
     void valueOf(client.bridge.getSession({})).then(
       (value) => {
         if (current) {
@@ -104,7 +116,7 @@ export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
     )
     return () => {
       current = false
-      linkSub.remove()
+      offCallback()
       off()
       client.dispose()
     }
@@ -156,7 +168,7 @@ export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
               subject={session.subject}
             />
           ) : (
-            <Redirect href="/" />
+            <CallbackSignedInRedirect />
           )
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>

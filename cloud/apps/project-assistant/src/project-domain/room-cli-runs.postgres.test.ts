@@ -55,6 +55,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         ).body
       )
       expect(local.hosts.map((h) => h.id)).toEqual([host.hostId])
+      expect(local.hosts[0]?.roomStageAgents).toEqual(['codex', 'kimi', 'agy'])
       const turn = OperationSchemas.submitTurn.output.parse(
         (
           await f.call('submitTurn', {

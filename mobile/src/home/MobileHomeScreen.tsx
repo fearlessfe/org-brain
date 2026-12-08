@@ -361,6 +361,7 @@ export function MobileHomeScreen() {
             onDisconnect: disconnectHostClient,
             onDiagnostics: (hostId) =>
               data.router.push({ pathname: '/connection-log', params: { hostId } }),
+            onWorkspaces: (hostId) => data.router.push(`/workspaces/${encodeURIComponent(hostId)}`),
             onEdit: openMobileHostEdit,
             onRemove: (host) => setConfirmRemove(host),
             t
