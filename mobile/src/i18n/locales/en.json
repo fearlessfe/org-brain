@@ -970,9 +970,10 @@
     "workspaceDeviceCliUnavailable": "This workspace service cannot run a local agent on the selected computer.",
     "workspaceDevicePairAgain": "Pair this computer again to run a local agent.",
     "workspaceAgentsStale": "This computer has not reported its agents recently. Keep orca project worker running on it.",
-    "workspaceOwnerOnlyCli": "Only the workspace owner can run a local agent in a conversation.",
     "workspaceWorkerAmbiguous": "Choose a worker on this computer.",
     "workspaceInvalidStages": "Include an instruction for each requested agent.",
+    "workspaceRunRevokedAwaitingStop": "Revoked — waiting for local stop",
+    "workspaceRunStoppedAfterRevocation": "Stopped after revocation",
     "workspaceNoHosts": "Pair a computer in this workspace’s execution host settings and start orca project worker on that computer.",
     "workspaceNoAgent": "This computer reports no available agents.",
     "workspaceFresh": "This dispatch starts a new checkout from the base branch.",
@@ -993,7 +994,9 @@
       "exited": "Exited",
       "changes-requested": "Changes requested",
       "in-progress": "In progress"
-    }
+    },
+    "workspaceDeviceSignedOut": "Sign in to Project Assistant on this paired computer to run a local agent.",
+    "workspaceDeviceAccountMismatch": "This phone and the paired computer are signed in to different accounts. Sign in with the same account on both devices to run a local agent."
   },
   "hooks": {
     "dictationDesktopStart": {

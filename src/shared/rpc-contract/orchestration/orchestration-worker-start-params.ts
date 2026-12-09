@@ -43,6 +43,15 @@ export const WorkerStartParams = lazyZodSchema(() =>
       /** What the creator started this worker for (`bot-item:<uid>`), checked by its owner before the
        *  start and kept on the Dispatch; opaque to orchestration. */
       origin: OptionalString,
+      /** Explicit execution policy (`read-only` or `workspace-write`) enforced by local worker start. */
+      executionPolicy: z.enum(['read-only', 'workspace-write']).optional(),
+      /** Standalone idempotency/dedupe key for external dispatchers (never reused as bot `origin`). */
+      externalDispatchKey: z
+        .string()
+        .min(1)
+        .max(256)
+        .refine((value) => value === value.trim(), 'Surrounding whitespace is invalid')
+        .optional(),
       /** The question this worker is started to answer (`--for <message id>`), linked when the caller
        *  took it or reads the mailbox it sits in; otherwise the start goes ahead unlinked. */
       forQuestion: OptionalString,

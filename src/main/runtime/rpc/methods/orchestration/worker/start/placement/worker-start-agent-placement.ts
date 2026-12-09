@@ -24,6 +24,8 @@ import {
 } from '../launch/worker-launch-preferences'
 import { recordWorkerLaunchObservation } from '../../../../../../orchestration/workers/launch/worker-launch-observation'
 import { resolveWorkerPlacementStartupPrompt } from '../launch/windows-worker-startup-prompt'
+import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
+import { isReadOnlyExecutionPolicy } from '../worker-execution-policy'
 
 /** Name only the two required fields so untyped worktree accessors cannot introduce any into unions. */
 type PlacedWorktree = { id: string; repoId: string }
@@ -166,6 +168,9 @@ async function launchWorkerAgent(
         args.onStage(stage === 'worktree_create' ? 'worktree_create' : 'terminal_create'),
       workspaces: {
         createRecoveryShell: async (worktreeId) => {
+          if (isReadOnlyExecutionPolicy(args.params.executionPolicy)) {
+            return
+          }
           const shell = await args.runtime.createTerminal(`id:${worktreeId}`, {
             surfaceOwner: false
           })
@@ -178,6 +183,16 @@ async function launchWorkerAgent(
           })
         },
         createWorktree: async ({ startupAgent, promisedAgentChat, onWorkspaceCreated }) => {
+          if (
+            isReadOnlyExecutionPolicy(args.params.executionPolicy) &&
+            startupAgent !== undefined
+          ) {
+            throw new OrchestrationError(
+              'capability_unsupported',
+              "executionPolicy 'read-only' refuses creating a worktree with a terminal startup agent.",
+              { effectsApplied: false, executionPolicy: 'read-only' }
+            )
+          }
           created = await createWorkerWorktree({
             runtime: args.runtime,
             db: args.db,

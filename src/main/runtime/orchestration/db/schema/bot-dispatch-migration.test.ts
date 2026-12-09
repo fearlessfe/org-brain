@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from '../../../../sqlite/sync-database'
 import { afterEach, describe, expect, it } from 'vitest'
+import { SCHEMA_VERSION } from '../contract-constants'
 import { OrchestrationDb } from '../orchestration-db'
 import { createRootDispatch } from '../root-dispatch-test-fixture'
 
@@ -76,7 +77,7 @@ describe('v47-v48 bot dispatch migrations', () => {
   function expectCurrentSchema(path: string, seededTaskId?: string): void {
     const db = new OrchestrationDb(path)
     try {
-      expect(db.db.pragma('user_version', { simple: true })).toBe(55)
+      expect(db.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
       expect(db.hasColumn('dispatch_contexts', 'chat_lineage')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'acts_for')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'starter_person')).toBe(true)

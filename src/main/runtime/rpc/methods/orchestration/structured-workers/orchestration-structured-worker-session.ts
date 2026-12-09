@@ -1,4 +1,5 @@
 import { stampWorkerChatActsFor } from '../../../../../bots/team-share/bot-share-chats'
+import { markReadOnlyStructuredWorkerSession } from '../../../../orchestration/workers/launch/read-only-structured-worker-session'
 import {
   closeStructuredAgentSessionChild,
   type StructuredAgentSessionCloseOptions
@@ -140,6 +141,8 @@ export async function createStructuredWorkerSession(args: {
   /** The dispatch's model, effort and inherited chat permission seeds. */
   options?: Readonly<Record<string, string>>
   person: NewChatTabPerson
+  /** Enforce `'look-around'` read-only boundary from initial attach onward. */
+  readOnly?: boolean
 }): Promise<{
   identity: StructuredWorkerIdentity
   host: StructuredAgentSessionHost
@@ -161,6 +164,7 @@ export async function createStructuredWorkerSession(args: {
     hostScope: { kind: 'local', hostId: 'local' }
   })
   let created: Awaited<ReturnType<typeof createStructuredAgentSessionForWorktree>> | undefined
+  const untrackReadOnly = args.readOnly ? markReadOnlyStructuredWorkerSession(sessionId) : undefined
   try {
     await stampWorkerChat(args.runtime, args.worktreeId, sessionId, args.dispatchId)
     created = await createStructuredAgentSessionForWorktree({
@@ -206,8 +210,8 @@ export async function createStructuredWorkerSession(args: {
     ensureStructuredWorkerSessionBinding(identity)
     return { identity, host, fence: created.value.fence, options }
   } catch (error) {
-    // Failed post-create starts must retire the otherwise unowned live provider child.
     structuredWorkerIdentities.forget(identity.handle)
+    untrackReadOnly?.()
     if (structuredCreateMayHaveCommitted(created)) {
       await discardStructuredWorkerSession(sessionId, args.runtime)
     }

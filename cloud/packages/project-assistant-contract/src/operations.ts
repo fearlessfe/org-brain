@@ -31,9 +31,12 @@ import {
   PageCursorSchema,
   PageRequestSchema,
   PlanSchema,
+  ProjectMemberOperations,
   ProjectSchema,
   TitleSchema,
-  WorkspaceRepositoriesSchema
+  WorkspaceRepositoriesSchema,
+  WorkspaceRepositoryItemInputsSchema,
+  WorkspaceRepositoryItemsSchema
 } from './project.js'
 import { PlanVersionSchema, SnapshotSchema } from './snapshot.js'
 
@@ -70,13 +73,15 @@ export const OperationSchemas = {
   ...PlanWorkOperations,
   ...ProjectExecutionOperations,
   ...ContributionReviewOperations,
+  ...ProjectMemberOperations,
   ...SecretOperationSchemas,
   ...UserRequestOperationSchemas,
   listProjects: {
     input: PageRequestSchema.extend({
       includeCheckout: z.literal(true).optional(),
       includeChangeSequence: z.literal(true).optional(),
-      includeRepositories: z.literal(true).optional()
+      includeRepositories: z.literal(true).optional(),
+      includeRole: z.literal(true).optional()
     }).strict(),
     output: z
       .object({ items: z.array(ProjectSchema), nextCursor: PageCursorSchema.nullable() })
@@ -109,6 +114,30 @@ export const OperationSchemas = {
       ])
     }).strict(),
     output: ProjectSchema
+  },
+  listProjectRepositories: {
+    input: ProjectRequestSchema,
+    output: z
+      .object({
+        projectId: ProjectIdSchema,
+        revision: VersionSchema.min(1),
+        items: WorkspaceRepositoryItemsSchema
+      })
+      .strict()
+  },
+  updateProjectRepositoryItems: {
+    input: ProjectRequestSchema.extend({
+      requestId: RequestIdSchema,
+      expectedRevision: VersionSchema.min(1),
+      items: WorkspaceRepositoryItemInputsSchema
+    }).strict(),
+    output: z
+      .object({
+        projectId: ProjectIdSchema,
+        revision: VersionSchema.min(1),
+        items: WorkspaceRepositoryItemsSchema
+      })
+      .strict()
   },
   listConversations: {
     input: PageRequestSchema.extend({ projectId: ProjectIdSchema }).strict(),

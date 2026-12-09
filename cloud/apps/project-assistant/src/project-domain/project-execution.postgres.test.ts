@@ -301,19 +301,45 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           ).toBe(200)
         await member({ kind: 'add-member', subject: executor })
         await member({ kind: 'assign', executor, reviewer: f.subject })
+        expect(
+          (
+            await f.call(
+              'dispatchPlanExecution',
+              {
+                ...dispatch,
+                requestId: randomUUID(),
+                expectedRevision: revision
+              },
+              executorToken
+            )
+          ).status
+        ).toBe(403)
+        const executorHost = OperationSchemas.pairExecutionHost.output.parse(
+          (
+            await f.call(
+              'pairExecutionHost',
+              { projectId: project.id, label: 'Executor host' },
+              executorToken
+            )
+          ).body
+        )
         const replacement = await f.call(
           'dispatchPlanExecution',
           {
             ...dispatch,
+            hostId: executorHost.hostId,
             requestId: randomUUID(),
             expectedRevision: revision
           },
           executorToken
         )
         expect(replacement.status).toBe(200)
-        const oldJob = (await (await hostCall({ kind: 'poll', capabilities: caps })).json()).job
+        const oldJob = (
+          await (await hostCall({ kind: 'poll', capabilities: caps }, executorHost)).json()
+        ).job
         expect(
-          (await hostCall({ kind: 'observe', runId: oldJob.runId, verdict: 'live' })).status
+          (await hostCall({ kind: 'observe', runId: oldJob.runId, verdict: 'live' }, executorHost))
+            .status
         ).toBe(200)
         await member({ kind: 'assign', executor: f.subject, reviewer: f.subject })
         await member({ kind: 'assign', executor, reviewer: f.subject })
@@ -324,18 +350,38 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             verdict: 'unverifiable'
           })
         )
-        expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(409)
-        expect(await (await hostCall({ kind: 'poll' })).json()).toEqual({ job: null })
+        expect((await hostCall({ ...result, runId: oldJob.runId }, executorHost)).status).toBe(409)
+        expect(await (await hostCall({ kind: 'poll' }, executorHost)).json()).toEqual({ job: null })
 
         const capabilities = { agents: ['codex'], checkedAt: '2026-11-26T01:00:00.000Z' }
-        await hostCall({ kind: 'poll', capabilities })
+        const fullCapabilities = {
+          ...capabilities,
+          hostKind: 'desktop' as const,
+          dispatchProtocolV2: true,
+          readyRepositoryIds: [randomUUID()]
+        }
+        await hostCall({ kind: 'poll', capabilities: fullCapabilities })
         expect((await f.call('listExecutionHosts', { projectId: project.id })).body).toEqual({
           hosts: [{ id: host.hostId, label: 'Test host', lastSeen: expect.any(String) }]
         })
         expect(
           (await f.call('listExecutionHosts', { projectId: project.id, includeCapabilities: true }))
             .body
-        ).toMatchObject({ canReassign: true, hosts: [{ capabilities }] })
+        ).toEqual({
+          canReassign: true,
+          hosts: [
+            { id: host.hostId, label: 'Test host', lastSeen: expect.any(String), capabilities }
+          ]
+        })
+        expect(
+          (
+            await f.call('listExecutionHosts', {
+              projectId: project.id,
+              includeCapabilities: true,
+              includeProtocolCapabilities: true
+            })
+          ).body
+        ).toMatchObject({ canReassign: true, hosts: [{ capabilities: fullCapabilities }] })
         const reassign = {
           ...dispatch,
           expectedRevision: revision,
@@ -436,7 +482,10 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           (await f.call('revokeExecutionHost', { projectId: project.id, hostId: replacementHost.hostId }))
             .status
         ).toBe(200)
-        expect((await hostCall({ kind: 'poll' }, replacementHost)).status).toBe(404)
+        expect(await (await hostCall({ kind: 'poll' }, replacementHost)).json()).toMatchObject({
+          error: { code: 'host-revoked' }
+        })
+        expect((await hostCall({ kind: 'poll' }, replacementHost)).status).toBe(403)
         expect((await reassignClaim(resumedJob.runId, host.hostId)).status).toBe(200)
         expect((await f.call('getPlanExecution', { planId: another.id })).body).toMatchObject({
           runs: [

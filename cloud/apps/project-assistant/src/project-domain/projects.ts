@@ -2,16 +2,24 @@ import { randomUUID } from 'node:crypto'
 import {
   OperationSchemas,
   ProjectSchema,
+  WorkspaceRepositoryItemsSchema,
   type Identity,
   type OperationInput,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
+import { z } from 'zod'
 import { fail, parseCommand } from './domain-error.js'
 import { MaximumPositionSchema, ProjectRowsSchema, projectColumns } from './domain-rows.js'
 import { nextPageCursor, readPageCursor } from './page-cursor.js'
-import { requireProject } from './project-access.js'
+import { requireProject, requireProjectMember, requireProjectRole } from './project-access.js'
 import { withOperationReceipt } from './operation-receipts.js'
+import { normalizeRepositoryItems } from './repository-items.js'
+
+const ProjectRepositoryCatalogRowSchema = z.object({
+  revision: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  repositoryItems: WorkspaceRepositoryItemsSchema
+})
 
 export type ProjectChangeRecorder = (input: {
   client: PoolClient
@@ -45,6 +53,7 @@ export async function listProjects(
     (
       await client.query<Record<string, unknown>>(
         `SELECT ${projectColumns}${page.includeRepositories ? ', p.repositories' : ''}
+         ${page.includeRole ? ', pm.role AS "memberRole"' : ''}
          ${page.includeChangeSequence ? ', COALESCE((SELECT sequence FROM project_assistant.project_change_counters WHERE project_id=p.id),0)::float8 AS "changeSequence"' : ''} FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
      WHERE pm.subject = $1 AND pm.status = 'active' AND p.position > $2 AND p.position <= $3
@@ -112,6 +121,21 @@ export async function createProject(
   })
 }
 
+async function authorizeProjectMutation(
+  client: PoolClient,
+  identity: Identity,
+  projectId: ProjectId,
+  repositoriesOnly: boolean
+) {
+  const { project, role } = await requireProjectMember({ client, identity, projectId })
+  if (repositoriesOnly) {
+    if (role === 'member') fail('not-found')
+  } else if (role !== 'owner') {
+    fail(role === 'maintainer' ? 'forbidden' : 'not-found')
+  }
+  return project
+}
+
 export async function updateProject(
   client: PoolClient,
   identity: Identity,
@@ -128,12 +152,20 @@ export async function updateProject(
     payload: command,
     response: ProjectSchema,
     authorizeReplay: async () => {
-      const current = await requireProject({ client, identity, projectId: command.projectId })
-      if (current.owner !== identity.subject) fail('not-found')
+      await authorizeProjectMutation(
+        client,
+        identity,
+        command.projectId,
+        command.change.kind === 'repositories'
+      )
     },
     execute: async () => {
-      const project = await requireProject({ client, identity, projectId: command.projectId })
-      if (project.owner !== identity.subject) fail('not-found')
+      const project = await authorizeProjectMutation(
+        client,
+        identity,
+        command.projectId,
+        command.change.kind === 'repositories'
+      )
       if (project.revision !== command.expectedRevision) fail('version-conflict', project.revision)
       if (
         command.change.kind !== 'restore' &&
@@ -160,11 +192,7 @@ export async function updateProject(
           command.change.kind === 'repositories' ? command.change.repositories : null
         ]
       )
-      const {
-        position: _,
-        checkout,
-        ...updated
-      } = await requireProject({
+      const { position: _, checkout, ...updated } = await requireProject({
         client,
         identity,
         projectId: project.id
@@ -177,6 +205,97 @@ export async function updateProject(
             : updated
       )
       await recordChange?.({ client, projectId: result.id, kind: 'project' })
+      return result
+    }
+  })
+}
+
+export async function listProjectRepositories(
+  client: PoolClient,
+  identity: Identity,
+  input: OperationInput<'listProjectRepositories'>
+) {
+  const command = parseCommand(OperationSchemas.listProjectRepositories.input, input)
+  await requireProject({ client, identity, projectId: command.projectId, lock: 'shared' })
+  const result = await client.query<Record<string, unknown>>(
+    `SELECT revision::float8 AS revision, repository_items AS "repositoryItems"
+     FROM project_assistant.projects
+     WHERE id = $1`,
+    [command.projectId]
+  )
+  const row = ProjectRepositoryCatalogRowSchema.parse(result.rows[0])
+  return OperationSchemas.listProjectRepositories.output.parse({
+    projectId: command.projectId,
+    revision: row.revision,
+    items: row.repositoryItems
+  })
+}
+
+export async function updateProjectRepositoryItems(
+  client: PoolClient,
+  identity: Identity,
+  input: OperationInput<'updateProjectRepositoryItems'>,
+  recordChange?: ProjectChangeRecorder
+) {
+  const command = parseCommand(OperationSchemas.updateProjectRepositoryItems.input, input)
+  return withOperationReceipt({
+    client,
+    subject: identity.subject,
+    requestId: command.requestId,
+    operation: 'updateProjectRepositoryItems',
+    payload: command,
+    response: OperationSchemas.updateProjectRepositoryItems.output,
+    authorizeReplay: async () => {
+      await requireProjectRole({
+        client,
+        identity,
+        projectId: command.projectId,
+        roles: ['owner', 'maintainer'],
+        denyCode: 'not-found'
+      })
+    },
+    execute: async () => {
+      const { project } = await requireProjectRole({
+        client,
+        identity,
+        projectId: command.projectId,
+        roles: ['owner', 'maintainer'],
+        denyCode: 'not-found'
+      })
+      if (project.revision !== command.expectedRevision) fail('version-conflict', project.revision)
+      if (project.status === 'archived') fail('project-archived')
+      const existingRows = await client.query<Record<string, unknown>>(
+        'SELECT repository_items AS "repositoryItems" FROM project_assistant.projects WHERE id = $1',
+        [project.id]
+      )
+      const existingItems = WorkspaceRepositoryItemsSchema.parse(
+        existingRows.rows[0]?.repositoryItems ?? []
+      )
+      const normalizedItems = normalizeRepositoryItems(command.items, existingItems)
+      const projectedUrls = normalizedItems.map((item) => item.repositoryUrl)
+      let updated: { rows: Record<string, unknown>[] }
+      await client.query("SELECT set_config('app.repo_items_sync', '1', true)")
+      try {
+        updated = await client.query<Record<string, unknown>>(
+          `UPDATE project_assistant.projects
+           SET repository_items = $2::jsonb,
+               repositories = $3::text[],
+               revision = revision + 1,
+               updated_at = clock_timestamp()
+           WHERE id = $1
+           RETURNING revision::float8 AS revision, repository_items AS "repositoryItems"`,
+          [project.id, JSON.stringify(normalizedItems), projectedUrls]
+        )
+      } finally {
+        await client.query("SELECT set_config('app.repo_items_sync', '0', true)")
+      }
+      const row = ProjectRepositoryCatalogRowSchema.parse(updated.rows[0])
+      const result = OperationSchemas.updateProjectRepositoryItems.output.parse({
+        projectId: project.id,
+        revision: row.revision,
+        items: row.repositoryItems
+      })
+      await recordChange?.({ client, projectId: project.id, kind: 'project' })
       return result
     }
   })

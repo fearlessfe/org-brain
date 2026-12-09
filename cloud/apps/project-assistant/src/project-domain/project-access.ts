@@ -1,8 +1,10 @@
 import {
   ProjectIdSchema,
+  ProjectMemberRoleSchema,
   type ConversationId,
   type Identity,
-  type ProjectId
+  type ProjectId,
+  type ProjectMemberRole
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
@@ -11,7 +13,11 @@ import { PositionedProjectSchema, projectColumns } from './domain-rows.js'
 
 export type ProjectLock = 'shared' | 'exclusive'
 
-export async function requireProject(input: {
+const MemberProjectRowSchema = PositionedProjectSchema.extend({
+  memberRole: ProjectMemberRoleSchema
+})
+
+export async function requireProjectMember(input: {
   client: PoolClient
   identity: Identity
   projectId: ProjectId
@@ -19,15 +25,40 @@ export async function requireProject(input: {
   lock?: ProjectLock
 }) {
   const result = await input.client.query<Record<string, unknown>>(
-    `SELECT ${projectColumns} FROM project_assistant.projects p
+    `SELECT ${projectColumns}, pm.role AS "memberRole" FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
      WHERE p.id = $1 AND pm.subject = $2 AND pm.status = 'active'
      FOR ${input.lock === 'shared' && !input.write ? 'SHARE' : 'UPDATE'} OF p FOR SHARE OF pm`,
     [input.projectId, input.identity.subject]
   )
   if (result.rows.length === 0) fail('not-found')
-  const project = PositionedProjectSchema.parse(result.rows[0])
+  const { memberRole, ...project } = MemberProjectRowSchema.parse(result.rows[0])
   if (input.write && project.status === 'archived') fail('project-archived')
+  return { project: PositionedProjectSchema.parse(project), role: memberRole }
+}
+
+export async function requireProjectRole(input: {
+  client: PoolClient
+  identity: Identity
+  projectId: ProjectId
+  roles: readonly ProjectMemberRole[]
+  denyCode?: 'forbidden' | 'not-found'
+  write?: boolean
+  lock?: ProjectLock
+}) {
+  const { project, role } = await requireProjectMember(input)
+  if (!input.roles.includes(role)) fail(input.denyCode ?? 'forbidden')
+  return { project, role }
+}
+
+export async function requireProject(input: {
+  client: PoolClient
+  identity: Identity
+  projectId: ProjectId
+  write?: boolean
+  lock?: ProjectLock
+}) {
+  const { project } = await requireProjectMember(input)
   return project
 }
 

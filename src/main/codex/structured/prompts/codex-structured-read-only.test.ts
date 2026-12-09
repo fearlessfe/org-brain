@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { REPLY_ONLY_REFUSAL, type ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
 import { disposeCodexServerRequest } from './codex-server-request-disposition'
 import {
   CODEX_COMMAND_APPROVAL_METHOD,
@@ -21,7 +22,7 @@ const ids = { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1' }
 function answer(
   method: string,
   params: Record<string, unknown>,
-  readOnly: 'look-around' | 'reply-only' | null = 'look-around'
+  readOnly: ReadOnlySessionMode | null = 'look-around'
 ) {
   const registry = new CodexPromptRegistry()
   const connection = { respond: vi.fn(), respondWithError: vi.fn() }
@@ -163,6 +164,36 @@ describe('a read-only Codex session', () => {
     const question = answer(CODEX_USER_INPUT_METHOD, { questions: [{ id: 'q1' }] })
     expect(question.disposition.kind).toBe('responded')
     expect(question.connection.respondWithError).toHaveBeenCalled()
+  })
+
+  it('disables hooks, plugins, and web search for read-only-worker while keeping allow-listed reads', () => {
+    const workerConfig = codexReadOnlyThreadConfig('read-only-worker')
+    expect(workerConfig).toMatchObject({
+      'features.hooks': false,
+      'features.plugins': false,
+      web_search: 'disabled'
+    })
+    expect(workerConfig).not.toHaveProperty('features.shell_tool')
+    expect(codexReadOnlyThreadConfig('look-around')).not.toHaveProperty('features.hooks')
+
+    expect(
+      answer(CODEX_COMMAND_APPROVAL_METHOD, { command: 'git status' }, 'read-only-worker')
+        .connection.respond
+    ).toHaveBeenCalledWith(7, { decision: 'accept' })
+    expect(
+      answer(CODEX_COMMAND_APPROVAL_METHOD, { command: 'gh pr merge 12' }, 'read-only-worker')
+        .connection.respond
+    ).toHaveBeenCalledWith(7, { decision: 'decline' })
+    const userQuestion = answer(
+      CODEX_USER_INPUT_METHOD,
+      { questions: [{ id: 'q1' }] },
+      'read-only-worker'
+    )
+    expect(userQuestion.connection.respondWithError).toHaveBeenCalledWith(
+      7,
+      -32001,
+      expect.not.stringContaining(REPLY_ONLY_REFUSAL)
+    )
   })
 
   it('leaves an ordinary session asking its owner', () => {

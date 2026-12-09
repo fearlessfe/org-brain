@@ -17,7 +17,7 @@ import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
 import { DomainError, domainResult, fail, parseCommand } from './domain-error.js'
 import { requirePlan } from './plans.js'
-import { requireConversation, requireProject } from './project-access.js'
+import { requireConversation, requireProject, requireProjectRole } from './project-access.js'
 import { activeRoomMembers, grantRoomMember, readPlanRoles, requirePlanRoom } from './plan-roles.js'
 import {
   contributionAuthor,
@@ -257,7 +257,9 @@ export function createContributionDomain(
       response: ops.shareProjectRoom.output,
       authorizeReplay: async () => {}
     }
-    async function authorizedRoom(client: PoolClient) {
+    async function authorizedRoom(
+      client: PoolClient
+    ): Promise<{ roomId: ConversationId; callerRole: 'owner' | 'maintainer' }> {
       if ('conversationId' in command) {
         const { project } = await requireConversation({
           client,
@@ -265,24 +267,34 @@ export function createContributionDomain(
           conversationId: command.conversationId,
           write: true
         })
-        if (project.id !== command.projectId || identity.subject !== project.owner)
-          fail('not-found')
-        return command.conversationId
+        if (project.id !== command.projectId) fail('not-found')
+        const { role } = await requireProjectRole({
+          client,
+          identity,
+          projectId: command.projectId,
+          roles: ['owner', 'maintainer'],
+          denyCode: 'not-found',
+          write: true
+        })
+        return {
+          roomId: command.conversationId,
+          callerRole: role === 'owner' ? 'owner' : 'maintainer'
+        }
       }
       const access = await scopeOf(client, identity, command, true)
       if (access.owner !== identity.subject) fail('not-found')
-      return access.roomId
+      return { roomId: access.roomId, callerRole: 'owner' }
     }
     async function write(resolution: Result<Subject>, expectedRoom?: ConversationId) {
       return domainTransaction(pool, async (client) => {
-        const roomId = await authorizedRoom(client)
+        const { roomId, callerRole } = await authorizedRoom(client)
         return withOperationReceipt({
           ...receipt,
           client,
           execute: async () => {
             if (expectedRoom && expectedRoom !== roomId) fail('version-conflict')
             if (resolution.kind === 'error') throw new DomainError(resolution.error)
-            await grantRoomMember(client, command.projectId, roomId, resolution.value)
+            await grantRoomMember(client, command.projectId, roomId, resolution.value, callerRole)
             await recordProjectChange({
               client,
               projectId: command.projectId,
@@ -295,7 +307,7 @@ export function createContributionDomain(
     }
     if ('subject' in target) return write({ kind: 'ok', value: target.subject })
     const { roomId, previous } = await domainTransaction(pool, async (client) => {
-      const roomId = await authorizedRoom(client)
+      const { roomId } = await authorizedRoom(client)
       return { roomId, previous: await readOperationReceipt({ ...receipt, client }) }
     })
     if (previous) return previous.value

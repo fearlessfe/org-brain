@@ -68,7 +68,10 @@ export const HostCapabilitiesSchema = z
   .object({
     rework: z.literal(true).optional(),
     agents: z.array(ExecutionAgentSchema).max(ExecutionAgentSchema.options.length),
-    checkedAt: TimestampSchema
+    checkedAt: TimestampSchema,
+    hostKind: z.enum(['desktop', 'cli']).optional(),
+    dispatchProtocolV2: z.boolean().optional(),
+    readyRepositoryIds: z.array(id).max(100).optional()
   })
   .strict()
 const host = z
@@ -93,7 +96,14 @@ const run = z
     phase: z.enum(['queued', 'claimed', 'running', 'submitted', 'failed']),
     verdict: z.enum(['live', 'unverifiable', 'exited']),
     artifact: z.string().nullable(),
-    evidence: z.string().nullable()
+    evidence: z.string().nullable(),
+    revocation: z
+      .object({
+        code: z.enum(['forbidden', 'host-revoked', 'room-access-revoked', 'project-archived', 'run-revoked']),
+        stopConfirmed: z.boolean()
+      })
+      .strict()
+      .optional()
   })
   .strict()
 export const ProjectExecutionOperations = {
@@ -115,7 +125,8 @@ export const ProjectExecutionOperations = {
         projectId: ProjectIdSchema,
         workerIds: z.array(id).max(1024).optional(),
         includeCapabilities: z.literal(true).optional(),
-        includeRework: z.literal(true).optional()
+        includeRework: z.literal(true).optional(),
+        includeProtocolCapabilities: z.literal(true).optional()
       })
       .strict(),
     output: z.object({ hosts: z.array(host), canReassign: z.literal(true).optional() }).strict()
@@ -148,7 +159,13 @@ export const ProjectExecutionOperations = {
     output: z.object({ saved: z.literal(true) }).strict()
   },
   getPlanExecution: {
-    input: z.object({ planId: PlanIdSchema, includeCheckout: z.literal(true).optional() }).strict(),
+    input: z
+      .object({
+        planId: PlanIdSchema,
+        includeCheckout: z.literal(true).optional(),
+        includeRevocation: z.literal(true).optional()
+      })
+      .strict(),
     output: z
       .object({
         runs: z.array(run),

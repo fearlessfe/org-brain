@@ -5,11 +5,7 @@ import { ORCHESTRATION_CONTRACT_VERSION as CURRENT_CONTRACT_VERSION } from '../.
 import { generateId } from '../generated-id'
 import type { OrchestrationDb } from '../orchestration-db'
 import { insertStartingDispatchContextRow } from '../dispatch-row-writer'
-import {
-  inheritConnectorTurnSource,
-  recordedCreatorIdentity,
-  type DispatchCreator
-} from '../dispatch-depth'
+import { inheritConnectorTurnSource, recordedCreatorIdentity } from '../dispatch-depth'
 import { getProvenRemoteDispatchCreator } from '../remote-owned/remote-placement-hold'
 import { transitionLifecycleWithDb } from '../lifecycle-transition'
 import { taskNotFoundError } from '../../coordinator/dispatch/task-dispatch-refusal'
@@ -18,65 +14,48 @@ import {
   assertWorkerFollowUpUnclaimed,
   takeFollowUpMail
 } from '../dispatch-context/worker-follow-up-lineage'
-import {
-  requireRetainedWorkerTerminal,
-  type RetainedWorkerAuthority
-} from '../worker-terminal/worker-terminal-transfer'
+import { requireRetainedWorkerTerminal } from '../worker-terminal/worker-terminal-transfer'
 import { RETAINED_CHAT_BEFORE_BRIEF_STAGE } from './restart-cut-worker-start'
+import {
+  assertExternalDispatchKeyUnused,
+  insertStartingWorkerDispatchRow
+} from './external-dispatch-key'
+import type { StartingWorkerDispatchParams } from './worker-dispatch-start-types'
+
+function reopenSettledAdoptedTask(
+  db: OrchestrationDb,
+  task: TaskRow,
+  runId: string | undefined
+): void {
+  if (task.run_id !== runId) {
+    throw taskNotFoundError(`Task ${task.id} was not found in Run ${runId ?? ''}.`, {
+      taskId: task.id
+    })
+  }
+  const latest = db.getDispatchContext(task.id)
+  const worker = latest ? db.getWorkerDispatch(latest.id) : undefined
+  const settled = worker
+    ? ['succeeded', 'failed', 'stopped', 'abandoned'].includes(worker.state)
+    : !latest || ['completed', 'failed', 'circuit_broken'].includes(latest.status)
+  if (settled && task.status !== 'ready' && task.status !== 'pending') {
+    transitionLifecycleWithDb(db.db, {
+      entity: 'task',
+      id: task.id,
+      from: task.status,
+      to: 'ready'
+    })
+  }
+}
 
 export function createStartingWorkerDispatch(
   this: OrchestrationDb,
-  params: {
-    taskId?: string
-    taskSpec?: string
-    /** The paired coordinator's ID for this Task: an existing one is reopened, else the new one takes it. */
-    adoptTaskId?: string
-    taskRunId?: string
-    taskCreatedByTerminalHandle?: string
-    taskCreatedByPaneKey?: string
-    taskCreatedByProcessIncarnation?: string
-    taskCreatedByRunGeneration?: number
-    taskTitle?: string
-    taskDeps?: string[]
-    taskParentId?: string
-    startOptions: unknown
-    launchTokenHash?: string
-    retryOf?: string
-    runtimeEpoch?: string
-    federation?: {
-      environmentId: string
-      environmentName: string
-      peerFingerprint: string
-      protocolVersion: number
-    }
-    mutationReceipt?: {
-      callerFingerprint: string
-      requestId: string
-      method: string
-      payloadHash: string
-    }
-    /** Who is dispatching, for nesting depth. Required so a new caller must decide. */
-    creator: DispatchCreator
-    maxDepth: number
-    /** A worker's own Dispatch that authorized this helper; it must still be the creator here. */
-    requiredCreatorDispatchId?: string
-    /** The settled Dispatch whose worker this follow-up continues; only one follow-up claims it. */
-    followUpOf?: string
-    retainedChat?: { authority: RetainedWorkerAuthority; worktreeId: string; effects: unknown[] }
-    /** Another mutation's pending receipt (a send's follow-up), told what this start accepted. */
-    acceptedBy?: { callerFingerprint: string; requestId: string }
-    /** The Dispatch whose unread mail this follow-up's Task tells it to check, moved to it in the claim. */
-    takesMailOf?: string
-    /** What the creator started it for; a retry or follow-up without one keeps its earlier start's. */
-    originRef?: string
-    /** The question it was started to answer; a retry or follow-up without one keeps its earlier start's. */
-    forMessageId?: string
-    /** Its worker, and the workers under it, start as chats; a retry or follow-up keeps its earlier start's. */
-    chatLineage?: boolean
-  }
+  params: StartingWorkerDispatchParams
 ): { dispatch: DispatchContextRow; worker: WorkerDispatchRow; task: TaskRow } {
   this.db.exec('BEGIN IMMEDIATE')
   try {
+    if (params.externalDispatchKey) {
+      assertExternalDispatchKeyUnused(this, params.externalDispatchKey)
+    }
     if (params.followUpOf) {
       assertWorkerFollowUpUnclaimed(this, params.followUpOf)
     }
@@ -218,13 +197,12 @@ export function createStartingWorkerDispatch(
     if (params.takesMailOf) {
       takeFollowUpMail(this, params.takesMailOf, id)
     }
-    this.db
-      .prepare(
-        `INSERT INTO worker_dispatches (
-           dispatch_id, runtime_epoch, state, stage, start_options
-         ) VALUES (?, ?, 'starting', 'accepted', ?)`
-      )
-      .run(id, params.runtimeEpoch ?? null, JSON.stringify(params.startOptions))
+    insertStartingWorkerDispatchRow(this, {
+      dispatchId: id,
+      runtimeEpoch: params.runtimeEpoch,
+      startOptions: params.startOptions,
+      externalDispatchKey: params.externalDispatchKey
+    })
     if (retained) {
       const { authority } = retained
       this.prepareStartingWorkerAuthority({
@@ -287,31 +265,4 @@ export function attachWorkerDispatchStart(ctor: { prototype: object }): void {
   Object.assign(ctor.prototype, {
     createStartingWorkerDispatch
   })
-}
-
-/** A Task its paired coordinator reopened gets a new attempt here once its latest attempt settled. */
-function reopenSettledAdoptedTask(
-  db: OrchestrationDb,
-  task: TaskRow,
-  runId: string | undefined
-): void {
-  if (task.run_id !== runId) {
-    throw taskNotFoundError(`Task ${task.id} was not found in Run ${runId ?? ''}.`, {
-      taskId: task.id
-    })
-  }
-  const latest = db.getDispatchContext(task.id)
-  const worker = latest ? db.getWorkerDispatch(latest.id) : undefined
-  const settled = worker
-    ? ['succeeded', 'failed', 'stopped', 'abandoned'].includes(worker.state)
-    : !latest || ['completed', 'failed', 'circuit_broken'].includes(latest.status)
-  // A pending Task still waits on its dependencies; the ordinary promotion readies it.
-  if (settled && task.status !== 'ready' && task.status !== 'pending') {
-    transitionLifecycleWithDb(db.db, {
-      entity: 'task',
-      id: task.id,
-      from: task.status,
-      to: 'ready'
-    })
-  }
 }

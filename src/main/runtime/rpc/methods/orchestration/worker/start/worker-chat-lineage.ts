@@ -12,6 +12,7 @@ import {
   decideWorkerStartMode,
   readWorkerStartModeSettings
 } from '../../structured-workers/orchestration-worker-start-mode'
+import { isReadOnlyExecutionPolicy } from './worker-execution-policy'
 
 /** Workers started from a persistent agent's home, and every worker under them at any depth, start
  *  as chats: the home's own chats start the lineage, and each worker passes its Dispatch's stamp on. */
@@ -66,13 +67,17 @@ export function lineageModeForResolvedAgent(
     agent: string | undefined
   }
 ): ReturnType<typeof decideWorkerStartMode> {
-  if (!start.chatLineage || !start.agent || start.agent === start.params.agent) {
+  const agentChanged = Boolean(start.agent && start.agent !== start.params.agent)
+  if (
+    !agentChanged ||
+    (!start.chatLineage && !isReadOnlyExecutionPolicy(start.params.executionPolicy))
+  ) {
     return decided
   }
   return decideWorkerStartMode({
     params: { ...start.params, agent: start.agent },
     settings: readWorkerStartModeSettings(runtime),
-    chatLineage: true
+    chatLineage: start.chatLineage
   })
 }
 

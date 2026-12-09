@@ -21,7 +21,11 @@ export const hostConnection = z.object({
   endpoint: z.string().url(),
   token: z.string().regex(/^[a-f0-9]{64}$/)
 })
-export const workerConnection = hostConnection.extend({ workerId: z.string().uuid() })
+export const workerConnection = hostConnection.extend({
+  workerId: z.string().uuid(),
+  hostKind: z.literal('cli').optional(),
+  dispatchProtocolV2: z.boolean().optional()
+})
 export const planJobSchema = z.object({
   runId: z.string().uuid(),
   agent: z.enum(ExecutionAgentSchema.options),

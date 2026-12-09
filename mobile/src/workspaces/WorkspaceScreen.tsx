@@ -23,11 +23,13 @@ type Session = ReturnType<typeof SessionSchema.parse>
 function SignedIn({
   bridge,
   subject,
-  pairedHostId
+  pairedHostId,
+  apiOrigin
 }: {
   bridge: ProjectAssistantBridge
   subject: string
   pairedHostId: string
+  apiOrigin: string
 }) {
   const [cache] = useState(
     () =>
@@ -36,7 +38,12 @@ function SignedIn({
   useEffect(() => () => cache.clear(), [cache])
   return (
     <QueryClientProvider client={cache}>
-      <WorkspaceCatalog pairedHostId={pairedHostId} bridge={bridge} subject={subject} />
+      <WorkspaceCatalog
+        pairedHostId={pairedHostId}
+        bridge={bridge}
+        subject={subject}
+        apiOrigin={apiOrigin}
+      />
     </QueryClientProvider>
   )
 }
@@ -157,10 +164,11 @@ export function WorkspaceScreen({ pairedHostId }: { pairedHostId?: string }) {
         ) : session?.kind === 'signed-in' ? (
           pairedHostId ? (
             <SignedIn
-              key={JSON.stringify([session.subject, pairedHostId])}
+              key={JSON.stringify([session.subject, pairedHostId, service.apiOrigin])}
               pairedHostId={pairedHostId}
               bridge={service.bridge}
               subject={session.subject}
+              apiOrigin={service.apiOrigin}
             />
           ) : (
             <CallbackSignedInRedirect />

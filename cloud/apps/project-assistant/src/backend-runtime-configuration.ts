@@ -22,6 +22,11 @@ const BooleanFlag = z
   .default('false')
   .transform((value) => value === 'true')
 
+export function isMultiMemberExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED?.trim().toLowerCase()
+  return value !== 'false' && value !== '0'
+}
+
 export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
   if (Object.keys(env).some((key) => key.startsWith('PROJECT_ASSISTANT_MEMORY_'))) {
     throw new Error(
@@ -88,7 +93,14 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       .optional()
       .parse(env.PROJECT_ASSISTANT_PI_CHAT_DIRECTORY)
     if (piChatDirectory && model.kind !== 'enabled') throw new Error('Pi chat requires a model')
-    return { model, realtime, limits, ...result, ...(piChatDirectory && { piChatDirectory }) }
+    return {
+      model,
+      realtime,
+      limits,
+      multiMemberExecutionEnabled: isMultiMemberExecutionEnabled(env),
+      ...result,
+      ...(piChatDirectory && { piChatDirectory })
+    }
   } catch {
     throw new Error('Invalid project assistant model, memory, realtime or generation configuration')
   }

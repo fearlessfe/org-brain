@@ -201,12 +201,26 @@ export function getWorkerDispatch(
   return row as WorkerDispatchRow | undefined
 }
 
+export function getWorkerDispatchByExternalKey(
+  this: OrchestrationDb,
+  externalDispatchKey: string
+): WorkerDispatchRow | undefined {
+  const row = this.db
+    .prepare(
+      `SELECT ${WORKER_DISPATCH_COLUMN_LIST} FROM worker_dispatches WHERE external_dispatch_key = ?`
+    )
+    .get(externalDispatchKey)
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the column list is checked against WorkerDispatchRow, and projected-row-getters.test.ts verifies the returned row.
+  return row as WorkerDispatchRow | undefined
+}
+
 export type WorkerDispatchOutcomeMethods = {
   retainWorkerLaunchObservation: typeof retainWorkerLaunchObservation
   markWorkerDispatchReady: typeof markWorkerDispatchReady
   failWorkerStart: typeof failWorkerStart
   markWorkerStartUnknown: typeof markWorkerStartUnknown
   getWorkerDispatch: typeof getWorkerDispatch
+  getWorkerDispatchByExternalKey: typeof getWorkerDispatchByExternalKey
 }
 
 export function attachWorkerDispatchOutcome(ctor: { prototype: object }): void {
@@ -215,6 +229,7 @@ export function attachWorkerDispatchOutcome(ctor: { prototype: object }): void {
     markWorkerDispatchReady,
     failWorkerStart,
     markWorkerStartUnknown,
-    getWorkerDispatch
+    getWorkerDispatch,
+    getWorkerDispatchByExternalKey
   })
 }

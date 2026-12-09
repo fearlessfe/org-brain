@@ -134,6 +134,7 @@ export async function createStructuredWorkerSessionForWorktree(args: {
   parentPermission: CoordinatorChatPermission | undefined
   /** `--model`/`--effort`, matching a new chat picked onto that model; without `--model`, overlays the new-chat seed. */
   launchPreferences?: AgentLaunchPreferences
+  readOnly?: boolean
   effects: WorkerEffect[]
   person: NewChatTabPerson
 }): Promise<Awaited<ReturnType<typeof createStructuredWorkerSession>>> {
@@ -157,11 +158,15 @@ export async function createStructuredWorkerSessionForWorktree(args: {
         : 'ask'
       : parentPermission?.mode
   // Auto its agent turns out not to offer on this account becomes Ask at start (`autoFallsBackToAsk`).
+  const effectivePermission = args.readOnly ? 'ask' : inheritedMode
   const options =
-    support && inheritedMode !== undefined
+    support && effectivePermission !== undefined
       ? {
           ...selection,
-          [AGENT_CHAT_PERMISSION_MODE_OPTION_ID]: savedChatPermissionMode(support, inheritedMode)
+          [AGENT_CHAT_PERMISSION_MODE_OPTION_ID]: savedChatPermissionMode(
+            support,
+            effectivePermission
+          )
         }
       : selection
   const created = await createStructuredWorkerSession({
@@ -170,6 +175,7 @@ export async function createStructuredWorkerSessionForWorktree(args: {
     agent: args.agent,
     dispatchId: args.dispatchId,
     person: args.person,
+    ...(args.readOnly ? { readOnly: true } : {}),
     ...(options ? { options } : {})
   })
   args.effects.push({

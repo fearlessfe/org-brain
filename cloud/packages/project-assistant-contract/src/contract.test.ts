@@ -3,16 +3,23 @@ import {
   ApiErrorSchema,
   CapabilitiesSchema,
   ContextPatchSchema,
+  deriveRepositoryName,
   GenerationStateSchema,
   IdentitySchema,
+  MemberSchema,
   MemoryRecallSchema,
   OperationSchemas,
   ProjectIdSchema,
+  ProjectInvitationSchema,
+  ProjectMemberRoleSchema,
+  ProjectSchema,
   SubmitTurnSchema,
   SseEventIdSchema,
   formatSseEventId,
   TurnEventSchema,
-  WatchTurnSchema
+  WatchTurnSchema,
+  WorkspaceRepositoryItemInputSchema,
+  WorkspaceRepositoryItemInputsSchema
 } from './index.js'
 
 const id = '11111111-1111-4111-8111-111111111111'
@@ -143,5 +150,129 @@ describe('project assistant wire boundary', () => {
         currentVersion: 2
       }).currentVersion
     ).toBe(2)
+  })
+  it('derives repository names and rejects forged or duplicate repository catalog inputs', () => {
+    expect(deriveRepositoryName('https://github.com/Acme/Mobile-App.git')).toBe('Mobile-App')
+    expect(deriveRepositoryName('ssh://git@gitlab.com/org/backend.git')).toBe('backend')
+    expect(deriveRepositoryName('git@gitlab.com:Group/Sub/Web.git')).toBe('Web')
+    expect(deriveRepositoryName('https://éxample.com/Org/Repo.git/')).toBe('Repo')
+    expect(deriveRepositoryName('https://éxample.com/')).toBe('xn--xample-9ua.com')
+    expect(
+      WorkspaceRepositoryItemInputSchema.safeParse({
+        repositoryUrl: 'https://github.com/acme/web.git',
+        canonicalCloneKey: 'github.com/acme/web',
+        name: 'web'
+      }).success
+    ).toBe(false)
+    for (const defaultBranch of ['--upload-pack=x', 'a..b', 'main branch'])
+      expect(
+        WorkspaceRepositoryItemInputSchema.safeParse({
+          repositoryUrl: 'https://github.com/acme/web.git',
+          defaultBranch
+        }).success
+      ).toBe(false)
+    for (const repositoryUrl of [
+      'ext::sh -c touch% /tmp/pwned',
+      'file:///etc/passwd',
+      'http://github.com/acme/web.git',
+      'https://user:token@github.com/acme/web.git',
+      'https://token@github.com/acme/web.git',
+      'ssh://root@github.com/acme/web.git',
+      'ssh://git@-oProxyCommand=evil/acme/web.git'
+    ])
+      expect(WorkspaceRepositoryItemInputSchema.safeParse({ repositoryUrl }).success).toBe(false)
+    expect(
+      WorkspaceRepositoryItemInputsSchema.safeParse([
+        { repositoryUrl: 'https://github.com/Acme/Web.git', name: 'web-a' },
+        { repositoryUrl: 'ssh://git@github.com/acme/web', name: 'web-b' }
+      ]).success
+    ).toBe(false)
+    expect(
+      WorkspaceRepositoryItemInputsSchema.safeParse([
+        { repositoryId: id, repositoryUrl: 'https://github.com/acme/a.git', name: 'a' },
+        { repositoryId: id, repositoryUrl: 'https://github.com/acme/b.git', name: 'b' }
+      ]).success
+    ).toBe(false)
+  })
+  it('validates Phase 2 member roles, project invitations, and revocation error codes', () => {
+    for (const role of ['owner', 'maintainer', 'member'] as const) {
+      expect(ProjectMemberRoleSchema.parse(role)).toBe(role)
+      expect(
+        MemberSchema.parse({ projectId: id, subject: otherId, role, status: 'active' }).role
+      ).toBe(role)
+    }
+    expect(
+      OperationSchemas.updateProjectMemberRole.input.safeParse({
+        projectId: id,
+        requestId: otherId,
+        subject: otherId,
+        role: 'owner'
+      }).success
+    ).toBe(false)
+    expect(
+      OperationSchemas.createProjectInvitation.input.parse({
+        projectId: id,
+        requestId: otherId,
+        target: { kind: 'email', email: 'Teammate@Example.com' }
+      })
+    ).toMatchObject({
+      role: 'member',
+      target: { kind: 'email', email: 'Teammate@Example.com' }
+    })
+    expect(
+      OperationSchemas.createProjectInvitation.input.parse({
+        projectId: id,
+        requestId: otherId,
+        target: { kind: 'token', maxUses: 5 },
+        role: 'maintainer',
+        expiresInSeconds: 3600
+      })
+    ).toMatchObject({ role: 'maintainer', target: { kind: 'token', maxUses: 5 } })
+    expect(
+      OperationSchemas.createProjectInvitation.input.safeParse({
+        projectId: id,
+        requestId: otherId,
+        target: { kind: 'token', maxUses: 0 }
+      }).success
+    ).toBe(false)
+    expect(
+      ProjectInvitationSchema.safeParse({
+        id,
+        projectId: id,
+        kind: 'token',
+        email: null,
+        role: 'member',
+        conversationIds: [],
+        maxUses: 5,
+        usedCount: 1,
+        expiresAt: '2026-12-15T00:00:00Z',
+        createdBy: otherId,
+        createdAt: '2026-12-08T00:00:00Z',
+        revokedAt: null
+      }).success
+    ).toBe(true)
+    for (const code of [
+      'forbidden',
+      'host-revoked',
+      'room-access-revoked',
+      'run-revoked',
+      'invitation-expired',
+      'invitation-exhausted'
+    ] as const) {
+      expect(ApiErrorSchema.parse({ code, message: code, retryable: false }).code).toBe(code)
+    }
+    expect(
+      ProjectSchema.parse({
+        id,
+        owner: otherId,
+        name: 'Workspace',
+        description: '',
+        status: 'active',
+        memberRole: 'maintainer',
+        revision: 1,
+        contextVersion: 0,
+        updatedAt: '2026-12-08T00:00:00Z'
+      }).memberRole
+    ).toBe('maintainer')
   })
 })

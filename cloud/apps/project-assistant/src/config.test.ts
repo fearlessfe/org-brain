@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadConfig, loadMigrationConfig } from './config.js'
+import { isMultiMemberExecutionEnabled, loadConfig, loadMigrationConfig } from './config.js'
 
 const runtime = {
   PROJECT_ASSISTANT_DATABASE_URL: 'postgresql://runtime:private-runtime-value@localhost/assistant',
@@ -179,5 +179,33 @@ describe('runtime component configuration', () => {
         PROJECT_ASSISTANT_MODEL: 'model'
       })
     ).toThrow('require business database')
+  })
+  it('enables multi-member execution by default and supports opt-out kill switch', () => {
+    expect(isMultiMemberExecutionEnabled({})).toBe(true)
+    expect(
+      isMultiMemberExecutionEnabled({ PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED: 'true' })
+    ).toBe(true)
+    expect(
+      isMultiMemberExecutionEnabled({ PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED: '1' })
+    ).toBe(true)
+    expect(
+      isMultiMemberExecutionEnabled({ PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED: 'false' })
+    ).toBe(false)
+    expect(
+      isMultiMemberExecutionEnabled({ PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED: '0' })
+    ).toBe(false)
+    expect(loadConfig(runtime).backend).toMatchObject({
+      kind: 'enabled',
+      multiMemberExecutionEnabled: true
+    })
+    expect(
+      loadConfig({
+        ...runtime,
+        PROJECT_ASSISTANT_MULTI_MEMBER_EXECUTION_ENABLED: 'false'
+      }).backend
+    ).toMatchObject({
+      kind: 'enabled',
+      multiMemberExecutionEnabled: false
+    })
   })
 })

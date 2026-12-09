@@ -1,15 +1,15 @@
 import { pollRoomCli, settleRoomCli } from './room-cli-runs.js'
-import { RoomCliAgentSchema } from '@orca-cloud/project-assistant-contract'
 import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import {
-  ReworkStartSchema,
+  ExecutionAgentSchema,
   GitDeliverySchema,
   HostCapabilitiesSchema,
-  ExecutionAgentSchema,
   IdentitySchema,
   PlanIdSchema,
   ProjectIdSchema,
+  ReworkStartSchema,
+  RoomCliAgentSchema,
   WorkActionSchema
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool, PoolClient } from 'pg'
@@ -18,25 +18,26 @@ import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
 import { DomainError, domainResult, fail } from './domain-error.js'
 import { readPlanWorkState, persistPlanWorkAction } from './plan-work.js'
-import { requireProject } from './project-access.js'
 import { activeAttempt, executionAccess, hostDigest } from './execution-access.js'
+import {
+  acknowledgeRevokedRunStop,
+  collectHostRevokedRuns,
+  mapRevocationReason
+} from './execution-revocation.js'
 
 const id = z.string().uuid()
 const worker = z.object({ workerId: id }).strict()
 const hostAction = z.discriminatedUnion('kind', [
   worker
-    .extend({
-      kind: z.literal('room-result'),
-      runId: id,
-      answer: z.string().min(1).max(48000)
-    })
+    .extend({ kind: z.literal('room-result'), runId: id, answer: z.string().min(1).max(48000) })
     .strict(),
   worker
     .extend({
       kind: z.literal('poll'),
       capabilities: HostCapabilitiesSchema.optional(),
       roomAgents: z.array(RoomCliAgentSchema).max(3).optional(),
-      roomStageAgents: z.array(RoomCliAgentSchema).max(3).optional()
+      roomStageAgents: z.array(RoomCliAgentSchema).max(3).optional(),
+      activeRunIds: z.array(id).max(32).optional()
     })
     .strict(),
   worker
@@ -67,11 +68,31 @@ const runRow = z.object({
   rework_start: ReworkStartSchema.nullable(),
   git_delivery: GitDeliverySchema.nullable(),
   artifact: z.string().nullable(),
-  evidence: z.string().nullable()
+  evidence: z.string().nullable(),
+  revocation_reason: z.string().nullable().optional(),
+  revoked_at: z.unknown().nullable().optional()
 })
+
 async function notify(client: PoolClient, projectId: z.infer<typeof ProjectIdSchema>) {
   await recordProjectChange({ client, projectId, kind: 'plan' })
 }
+
+async function isActorVisibleInPlanRoom(client: PoolClient, planId: string, actor: string) {
+  const res = await client.query(
+    `SELECT 1 FROM project_assistant.plans pl
+     LEFT JOIN project_assistant.plan_work w ON w.plan_id = pl.id
+     JOIN project_assistant.plan_versions v
+       ON v.plan_id = pl.id AND v.version = COALESCE(w.version, pl.current_version)
+     JOIN project_assistant.generation_attempts ga ON ga.id = v.attempt_id
+     JOIN project_assistant.turns t ON t.id = ga.turn_id
+     JOIN project_assistant.visible_room_members m
+       ON m.conversation_id = t.conversation_id AND m.subject = $2
+     WHERE pl.id = $1`,
+    [planId, actor]
+  )
+  return Boolean(res.rowCount)
+}
+
 export function createExecutionHostProtocol(options: { pool: Pool; issuer: string }) {
   return async (token: string, body: unknown) =>
     domainResult(() =>
@@ -81,23 +102,64 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
         const action = command.data
         const digest = hostDigest(token)
         const h = (
-          await client.query(
-            'SELECT id,project_id,subject FROM project_assistant.execution_hosts WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp()',
+          await client.query<{
+            id: string
+            project_id: string
+            subject: string
+            revoked: boolean
+            live: boolean
+          }>(
+            `SELECT id, project_id, subject, revoked, (expires_at > clock_timestamp()) AS live
+             FROM project_assistant.execution_hosts WHERE digest = $1`,
             [digest]
           )
         ).rows[0]
-        if (!h) fail('not-found')
+        if (!h || !h.live) fail('not-found')
         const projectId = ProjectIdSchema.parse(h.project_id)
-        const owner = IdentitySchema.parse({
+        const scope = (
+          await client.query<{ status: string; member_status: string | null }>(
+            `SELECT p.status, pm.status AS member_status
+             FROM project_assistant.projects p
+             LEFT JOIN project_assistant.project_members pm
+               ON pm.project_id = p.id AND pm.subject = $2
+             WHERE p.id = $1 FOR UPDATE OF p`,
+            [projectId, h.subject]
+          )
+        ).rows[0]
+        if (!scope) fail('not-found')
+        // Restricted stop-ack channel: accept `{ kind: 'fail' }` for already-revoked runs of this host even after revocation/archival.
+        if (action.kind === 'fail') {
+          const stopped = await acknowledgeRevokedRunStop(
+            client,
+            h.id,
+            action.runId,
+            action.evidence
+          )
+          if (stopped) {
+            if (!h.revoked && scope.member_status === 'active' && scope.status !== 'archived') {
+              await client.query(
+                'UPDATE project_assistant.execution_hosts SET last_seen = clock_timestamp() WHERE id = $1 AND NOT revoked',
+                [h.id]
+              )
+            }
+            if (stopped === 'execution-run') await notify(client, projectId)
+            return { ack: true }
+          }
+        }
+        if (scope.member_status !== 'active') fail('forbidden')
+        if (h.revoked) fail('host-revoked')
+        if (scope.status === 'archived') fail('project-archived')
+
+        const hostOwner = IdentitySchema.parse({
           kind: 'project-assistant-user',
           issuer: options.issuer,
           subject: h.subject
         })
-        const project = await requireProject({ client, identity: owner, projectId, write: true })
-        if (project.owner !== owner.subject) fail('not-found')
         const bind = await client.query(
           `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
-      room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END, room_stage_agents=CASE WHEN $3 THEN $5::text[] ELSE room_stage_agents END, capabilities=CASE WHEN $3 THEN $4::jsonb ELSE capabilities END
+      room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END,
+      room_stage_agents=CASE WHEN $3 THEN $5::text[] ELSE room_stage_agents END,
+      capabilities=CASE WHEN $3 AND $4::jsonb IS NOT NULL THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
           [
             digest,
@@ -109,9 +171,19 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
         )
         if (!bind.rowCount) fail('not-found')
         if (action.kind === 'poll') {
+          const { revokedRuns, convergedRunCount } = await collectHostRevokedRuns(
+            client,
+            h.id,
+            action.activeRunIds
+          )
+          if (convergedRunCount > 0) await notify(client, projectId)
+          const revocationSignal =
+            revokedRuns.length > 0
+              ? { abortRunIds: revokedRuns.map((item) => item.runId), revokedRuns }
+              : {}
           const activeRoom =
             action.roomStageAgents && (await pollRoomCli(client, h.id, token, true))
-          if (activeRoom) return { job: activeRoom }
+          if (activeRoom) return { job: activeRoom, ...revocationSignal }
           // A stale attempt never occupies the head of this host's queue.
           const rows = await client.query(
             `SELECT r.* FROM project_assistant.execution_runs r JOIN project_assistant.plan_work w ON w.plan_id=r.plan_id
@@ -121,10 +193,12 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
        ORDER BY r.created_at,r.id LIMIT 1`,
             [h.id]
           )
-          if (!rows.rows[0])
-            return {
-              job: action.roomStageAgents ? await pollRoomCli(client, h.id, token, false) : null
-            }
+          if (!rows.rows[0]) {
+            const nextRoom = action.roomStageAgents
+              ? await pollRoomCli(client, h.id, token, false)
+              : null
+            return { job: nextRoom, ...revocationSignal }
+          }
           const r = runRow.parse(rows.rows[0])
           if (
             (r.rework_start && !action.capabilities?.rework) ||
@@ -135,19 +209,24 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
               [r.id]
             )
             await notify(client, projectId)
-            return { job: null }
+            return { job: null, ...revocationSignal }
           }
-          const actor = IdentitySchema.parse({ ...owner, subject: r.actor })
+          const actor = IdentitySchema.parse({ ...hostOwner, subject: r.actor })
           try {
+            if (r.actor !== h.subject) fail('forbidden')
             await executionAccess(client, actor, r.plan_id, true)
           } catch (error) {
-            if (!(error instanceof DomainError) || error.detail.code !== 'not-found') throw error
+            if (
+              !(error instanceof DomainError) ||
+              (error.detail.code !== 'not-found' && error.detail.code !== 'forbidden')
+            )
+              throw error
             await client.query(
               "UPDATE project_assistant.execution_runs SET phase='failed',verdict='unverifiable',context_digest=NULL,evidence='Dispatch authorization withdrawn' WHERE id=$1",
               [r.id]
             )
             await notify(client, projectId)
-            return { job: null }
+            return { job: null, ...revocationSignal }
           }
           const contextToken = createHmac('sha256', token)
             .update('orca-run-context:' + r.id)
@@ -167,7 +246,8 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
               supportsGitDelivery: true,
               supportsDeliverySnapshot: true,
               ...(r.rework_start && { start: r.rework_start })
-            }
+            },
+            ...revocationSignal
           }
         }
         if (await settleRoomCli(client, h.id, action)) return { ack: true }
@@ -180,8 +260,12 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
         ).rows[0]
         if (!row) fail('not-found')
         const r = runRow.parse(row)
-        const actor = IdentitySchema.parse({ ...owner, subject: r.actor })
-        const { plan } = await executionAccess(client, actor, r.plan_id, true)
+        if (r.revocation_reason || r.revoked_at) fail(mapRevocationReason(r.revocation_reason))
+        if (r.actor !== h.subject) fail('forbidden')
+        if (!(await isActorVisibleInPlanRoom(client, r.plan_id, r.actor)))
+          fail('room-access-revoked')
+        const actor = IdentitySchema.parse({ ...hostOwner, subject: r.actor })
+        const { project, plan } = await executionAccess(client, actor, r.plan_id, true)
         if (r.phase === 'failed' || r.phase === 'submitted') {
           if (
             (action.kind === 'complete' &&

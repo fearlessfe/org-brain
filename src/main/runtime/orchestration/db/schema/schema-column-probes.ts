@@ -66,6 +66,11 @@ export function createMailboxDeliveryIndexesIfPossible(this: OrchestrationDb): v
     this.db.exec(`CREATE INDEX IF NOT EXISTS idx_crew_pending_questions
       ON question_threads(message_id) WHERE status = 'pending'`)
   }
+  if (this.hasColumn('worker_dispatches', 'external_dispatch_key')) {
+    this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS worker_dispatches_external_dispatch_key_uidx
+      ON worker_dispatches(external_dispatch_key)
+      WHERE external_dispatch_key IS NOT NULL`)
+  }
   const hasDeliveredAt = this.hasColumn('messages', 'delivered_at')
   if (hasDeliveredAt) {
     this.db.exec(`

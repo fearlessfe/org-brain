@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import Database from '../../../../sqlite/sync-database'
+import { SCHEMA_VERSION } from '../contract-constants'
 import { OrchestrationDb } from '../orchestration-db'
 import { createRootDispatch } from '../root-dispatch-test-fixture'
 import { dropDerivedDeliverySchema } from './derived-delivery-test-fixture'
@@ -136,17 +137,18 @@ describe('opening a v51-v55 database from main or an earlier sharing build', () 
     raw.close()
   }
 
-  it('initializes a fresh database at v55 with both main brief and sharing columns', () => {
+  it(`initializes a fresh database at v${SCHEMA_VERSION} with both main brief and sharing columns`, () => {
     const directory = mkdtempSync(join(tmpdir(), 'orca-v55-fresh-'))
     directories.push(directory)
     const db = new OrchestrationDb(join(directory, 'orchestration.db'))
     try {
-      expect(db.db.pragma('user_version', { simple: true })).toBe(55)
+      expect(db.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
       expect(db.hasColumn('dispatch_contexts', 'brief_fetched_at')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'brief_context')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'acts_for')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'starter_person')).toBe(true)
       expect(db.hasColumn('coordinator_runs', 'starter_person')).toBe(true)
+      expect(db.hasColumn('worker_dispatches', 'external_dispatch_key')).toBe(true)
     } finally {
       db.close()
     }
@@ -157,12 +159,14 @@ describe('opening a v51-v55 database from main or an earlier sharing build', () 
       const { path, dispatchId, runId } = seed()
       shape(path, version, drop, dropCoordinator)
       const raw = new Database(path)
-      expect(resolveOrchestrationMigrationStartVersion(raw, version, 55)).toBe(resumesAt)
+      expect(resolveOrchestrationMigrationStartVersion(raw, version, SCHEMA_VERSION)).toBe(
+        resumesAt
+      )
       raw.close()
 
       const db = new OrchestrationDb(path)
       try {
-        expect(db.db.pragma('user_version', { simple: true })).toBe(55)
+        expect(db.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
         expect(db.hasColumn('coordinator_runs', 'starter_person')).toBe(true)
         const row = db.getDispatchContextById(dispatchId)!
         const kept = (column: string, value: unknown): unknown =>

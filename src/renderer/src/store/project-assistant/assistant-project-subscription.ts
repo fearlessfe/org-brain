@@ -12,6 +12,9 @@ type ProjectRefreshers = {
   loadMemoryStatus(): Promise<void>
   loadExecutionHosts(): Promise<void>
   loadReviews(): Promise<void>
+  loadProjectMembers?: () => Promise<void>
+  loadProjectInvitations?: () => Promise<void>
+  loadRoomMembers?: () => Promise<void>
 }
 export function createProjectSubscription(
   runtime: AssistantRuntime,
@@ -55,10 +58,13 @@ export function createProjectSubscription(
             changes.has('project') && refreshers.loadProjects(),
             changes.has('project') && refreshers.loadExecutionHosts(),
             changes.has('project') && refreshers.loadReviews(),
+            changes.has('project') && refreshers.loadProjectMembers?.(),
+            changes.has('project') && refreshers.loadProjectInvitations?.(),
             changes.has('context') && refreshers.loadContext(),
             changes.has('proposal') && refreshers.loadProposals(),
             changes.has('plan') && refreshers.loadPlans(),
             changes.has('conversation') && refreshers.loadConversations(),
+            changes.has('conversation') && refreshers.loadRoomMembers?.(),
             changes.has('turn') && refreshers.loadMessages(),
             changes.has('turn') && refreshers.loadMemoryStatus()
           ])
@@ -87,7 +93,10 @@ export function createProjectSubscription(
         refreshers.loadMessages(),
         refreshers.loadMemoryStatus(),
         refreshers.loadExecutionHosts(),
-        refreshers.loadReviews()
+        refreshers.loadReviews(),
+        refreshers.loadProjectMembers?.(),
+        refreshers.loadProjectInvitations?.(),
+        refreshers.loadRoomMembers?.()
       ])
     }
     const result = await safely(() =>
@@ -100,8 +109,12 @@ export function createProjectSubscription(
           if (recover && event.error.code === 'cursor-expired') {
             void reload()
           }
-          if (event.error.code === 'not-found') {
+          if (event.error.code === 'not-found' || event.error.code === 'forbidden') {
             void refreshers.loadContext()
+          }
+          if (event.error.code === 'room-access-revoked') {
+            void refreshers.loadConversations()
+            void refreshers.loadMessages()
           }
           return
         }

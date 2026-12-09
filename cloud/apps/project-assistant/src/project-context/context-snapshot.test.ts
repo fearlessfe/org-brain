@@ -8,10 +8,12 @@ import {
   MessageSchema,
   ProjectSchema,
   PlanVersionSchema,
+  WorkspaceRepositoryItemSchema,
   type MemoryRecall,
   type Message,
   type ModelInput,
-  type Result
+  type Result,
+  type WorkspaceRepositoryItem
 } from '@orca-cloud/project-assistant-contract'
 import { describe, expect, it } from 'vitest'
 import { createMastraModelPort } from '../conversation-agent/mastra-model.js'
@@ -25,7 +27,7 @@ import {
 import type { ContextSnapshotPort } from '../ports/context-snapshot.js'
 import type { ModelPort } from '../ports/model.js'
 import { createContextSnapshotPort } from './context-snapshot.js'
-import { CONTEXT_TEMPLATE_VERSION, fingerprintModelInput } from './snapshot-input.js'
+import { CONTEXT_TEMPLATE_VERSION, fingerprintModelInput, snapshotInput } from './snapshot-input.js'
 
 const identity = IdentitySchema.parse({
   kind: 'project-assistant-user',
@@ -395,5 +397,67 @@ describe('P06 input snapshots', () => {
     expect(requests).toHaveLength(3)
     expect(JSON.stringify(requests.at(-1)?.body)).toContain('Only the web app')
     expect(JSON.stringify(requests.at(-1)?.body)).not.toContain('Old desktop')
+  })
+
+  it('injects structured repository catalog fields into project-data only when non-empty', async () => {
+    const base = snapshotInput({
+      projectName: project.name,
+      context: currentContext,
+      memory: { kind: 'degraded', reason: 'unverified', records: [] },
+      history: [],
+      currentMessage: current,
+      plan: null,
+      model: configuration.model,
+      templateVersion: CONTEXT_TEMPLATE_VERSION,
+      outputTokens: 100
+    })
+    const withEmpty = snapshotInput({
+      projectName: project.name,
+      context: currentContext,
+      repositoryItems: [],
+      memory: { kind: 'degraded', reason: 'unverified', records: [] },
+      history: [],
+      currentMessage: current,
+      plan: null,
+      model: configuration.model,
+      templateVersion: CONTEXT_TEMPLATE_VERSION,
+      outputTokens: 100
+    })
+    expect(withEmpty).toEqual(base)
+    expect(fingerprintModelInput(withEmpty)).toBe(fingerprintModelInput(base))
+    expect(JSON.parse(base.messages[0]!.content)).not.toHaveProperty('repositories')
+
+    const repoItem: WorkspaceRepositoryItem = WorkspaceRepositoryItemSchema.parse({
+      repositoryId: randomUUID(),
+      repositoryUrl: 'https://github.com/acme/mobile-app.git',
+      canonicalCloneKey: 'github.com/acme/mobile-app',
+      name: 'mobile-app',
+      description: 'React Native workspace client',
+      defaultBranch: 'main',
+      roleHint: 'mobile'
+    })
+    const port = createContextSnapshotPort({
+      readProject: async () => project,
+      readRepositoryItems: async () => [repoItem],
+      readCompletedTurns: async () => [],
+      model: {
+        async countTokens() {
+          return { kind: 'ok', value: { tokens: 20, counterVersion: 'test' } }
+        }
+      }
+    })
+    const snapshot = ok(await port.assemble(request()))
+    const payload = JSON.parse(snapshot.input.messages[0]!.content) as Record<string, unknown>
+    expect(payload.repositories).toEqual([
+      {
+        repositoryId: repoItem.repositoryId,
+        name: 'mobile-app',
+        description: 'React Native workspace client',
+        defaultBranch: 'main',
+        roleHint: 'mobile'
+      }
+    ])
+    expect(snapshot.input.messages[0]!.content).not.toContain('repositoryUrl')
+    expect(snapshot.input.messages[0]!.content).not.toContain('canonicalCloneKey')
   })
 })

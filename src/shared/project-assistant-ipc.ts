@@ -4,6 +4,7 @@ import { lazyZodSchema } from './schema/lazy-zod-schema'
 
 export const PROJECT_ASSISTANT_IPC = {
   invoke: 'project-assistant:invoke',
+  localSync: 'project-assistant:local-sync',
   watchTurn: 'project-assistant:watch-turn',
   watchProject: 'project-assistant:watch-project',
   unwatch: 'project-assistant:unwatch',

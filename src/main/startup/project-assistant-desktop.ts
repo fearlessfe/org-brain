@@ -1,4 +1,5 @@
 import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
+import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
 import type { RelayAuthContext } from '../runtime/mobile-cloud-relay/authentication/relay-auth-identity'
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
@@ -6,9 +7,19 @@ import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { isTrustedBrowserRenderer } from '../ipc/browser/browser-renderer-trust'
 import { parseClientConfig } from '../project-assistant/client-config'
 import { createProjectAssistantCredentialStore } from '../project-assistant/credential-store'
+import {
+  createDesktopExecutionHost,
+  type DesktopExecutionHost
+} from '../project-assistant/desktop-execution-host'
+import { setDesktopWorkspaceExecutionHostResolver } from '../project-assistant/desktop-execution-host-registry'
 import { registerProjectAssistantIpc } from '../project-assistant/ipc-handlers'
 import { createProjectAssistantClient } from '../project-assistant/project-assistant-client'
+import {
+  createOrcaStoreLocalProjectAdapter,
+  createWorkspaceLocalProjectSync
+} from '../project-assistant/workspace-local-project-sync'
 import { logStartupMilestone } from './diagnostics/startup-diagnostics'
+import { mainProcessState } from './main-process-state'
 
 const EnvironmentSchema = lazyZodSchema(() =>
   z.object({
@@ -51,6 +62,7 @@ function getDesktopConfiguration() {
   return desktopConfiguration
 }
 let client: ReturnType<typeof createProjectAssistantClient> | null = null
+let executionHost: DesktopExecutionHost | null = null
 let pendingCallback: string | null = null
 let registered = false
 let credentialStore: ReturnType<typeof createProjectAssistantCredentialStore> | undefined
@@ -131,13 +143,76 @@ export function registerProjectAssistantDesktop(): void {
   }
   registered = true
   const configuration = getDesktopConfiguration()
+  let localSync: LocalSyncBridge | null = null
   if (configuration) {
     try {
+      const userDataPath = app.getPath('userData')
       credentialStore = createProjectAssistantCredentialStore({
-        userDataPath: app.getPath('userData'),
+        userDataPath,
         serviceKey: configuration.serviceKey
       })
       client = createProjectAssistantClient({ config: configuration, credentialStore })
+      const activeClient = client
+      const apiOrigin = new URL(configuration.apiUrl).origin
+      const localProjectSync = createWorkspaceLocalProjectSync({
+        userDataPath,
+        store: createOrcaStoreLocalProjectAdapter(() => mainProcessState.store),
+        async getActiveAccount() {
+          if (typeof activeClient.bridge.getSession !== 'function') {
+            return null
+          }
+          const session = await activeClient.bridge.getSession({})
+          return session.kind === 'ok' && session.value.kind === 'signed-in'
+            ? { apiOrigin, subject: session.value.subject }
+            : null
+        }
+      })
+      const host = createDesktopExecutionHost({
+        client: activeClient,
+        apiOrigin,
+        serviceKey: configuration.serviceKey,
+        userDataPath,
+        getReadyRepositories: (scope) => localProjectSync.getReadyRepositories(scope)
+      })
+      executionHost = host
+      setDesktopWorkspaceExecutionHostResolver((params) => host.resolvePairingHost(params))
+      // Keep hosts for already-synced projects online with the sign-in, not only while their UI is open.
+      const resumeSyncedHosts = () =>
+        void localProjectSync
+          .listSyncedProjectIds()
+          .then((ids) => ids.forEach((id) => void host.ensureHostForProject(id)))
+          .catch(() => {})
+      resumeSyncedHosts()
+      activeClient.bridge.onSessionChanged?.((session) => {
+        if (session.kind === 'signed-in') {
+          resumeSyncedHosts()
+        }
+      })
+      localSync = {
+        ...localProjectSync,
+        async syncProject(arg) {
+          const state = await localProjectSync.syncProject(arg)
+          void host.ensureHostForProject(arg.cloudProjectId)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        async linkExistingProject(arg) {
+          const state = await localProjectSync.linkExistingProject(arg)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        async bindRepository(arg) {
+          const state = await localProjectSync.bindRepository(arg)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        async unbindRepository(arg) {
+          const state = await localProjectSync.unbindRepository(arg)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        getHostStatus: ({ cloudProjectId }) => host.getHostStatus(cloudProjectId)
+      }
     } catch {
       logStartupMilestone('project-assistant-unavailable', { reason: 'initialization' })
     }
@@ -145,6 +220,7 @@ export function registerProjectAssistantDesktop(): void {
   const disposeIpc = registerProjectAssistantIpc({
     ipcMain,
     client,
+    localSync,
     authorizeSender: (event) =>
       event.senderFrame !== null &&
       event.senderFrame === event.sender.mainFrame &&
@@ -156,6 +232,9 @@ export function registerProjectAssistantDesktop(): void {
     deliverCallback(callback)
   }
   app.once('will-quit', () => {
+    setDesktopWorkspaceExecutionHostResolver(null)
+    executionHost?.dispose()
+    executionHost = null
     disposeIpc()
     client?.dispose()
     client = null

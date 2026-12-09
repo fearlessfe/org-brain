@@ -6,7 +6,10 @@ import { installBrowserFindListener } from './renderer/renderer-runtime'
 import { installHistorySwipeWheel } from './history-swipe/history-swipe-wheel'
 import { exposeLayoutOwner } from './renderer/layout-owner-bridge'
 import { appApi } from './api/app-bridge'
-import { createProjectAssistantBridge } from './api/project-assistant-bridge'
+import {
+  createProjectAssistantBridge,
+  createProjectAssistantLocalSyncBridge
+} from './api/project-assistant-bridge'
 import { orcaProfilesApi } from './api/profiles/orca-profiles-bridge'
 import { platformApi } from './api/platform-bridge'
 import { wslApi } from './api/wsl/wsl-bridge'
@@ -122,6 +125,7 @@ const telemetryGetConsentStateApi: PreloadApi['telemetryGetConsentState'] = () =
 const api = {
   app: appApi,
   projectAssistant: createProjectAssistantBridge(ipcRenderer),
+  projectAssistantLocalSync: createProjectAssistantLocalSyncBridge(ipcRenderer),
   orcaProfiles: orcaProfilesApi,
   platform: platformApi,
   wsl: wslApi,

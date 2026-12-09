@@ -45,7 +45,8 @@ export function createApp(backend?: ProjectAssistantBackend) {
       const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('authorization') ?? '')?.[1]
       if (!token) return c.body(null, 401)
       const result = await backend.roomCliContext.start(token)
-      if (result.kind === 'error') return c.body(null, ERROR_HTTP_STATUS[result.error.code])
+      if (result.kind === 'error')
+        return c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
       return c.json(result.value)
     })
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
@@ -62,7 +63,14 @@ export function createApp(backend?: ProjectAssistantBackend) {
         authBoundary
       })
     )
-    app.route('/', createProjectDomainRoutes({ domain: backend.domain, authBoundary }))
+    app.route(
+      '/',
+      createProjectDomainRoutes({
+        domain: backend.domain,
+        directory: backend.verifier.directory,
+        authBoundary
+      })
+    )
     app.route('/', createContextRoutes({ domain: backend.context, authBoundary }))
     app.route('/', executionHostRoutes(backend.execution))
     app.route(

@@ -50,6 +50,7 @@ import {
 } from '../../../../../orchestration/workers/launch/worker-start-card'
 import { rebindReusedStructuredWorker } from '../../structured-workers/orchestration-structured-worker-session'
 import { placedWorkerParty, type WorkerFollowUp } from '../follow-up/worker-follow-up-placement'
+import { localReadOnlyPolicy } from './worker-execution-policy'
 
 export async function startLocalWorker(args: {
   params: WorkerStartInput
@@ -74,6 +75,7 @@ export async function startLocalWorker(args: {
   followUp?: WorkerFollowUp
 }): Promise<unknown> {
   const { runtime, db, coordinator, callerSession, orchestrationMutation, followUp } = args
+  localReadOnlyPolicy.assertPreconditions(db, args.params)
   const recordStart = prepareWorkerStartCard(runtime, callerSession)
   // `--terminal` names a party: a chat by its `/clear` root address, as its Dispatch does.
   const terminal = args.params.terminal && resolveDispatchAssigneeParty(args.params.terminal, db)
@@ -103,6 +105,7 @@ export async function startLocalWorker(args: {
         : { worktree: existingWorktree }
   })
   const { agent } = resolvedLaunch
+  const effectiveParams = localReadOnlyPolicy.applyParams(params, agent, createsWorktree)
   const creationTarget = createsWorktree
     ? await creationTargetFor(coordinatorWorktreeId)
     : undefined
@@ -122,7 +125,7 @@ export async function startLocalWorker(args: {
   }
   const preflight = await preflightWorkerLaunchMode({
     ...args,
-    params,
+    params: effectiveParams,
     agent,
     resolvedWorktree,
     creationTarget,
@@ -130,12 +133,13 @@ export async function startLocalWorker(args: {
     resolvedLaunch
   })
   let { mode } = preflight
+  localReadOnlyPolicy.assertPreflightMode(effectiveParams, mode, agent)
   const { launch, warning: retryLaunchWarning } = preflight
   if (followUp?.retainedChat) {
     await runtime.ensureStructuredAgentSessionHost()
   }
   const { run, started, retained, effects } = createLocalWorkerStartDispatch(args, {
-    params,
+    params: effectiveParams,
     requestedWorktree,
     createsWorktree,
     mode,
@@ -184,7 +188,7 @@ export async function startLocalWorker(args: {
       db,
       dispatchId: started.dispatch.id,
       taskId: task.id,
-      params,
+      params: effectiveParams,
       requestedWorktree,
       creationTarget,
       orchestrationRunId: run.id,

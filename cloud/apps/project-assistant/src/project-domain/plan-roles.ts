@@ -39,14 +39,24 @@ export async function grantRoomMember(
   client: PoolClient,
   projectId: string,
   roomId: string,
-  subject: Subject
+  subject: Subject,
+  callerRole: 'owner' | 'maintainer' = 'owner'
 ) {
-  await client.query(
-    `INSERT INTO project_assistant.project_members(project_id,subject,role,status)
-    VALUES($1,$2,'member','active') ON CONFLICT(project_id,subject) DO UPDATE SET status='active'
-    WHERE project_assistant.project_members.status='revoked'`,
-    [projectId, subject]
-  )
+  if (callerRole === 'maintainer') {
+    const member = await client.query<{ status: string }>(
+      `SELECT status FROM project_assistant.project_members
+       WHERE project_id = $1 AND subject = $2 FOR UPDATE`,
+      [projectId, subject]
+    )
+    if (member.rows[0]?.status !== 'active') fail('forbidden')
+  } else {
+    await client.query(
+      `INSERT INTO project_assistant.project_members(project_id,subject,role,status)
+      VALUES($1,$2,'member','active') ON CONFLICT(project_id,subject) DO UPDATE SET status='active'
+      WHERE project_assistant.project_members.status='revoked'`,
+      [projectId, subject]
+    )
+  }
   await client.query(
     `INSERT INTO project_assistant.conversation_participants(id,project_id,conversation_id,kind,subject)
     VALUES($1,$2,$3,'user',$4) ON CONFLICT DO NOTHING`,

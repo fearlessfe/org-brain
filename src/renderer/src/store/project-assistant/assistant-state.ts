@@ -74,6 +74,9 @@ export type AssistantState = {
   reviewMessages: Resource<OperationOutput<'listMessages'> & { roomId: ConversationId }>
   contributionHistory: Resource<OperationOutput<'listContributionHistory'> & { reviewId: string }>
   executionHosts: Resource<OperationOutput<'listExecutionHosts'>>
+  projectMembers: Resource<OperationOutput<'listProjectMembers'>>
+  projectInvitations: Resource<OperationOutput<'listProjectInvitations'>>
+  roomMembers: Resource<OperationOutput<'listProjectRoomMembers'>>
   planExecution: Resource<OperationOutput<'getPlanExecution'> & { planId: PlanId }>
   planVersion: Resource<PlanVersion>
   turn: TurnView | null
@@ -83,40 +86,49 @@ export type AssistantState = {
   actionError: ApiError | null
   subscriptionError: ApiError | null
 }
+export function projectScopedInitialState() {
+  return {
+    conversationId: null,
+    activeTab: 'chat' as const,
+    conversations: { kind: 'idle' as const },
+    messages: { kind: 'idle' as const },
+    messageHistory: 'latest' as const,
+    planSelection: null,
+    openInspection: null,
+    inspectionDrafts: {},
+    context: { kind: 'idle' as const },
+    memoryStatus: { kind: 'idle' as const },
+    contextHistory: { kind: 'idle' as const },
+    proposals: { kind: 'idle' as const },
+    plans: { kind: 'idle' as const },
+    planVersions: { kind: 'idle' as const },
+    planWork: { kind: 'idle' as const },
+    contributionReview: { kind: 'idle' as const },
+    workEvidence: { kind: 'idle' as const },
+    reviewMessages: { kind: 'idle' as const },
+    contributionHistory: { kind: 'idle' as const },
+    executionHosts: { kind: 'idle' as const },
+    projectMembers: { kind: 'idle' as const },
+    projectInvitations: { kind: 'idle' as const },
+    roomMembers: { kind: 'idle' as const },
+    planExecution: { kind: 'idle' as const },
+    planVersion: { kind: 'idle' as const },
+    turn: null,
+    source: { kind: 'idle' as const },
+    snapshot: { kind: 'idle' as const },
+    pending: null,
+    actionError: null,
+    subscriptionError: null
+  }
+}
+
 export function initialAssistantState(): AssistantState {
   return {
     session: { kind: 'idle' },
     projects: { kind: 'idle' },
     projectId: null,
     selectedProject: null,
-    conversations: { kind: 'idle' },
-    conversationId: null,
-    activeTab: 'chat',
-    messages: { kind: 'idle' },
-    messageHistory: 'latest',
-    planSelection: null,
-    openInspection: null,
-    inspectionDrafts: {},
-    context: { kind: 'idle' },
-    memoryStatus: { kind: 'idle' },
-    contextHistory: { kind: 'idle' },
-    proposals: { kind: 'idle' },
-    plans: { kind: 'idle' },
-    planVersions: { kind: 'idle' },
-    planWork: { kind: 'idle' },
-    contributionReview: { kind: 'idle' },
-    workEvidence: { kind: 'idle' },
-    reviewMessages: { kind: 'idle' },
-    contributionHistory: { kind: 'idle' },
-    executionHosts: { kind: 'idle' },
-    planExecution: { kind: 'idle' },
-    planVersion: { kind: 'idle' },
-    turn: null,
-    source: { kind: 'idle' },
-    snapshot: { kind: 'idle' },
-    pending: null,
-    actionError: null,
-    subscriptionError: null
+    ...projectScopedInitialState()
   }
 }
 export const connectionError: ApiError = {

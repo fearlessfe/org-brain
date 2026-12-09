@@ -4,6 +4,7 @@ import {
   ConversationSchema,
   MessageSchema,
   PlanVersionSchema,
+  ProjectIdSchema,
   ProjectSchema,
   SessionSchema,
   TurnSchema,
@@ -150,6 +151,23 @@ export function createAssistantFixture(): AssistantFixture {
     listProjects: async () => ok({ items: [project, otherProject], nextCursor: null }),
     createProject: async () => ok(project),
     updateProject: async () => ok(project),
+    listProjectRepositories: async ({ projectId }) =>
+      ok({ projectId: ProjectIdSchema.parse(projectId), revision: 1, items: [] }),
+    updateProjectRepositoryItems: async ({ projectId, expectedRevision }) =>
+      ok({
+        projectId: ProjectIdSchema.parse(projectId),
+        revision: expectedRevision + 1,
+        items: []
+      }),
+    listProjectMembers: async () => unsupported(),
+    updateProjectMemberRole: async () => unsupported(),
+    removeProjectMember: async () => unsupported(),
+    createProjectInvitation: async () => unsupported(),
+    listProjectInvitations: async () => unsupported(),
+    revokeProjectInvitation: async () => unsupported(),
+    acceptProjectInvitation: async () => unsupported(),
+    listProjectRoomMembers: async () => unsupported(),
+    revokeProjectRoomAccess: async () => unsupported(),
     listConversations: async ({ projectId }) =>
       ok({ items: projectId === project.id ? [conversation] : [], nextCursor: null }),
     createConversation: async () => ok(conversation),

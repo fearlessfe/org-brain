@@ -74,13 +74,14 @@ export function AssistantComposer({
   const sendBusy = state.pending !== null || (active && !canQueue)
   const showStop = active && (!canQueue || (!text.trim() && images.length === 0))
   const canRunCli =
+    !readOnly &&
     mode.kind === 'chat' &&
     images.length === 0 &&
     state.capabilities?.kind === 'ready' &&
     supportsRoomCli(state.capabilities.value) &&
     state.session.kind === 'ready' &&
     state.session.value.kind === 'signed-in' &&
-    state.selectedProject?.owner === state.session.value.subject
+    state.selectedProject?.status === 'active'
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
   const submit = async (message = text) => {
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))

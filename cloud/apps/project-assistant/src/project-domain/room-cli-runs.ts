@@ -1,8 +1,6 @@
 import { createHmac } from 'node:crypto'
 import {
-  RoomCliIntentSchema,
   SnapshotIdSchema,
-  SubjectSchema,
   type RoomCliIntent,
   type Snapshot
 } from '@orca-cloud/project-assistant-contract'
@@ -13,16 +11,19 @@ import { requireClaim } from '../generation/generation-claims.js'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { getContextSnapshot } from '../project-context/context-snapshot-store.js'
 import { hostDigest } from './execution-access.js'
-import type { ContextCommand } from './execution-context.js'
-import { DomainError, domainResult, fail } from './domain-error.js'
+import { mapRevocationReason, revokeErrorFromLiveState } from './execution-revocation.js'
+import { DomainError, fail } from './domain-error.js'
+
+export { createRoomCliContext } from './room-cli-context.js'
 
 const liveStage = `FROM project_assistant.room_cli_stages r
  JOIN project_assistant.context_snapshots s ON s.id=r.snapshot_id
  JOIN project_assistant.generation_attempts a ON a.id=s.attempt_id
  JOIN project_assistant.turns t ON t.current_attempt_id=a.id AND t.id=r.turn_id AND t.active
  JOIN project_assistant.execution_hosts h ON h.id=r.host_id AND h.project_id=t.project_id
- JOIN project_assistant.projects p ON p.id=h.project_id AND p.owner_subject=t.requested_by
- JOIN project_assistant.visible_room_members m ON m.conversation_id=t.conversation_id AND m.subject=t.requested_by
+ JOIN project_assistant.projects p ON p.id=h.project_id
+ JOIN project_assistant.visible_room_members m
+   ON m.project_id=t.project_id AND m.conversation_id=t.conversation_id AND m.subject=t.requested_by
  WHERE h.subject=t.requested_by AND a.room_cli_authorizer=h.subject AND p.status='active'
  AND NOT h.revoked AND h.expires_at>clock_timestamp() AND a.lease_expires_at>clock_timestamp()`
 
@@ -58,10 +59,43 @@ type StageReceipt = {
   answer?: string
   evidence?: string
 }
+
 export async function settleRoomCli(client: PoolClient, host: string, action: StageReceipt) {
   const row = (
-    await client.query<{ phase: string; answer: string | null }>(
-      'SELECT phase,answer FROM project_assistant.room_cli_stages WHERE host_id=$1 AND id=$2 FOR UPDATE',
+    await client.query<{
+      phase: string
+      answer: string | null
+      revocation_reason: string | null
+      turn_active: boolean
+      attempt_current: boolean
+      lease_live: boolean
+      project_archived: boolean
+      host_revoked: boolean
+      host_authorized: boolean
+      member_active: boolean
+      room_visible: boolean
+    }>(
+      `SELECT r.phase, r.answer, r.revocation_reason,
+              t.active AS turn_active,
+              (t.current_attempt_id = a.id) AS attempt_current,
+              (a.lease_expires_at > clock_timestamp()) AS lease_live,
+              (p.status = 'archived') AS project_archived,
+              h.revoked AS host_revoked,
+              (h.subject = t.requested_by AND a.room_cli_authorizer = h.subject) AS host_authorized,
+              (pm.status = 'active') AS member_active,
+              (m.id IS NOT NULL) AS room_visible
+       FROM project_assistant.room_cli_stages r
+       JOIN project_assistant.context_snapshots s ON s.id = r.snapshot_id
+       JOIN project_assistant.generation_attempts a ON a.id = s.attempt_id
+       JOIN project_assistant.turns t ON t.id = r.turn_id
+       JOIN project_assistant.execution_hosts h ON h.id = r.host_id
+       JOIN project_assistant.projects p ON p.id = t.project_id
+       LEFT JOIN project_assistant.project_members pm
+         ON pm.project_id = t.project_id AND pm.subject = t.requested_by
+       LEFT JOIN project_assistant.visible_room_members m
+         ON m.project_id = t.project_id AND m.conversation_id = t.conversation_id AND m.subject = t.requested_by
+       WHERE r.host_id = $1 AND r.id = $2
+       FOR UPDATE OF r`,
       [host, action.runId]
     )
   ).rows[0]
@@ -73,11 +107,23 @@ export async function settleRoomCli(client: PoolClient, host: string, action: St
     if (action.kind !== 'observe' && row.phase === terminal && row.answer === answer) return true
     fail('version-conflict')
   }
-  const live = await client.query(
-    `SELECT 1 ${liveStage} AND r.id=$1 AND r.phase IN ('claimed','running')`,
-    [action.runId]
+  if (row.phase === 'revoked' || row.phase === 'retired')
+    fail(mapRevocationReason(row.revocation_reason))
+  const liveError = revokeErrorFromLiveState({
+    memberActive: row.member_active,
+    hostRevoked: row.host_revoked,
+    projectArchived: row.project_archived,
+    roomVisible: row.room_visible,
+    turnActive: row.turn_active
+  })
+  if (liveError) fail(liveError)
+  if (!row.host_authorized) fail('forbidden')
+  if (
+    !row.attempt_current ||
+    !row.lease_live ||
+    (row.phase !== 'claimed' && row.phase !== 'running')
   )
-  if (!live.rowCount) fail('version-conflict')
+    fail('version-conflict')
   if (action.kind === 'observe') return true
   if (terminal === 'complete' && row.phase !== 'running') fail('version-conflict')
   await client.query(
@@ -99,11 +145,12 @@ type StageRow = {
   id: string
   phase: string
   answer: string | null
+  revocationReason: string | null
   label: string
   online: boolean
   started: boolean
 }
-const stageColumns = `r.id,r.phase,r.answer,r.started,h.label,
+const stageColumns = `r.id,r.phase,r.answer,r.revocation_reason AS "revocationReason",r.started,h.label,
   (NOT h.revoked AND h.expires_at>clock_timestamp() AND h.room_stage_seen>clock_timestamp()-interval '45 seconds'
    AND h.room_stage_agents IS NOT NULL) IS TRUE AS online`
 
@@ -114,8 +161,8 @@ async function prepareStage(
   snapshot: Snapshot,
   index: number
 ) {
-  const { project, record } = await requireClaim(client, claim)
-  if (project.owner !== claim.identity.subject || record.snapshotId !== snapshot.id)
+  const { record } = await requireClaim(client, claim)
+  if (record.turn.requestedBy !== claim.identity.subject || record.snapshotId !== snapshot.id)
     fail('not-found')
   const prior = (
     await client.query<StageRow & { snapshot_id: string }>(
@@ -178,6 +225,7 @@ async function prepareStage(
     id: inserted.id,
     phase: 'queued',
     answer: null,
+    revocationReason: null,
     started: false,
     online: true,
     label: host.label
@@ -210,6 +258,17 @@ export async function* streamRoomCli(
       }
     while (row.phase !== 'complete') {
       if (signal.aborted) return
+      if (row.phase === 'revoked') {
+        yield {
+          kind: 'error',
+          error: {
+            code: mapRevocationReason(row.revocationReason),
+            message: (row.answer ?? 'Execution revoked').slice(0, 512),
+            retryable: false
+          }
+        }
+        return
+      }
       if (row.phase === 'failed' || row.phase === 'retired' || !row.online) {
         yield stageFailure(
           row.answer ?? 'The execution host disconnected or the stage was retired.',
@@ -233,98 +292,4 @@ export async function* streamRoomCli(
     }
   }
   yield { kind: 'finished', reason: 'complete', usage: { inputTokens: 0, outputTokens: 0 } }
-}
-
-export function createRoomCliContext(pool: Pool, issuer: string) {
-  async function read(token: string, command?: ContextCommand | 'start') {
-    return domainTransaction(pool, async (client) => {
-      const digest = hostDigest(token)
-      const scope = (
-        await client.query(`SELECT r.snapshot_id,h.subject ${liveStage} AND r.digest=$1`, [digest])
-      ).rows[0]
-      if (!scope) fail('not-found')
-      const snapshot = await getContextSnapshot({
-        client,
-        identity: {
-          kind: 'project-assistant-user',
-          issuer,
-          subject: SubjectSchema.parse(scope.subject)
-        },
-        input: { snapshotId: SnapshotIdSchema.parse(scope.snapshot_id) }
-      })
-      // Snapshot access holds the project lock shared with cancellation, host revocation and stage receipts.
-      const row = (
-        await client.query(
-          `SELECT r.id,r.turn_id,r.stage_index,t.room_cli ${liveStage} AND r.digest=$1 AND r.phase=$2 FOR UPDATE OF r`,
-          [digest, command === 'start' ? 'claimed' : 'running']
-        )
-      ).rows[0]
-      if (!row) fail('not-found')
-      if (!command) return true
-      const sources = [
-        ...snapshot.context.entries.map((e) => ({ ref: e.id, text: e.text })),
-        ...snapshot.history.map((m) => ({ ref: m.id, text: m.text })),
-        ...(snapshot.plan ? [{ ref: snapshot.plan.planId, text: snapshot.plan.markdown }] : [])
-      ]
-      if (command === 'start' || command.name === 'get_task_context') {
-        const intent = RoomCliIntentSchema.parse(row.room_cli)
-        const stage = intent.stages[row.stage_index]
-        if (!stage) fail('invalid-input')
-        const previous = await client.query<{
-          stage_index: number
-          answer: string
-          snapshot_id: string
-        }>(
-          `SELECT stage_index,answer,snapshot_id FROM project_assistant.room_cli_stages
-          WHERE turn_id=$1 AND stage_index<$2 AND phase='complete' ORDER BY stage_index`,
-          [row.turn_id, row.stage_index]
-        )
-        if (previous.rows.length !== row.stage_index) fail('version-conflict')
-        for (const id of new Set(previous.rows.map((receipt) => receipt.snapshot_id))) {
-          if (id !== snapshot.id)
-            await getContextSnapshot({
-              client,
-              identity: {
-                kind: 'project-assistant-user',
-                issuer,
-                subject: SubjectSchema.parse(scope.subject)
-              },
-              input: { snapshotId: SnapshotIdSchema.parse(id) }
-            })
-        }
-        if (command === 'start')
-          await client.query(
-            "UPDATE project_assistant.room_cli_stages SET phase='running',started=true WHERE id=$1",
-            [row.id]
-          )
-
-        return {
-          stage,
-          index: row.stage_index,
-          previousStages: previous.rows.map(
-            (r) => '### ' + intent.stages[r.stage_index]!.agent + '\n\n' + r.answer
-          ),
-          request: snapshot.currentMessage.text,
-          sources: sources.slice(-60).map((s) => ({ ref: s.ref, excerpt: s.text.slice(0, 240) }))
-        }
-      }
-      if (command.name === 'search_project_context')
-        return sources
-          .filter((s) => s.text.toLowerCase().includes(command.arguments.query.toLowerCase()))
-          .slice(0, 30)
-          .map((s) => ({ ref: s.ref, excerpt: s.text.slice(0, 500) }))
-      const source = sources.find((s) => s.ref === command.arguments.ref)
-      if (!source) fail('not-found')
-      const offset = command.arguments.offset
-      return {
-        text: source.text.slice(offset, offset + 12000),
-        nextOffset: source.text.length > offset + 12000 ? offset + 12000 : null
-      }
-    })
-  }
-  return {
-    start: (token: string) => domainResult(() => read(token, 'start')),
-    authorize: (token: string) => domainResult(() => read(token)),
-    call: (token: string, command: ContextCommand) => domainResult(() => read(token, command))
-  }
 }

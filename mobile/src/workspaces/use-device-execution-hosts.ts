@@ -1,23 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ProjectAssistantBridge, ProjectId } from '@orca-cloud/project-assistant-contract'
-import { z } from 'zod'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useCalmConnectionState } from '../transport/connection/calm-connection-state'
 import { useLastConnectedAt } from '../transport/connection/client-context-connection-metrics'
 import { useHostClient } from '../transport/connection/host-client-hooks'
-import { bindDeferredRpcOperation, defineRpcOperation } from '../transport/rpc/rpc-operation'
-import { rpcResultVariant } from '../transport/rpc/rpc-operation-result-reader'
-import { isMobileMethodUnavailableError } from '../transport/rpc/mobile-method-unavailable'
+import {
+  WorkspaceDeviceAccountError,
+  resolveDeviceExecutionHosts
+} from './device-execution-host-resolver'
+import { resolveWorkspaceApiOrigin } from './workspace-api-origin'
 
-const registrations = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'pairing.project-worker-ids',
-    method: 'pairing.projectWorkerIds',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('registrations', z.object({ workerIds: z.array(z.string().uuid()) }))
-  })
-)
+export { WorkspaceDeviceAccountError, resolveDeviceExecutionHosts }
+
+export type UseDeviceExecutionHostsOptions = {
+  expectedSubject: string
+  apiOrigin?: string
+}
 
 export function workspaceWorkerLabel(
   host: { id: string; label: string },
@@ -32,7 +30,8 @@ export function useDeviceExecutionHosts(
   bridge: ProjectAssistantBridge,
   projectId: ProjectId,
   pairedHostId: string,
-  enabled = true
+  enabled = true,
+  options: UseDeviceExecutionHostsOptions
 ) {
   const t = useMobileTranslation()
   const { client, state } = useHostClient(pairedHostId)
@@ -44,46 +43,33 @@ export function useDeviceExecutionHosts(
     (presentedState === 'connected' ||
       (lastConnectedAt === null && (state === 'connecting' || state === 'handshaking')))
   const offline = !connected && !connecting
+  const { expectedSubject } = options
+  const apiOrigin = options.apiOrigin ?? resolveWorkspaceApiOrigin() ?? undefined
   const query = useQuery({
-    queryKey: ['device-execution-hosts', pairedHostId, projectId],
+    queryKey: [
+      'device-execution-hosts',
+      pairedHostId,
+      projectId,
+      expectedSubject,
+      apiOrigin ?? null
+    ],
     enabled: enabled && connected,
+    retry: (failureCount, error) =>
+      !(error instanceof WorkspaceDeviceAccountError) && failureCount < 1,
     queryFn: async () => {
       if (!client) {
         throw new Error(
           t('home.workspaceDeviceOffline', 'Reconnect this computer to run a local agent.')
         )
       }
-      const reply = await registrations.request(client, undefined, { failWhenDisconnected: true })
-      if (!reply.ok && isMobileMethodUnavailableError(reply.error.code, reply.error.message)) {
-        throw new Error(
-          t(
-            'home.workspaceDeviceUpdate',
-            'Update Orca on this computer to run its workspace agents.'
-          )
-        )
-      }
-      const { workerIds } = registrations.interpret(reply)
-      if (!workerIds.length) {
-        return []
-      }
-      const result = await bridge.listExecutionHosts({
+      return await resolveDeviceExecutionHosts({
+        client,
+        bridge,
         projectId,
-        workerIds,
-        includeCapabilities: true,
-        includeRework: true
+        expectedSubject,
+        apiOrigin,
+        t
       })
-      if (result.kind === 'error' && result.error.code === 'invalid-input') {
-        throw new Error(
-          t(
-            'home.workspaceDeviceCliUnavailable',
-            'This workspace service cannot run a local agent on the selected computer.'
-          )
-        )
-      }
-      if (result.kind === 'error') {
-        throw new Error(result.error.message)
-      }
-      return result.value.hosts
     },
     refetchInterval: 10000
   })

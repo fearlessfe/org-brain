@@ -21,6 +21,7 @@ import type { OfficialServiceClient } from '../official-memory/service-client.js
 import { domainResult, fail } from './domain-error.js'
 import { readPlanVersion, requirePlan } from './plans.js'
 import { readPlanRoles, roomOfPlanVersion } from './plan-roles.js'
+import { resolveExecutionContextGrant } from './execution-context-grants.js'
 import {
   recalledConversationMessages,
   searchCandidates,
@@ -153,28 +154,19 @@ function page(text: string, offset: number) {
 
 export function createExecutionContext(options: { pool: Pool; issuer: string; memory?: Memory }) {
   const { pool, memory } = options
-  const grantQuery = `SELECT plan_id,subject,revision FROM project_assistant.execution_context_grants WHERE digest=$1 AND expires_at>clock_timestamp()
-    UNION ALL SELECT r.plan_id,r.actor AS subject,r.attempt AS revision FROM project_assistant.execution_runs r JOIN project_assistant.execution_hosts h ON h.id=r.host_id
-    WHERE r.context_digest=$1 AND r.phase IN ('claimed','running') AND NOT h.revoked AND h.expires_at>clock_timestamp()`
   async function withGrant<T>(
     token: string,
     run: (client: PoolClient, task: Task, identity: Identity) => Promise<T>
   ) {
     return domainTransaction(pool, async (client) => {
-      const key = digest(token)
-      const row = (await client.query(grantQuery, [key])).rows[0]
-      if (!row) fail('not-found')
+      const row = await resolveExecutionContextGrant(client, digest(token))
       const identity: Identity = {
         subject: SubjectSchema.parse(row.subject),
         kind: 'project-assistant-user',
         issuer: options.issuer
       }
       const task = await activeTask(client, identity, PlanIdSchema.parse(row.plan_id))
-      const valid = await client.query(`SELECT 1 FROM (${grantQuery}) g WHERE g.revision=$2`, [
-        key,
-        task.revision
-      ])
-      if (!valid.rowCount) fail('not-found')
+      if (Number(row.revision) !== task.revision) fail('not-found')
       return run(client, task, identity)
     })
   }

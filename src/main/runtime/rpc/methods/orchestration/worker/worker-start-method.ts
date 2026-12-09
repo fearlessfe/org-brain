@@ -36,6 +36,12 @@ import {
   snapshotCoordinatorChatPermission
 } from './start/worker-chat-permission'
 import { prepareWorkerQuestionLink } from './start/worker-question-link'
+import {
+  assertNoDuplicateExternalDispatchKey,
+  assertWorkerStartEntryInputs,
+  isReadOnlyExecutionPolicy,
+  withInheritedExecutionPolicy
+} from './start/worker-execution-policy'
 
 type WorkerStartContext = Pick<RpcContext, 'runtime' | 'orchestrationMutation' | 'callerScope'> &
   Pick<RpcContext, 'orchestrationCompatibilityEvidence' | 'orchestrationCaller'>
@@ -71,16 +77,10 @@ export async function startWorker(
   startFollowUp?: WorkerFollowUp
 ): Promise<unknown> {
   const { runtime, orchestrationMutation, orchestrationCaller } = ctx
-  if (startParams.origin !== undefined && startParams.on) {
-    throw new OrchestrationError(
-      'invalid_argument',
-      "--item can't be combined with --on: worker-start --item starts workers on this computer, where the item is. No effects were applied.",
-      { effectsApplied: false }
-    )
-  }
+  assertWorkerStartEntryInputs(startParams)
   // A permission switch during preflight must not change the choice this start inherits.
   const parentPermission =
-    startParams.on || startParams.terminal
+    startParams.on || startParams.terminal || isReadOnlyExecutionPolicy(startParams.executionPolicy)
       ? undefined
       : await snapshotCoordinatorChatPermission(orchestrationCaller, runtime, startParams)
   const checked =
@@ -92,9 +92,10 @@ export async function startWorker(
     ctx,
     startFollowUp
   )
-  const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
+  const { followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
+  const params = withInheritedExecutionPolicy(db, prepared.params, followUp?.of)
   const { linkedParams, withLink } = prepareWorkerQuestionLink(
     db,
     params,
@@ -204,6 +205,7 @@ export async function prepareWorkerStart(
     assertPeerWorkerPlacement(orchestrationCaller, followUp, params, placement)
   }
   const db = runtime.getOrchestrationDb()
+  assertNoDuplicateExternalDispatchKey(db, params.externalDispatchKey)
   const coordinator = resolveOrchestrationCaller(runtime, {
     callerTerminalHandle: params.from,
     callerEvidence: orchestrationCompatibilityEvidence,

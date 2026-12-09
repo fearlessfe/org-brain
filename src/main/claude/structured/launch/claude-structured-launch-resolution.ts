@@ -45,10 +45,7 @@ import { withNativeChatVisualsEnv } from '../../../native-chat/conversation-file
 import { claudeLaunchResumesTranscript } from './claude-structured-launch-home'
 import type { StructuredAgentLaunchPartResolver } from '../../../runtime/agent-session/launch/structured-agent-launch-composition'
 import { claudeSessionIdForOrcaSession } from '../lifecycle/claude-structured-session-id'
-import {
-  pendingAgentSessionRewindFork,
-  type AgentSessionRewindFork
-} from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
+import { pendingAgentSessionRewindFork } from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
 
 export const CLAUDE_SESSION_STATE_EVENTS_ENV = 'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS'
 
@@ -178,14 +175,13 @@ export function claudeStructuredLaunchPart(
       throw new Error('claude durable resume identity changed before spawn')
     }
     const fork = pendingAgentSessionRewindFork(record.rewind, head?.nativeId)
-    const providerSessionId = fork
-      ? fork.sessionId
-      : head
-        ? head.nativeId
-        : claudeSessionIdForOrcaSession(
-            identity.sessionId,
-            active.pendingClear ? record.providerContextBoundary?.operationId : undefined
-          )
+    const providerSessionId =
+      fork?.sessionId ??
+      head?.nativeId ??
+      claudeSessionIdForOrcaSession(
+        identity.sessionId,
+        active.pendingClear ? record.providerContextBoundary?.operationId : undefined
+      )
     const continuesChain = head?.nativeId === providerSessionId
     const cwd = await basis.launchDirectory()
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {
@@ -210,7 +206,8 @@ export function claudeStructuredLaunchPart(
       record.sessionId,
       probeLaunch
     )
-    const launchArgs = await deps.resolveLaunchArgs()
+    const isolatedWorker = basis.readOnly === 'read-only-worker'
+    const launchArgs = isolatedWorker ? [] : await deps.resolveLaunchArgs()
     const flags = await launchFlags
     const { thinkingDisplayArgs, visuals, promptSuggestions, refused } = flags
     noteClaudeMcpConfigRefused(refused.mcpConfig)
@@ -224,7 +221,8 @@ export function claudeStructuredLaunchPart(
         pluginDir: visuals.pluginDir,
         scratchDirectory: visuals.visuals.folder
       },
-      linkedRoot: linked.root
+      linkedRoot: linked.root,
+      readOnly: basis.readOnly
     })
     const permission = claudeStructuredPermissionOptions(basis.permissionMode ?? 'ask')
     // --resume fails without a transcript; --session-id collides with an existing one.
@@ -245,11 +243,7 @@ export function claudeStructuredLaunchPart(
     // Resolve auth after awaited launch preparation; account routing is rechecked below.
     // Claude's agent runs under the terminal daemon wherever it can.
     const tools = await basis.toolServers(true)
-    const {
-      command,
-      prefixArgs,
-      env: baseEnv
-    } = await resolveClaudeStructuredInvocation(
+    const invocation = await resolveClaudeStructuredInvocation(
       envDeps,
       (base) =>
         withNativeChatVisualsEnv(
@@ -263,11 +257,14 @@ export function claudeStructuredLaunchPart(
       sources,
       { runtimeOnPath: false }
     )
+    const { command, prefixArgs, env: baseEnv } = invocation
     const accountRecipe = await prepareClaudeLaunchAccount(router, baseEnv, accountHome.path)
     const launchHome = accountRecipe.home
     // Read the config of the account directory the spawn pins, as session acquisition does.
     const launchEnv = { ...baseEnv, ...claudeConfigDirEnvPatch(launchHome, { env: baseEnv }) }
-    const chromeArgs = await claudeInChromeDefaultArgs(launchEnv, [...prefixArgs, ...launchArgs])
+    const chromeArgs = isolatedWorker
+      ? {}
+      : await claudeInChromeDefaultArgs(launchEnv, [...prefixArgs, ...launchArgs])
     const resumesTranscript = resumedWithoutRouter ?? (await resumes(launchHome))
     if (fork?.throughEntryId && !resumesTranscript) {
       // Fork sources must pass the same account-history check as resumes.
@@ -306,7 +303,16 @@ export function claudeStructuredLaunchPart(
           // Claude owns where a resumed conversation continues; the stored leaf is Orca's bookkeeping.
           ...(resumesTranscript
             ? { resume: providerSessionId }
-            : { sessionId: providerSessionId, ...(fork ? claudeRewindForkOptions(fork) : {}) })
+            : {
+                sessionId: providerSessionId,
+                ...(fork?.throughEntryId
+                  ? {
+                      resume: fork.sourceSessionId,
+                      resumeSessionAt: fork.throughEntryId,
+                      forkSession: true
+                    }
+                  : {})
+              })
         },
         claudeConfigDir: launchHome,
         providerSessionId,
@@ -329,13 +335,4 @@ export function claudeStructuredLaunchPart(
       cliRuntimeCommand: command
     }
   }
-}
-
-/** Until Claude writes the rewind's session, each launch forks it from the kept conversation. */
-function claudeRewindForkOptions(
-  fork: AgentSessionRewindFork
-): Pick<ClaudeStructuredSdkOptions, 'resume' | 'resumeSessionAt' | 'forkSession'> {
-  return fork.throughEntryId
-    ? { resume: fork.sourceSessionId, resumeSessionAt: fork.throughEntryId, forkSession: true }
-    : {}
 }

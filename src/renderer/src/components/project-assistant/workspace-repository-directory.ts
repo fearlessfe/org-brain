@@ -23,7 +23,32 @@ export async function pickRepositoryDirectory() {
   return upsertAddedRepoWithProjectHostSetup(result.repo, { runtimeEnvironmentId: null }).repo
 }
 
+// Desktop half of the doc 4.5 double check; mirrors the contract's GitRepositorySchema URL rule.
+function isTrustedCloneUrl(value: string) {
+  if (!URL.canParse(value)) {
+    return false
+  }
+  const url = new URL(value)
+  return (
+    ((url.protocol === 'https:' && !url.username) ||
+      (url.protocol === 'ssh:' && url.username === 'git')) &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    Boolean(url.hostname) &&
+    !url.hostname.startsWith('-')
+  )
+}
+
 export async function cloneWorkspaceRepository(url: string) {
+  if (!isTrustedCloneUrl(url)) {
+    throw new Error(
+      translate(
+        'projectAssistant.untrustedRepositoryUrl',
+        'This repository URL is not an allowed https or ssh Git URL.'
+      )
+    )
+  }
   const destination = await window.api.repos.getDefaultCreateProjectParent()
   const args = { url, destination }
   const target = await window.api.repos.checkCloneTarget(args)

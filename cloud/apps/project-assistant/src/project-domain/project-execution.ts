@@ -4,11 +4,11 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import {
   API_PREFIX,
   ProjectExecutionOperations as ops,
-  type Identity,
-  type ProjectId
+  type Identity
 } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 import type { Pool, PoolClient } from 'pg'
+import { isMultiMemberExecutionEnabled } from '../backend-runtime-configuration.js'
 import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
 import { domainResult, fail } from './domain-error.js'
@@ -16,25 +16,34 @@ import { requireProject } from './project-access.js'
 import { activeAttempt, executionAccess, hostDigest } from './execution-access.js'
 import { withOperationReceipt } from './operation-receipts.js'
 import { createExecutionHostProtocol } from './execution-host-protocol.js'
+import { convergeTimedOutRevokedRuns, mapRevocationReason } from './execution-revocation.js'
 import { roomOfPlanVersion } from './plan-roles.js'
 
 type Input<K extends keyof typeof ops> = {
   identity: Identity
   input: z.input<(typeof ops)[K]['input']>
 }
-export function createProjectExecution(options: { pool: Pool; issuer: string }) {
+export function createProjectExecution(options: {
+  pool: Pool
+  issuer: string
+  multiMemberExecutionEnabled?: boolean
+}) {
   const tx = <T>(run: (client: PoolClient) => Promise<T>) =>
     domainResult(() => domainTransaction(options.pool, run))
-  async function owner(client: PoolClient, identity: Identity, projectId: ProjectId) {
-    const project = await requireProject({ client, identity, projectId, write: true })
-    if (project.owner !== identity.subject) fail('not-found')
-  }
+  const multiMemberEnabled = () =>
+    options.multiMemberExecutionEnabled ?? isMultiMemberExecutionEnabled()
   return {
     host: createExecutionHostProtocol(options),
     pairExecutionHost: ({ identity, input: raw }: Input<'pairExecutionHost'>) =>
       tx(async (client) => {
         const input = ops.pairExecutionHost.input.parse(raw)
-        await owner(client, identity, input.projectId)
+        const project = await requireProject({
+          client,
+          identity,
+          projectId: input.projectId,
+          write: true
+        })
+        if (!multiMemberEnabled() && project.owner !== identity.subject) fail('forbidden')
         const hostId = randomUUID(),
           token = randomBytes(32).toString('hex')
         await client.query(
@@ -48,15 +57,18 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
     revokeExecutionHost: ({ identity, input: raw }: Input<'revokeExecutionHost'>) =>
       tx(async (client) => {
         const input = ops.revokeExecutionHost.input.parse(raw)
-        await owner(client, identity, input.projectId)
-        const result = await client.query(
-          'UPDATE project_assistant.execution_hosts SET revoked=true WHERE id=$1 AND project_id=$2',
-          [input.hostId, input.projectId]
-        )
-        if (!result.rowCount) fail('not-found')
+        await requireProject({ client, identity, projectId: input.projectId, write: true })
+        const existing = (
+          await client.query<{ subject: string }>(
+            'SELECT subject FROM project_assistant.execution_hosts WHERE id=$1 AND project_id=$2 FOR UPDATE',
+            [input.hostId, input.projectId]
+          )
+        ).rows[0]
+        if (!existing) fail('not-found')
+        if (existing.subject !== identity.subject) fail('forbidden')
         await client.query(
-          "UPDATE project_assistant.execution_runs SET phase='failed',evidence='Host revoked before pickup' WHERE host_id=$1 AND phase='queued'",
-          [input.hostId]
+          'UPDATE project_assistant.execution_hosts SET revoked=true WHERE id=$1 AND project_id=$2 AND subject=$3',
+          [input.hostId, input.projectId, identity.subject]
         )
         await recordProjectChange({ client, projectId: input.projectId, kind: 'plan' })
         return { revoked: true as const }
@@ -68,10 +80,19 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
         const stageSelect = input.workerIds
           ? `,CASE WHEN room_stage_seen>clock_timestamp()-interval '30 seconds' THEN room_stage_agents ELSE NULL END AS "roomStageAgents"`
           : ''
+        const stripCapabilityKeys: string[] = []
+        if (!input.includeRework) stripCapabilityKeys.push('rework')
+        if (!input.includeProtocolCapabilities)
+          stripCapabilityKeys.push('hostKind', 'dispatchProtocolV2', 'readyRepositoryIds')
+        const capabilitiesSelect = input.includeCapabilities
+          ? stripCapabilityKeys.length > 0
+            ? `, capabilities - ARRAY[${stripCapabilityKeys.map((key) => `'${key}'`).join(',')}]::text[] AS capabilities`
+            : ', capabilities'
+          : ''
         const result = await client.query(
-          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeCapabilities ? (input.includeRework ? ',capabilities' : ", capabilities - 'rework' AS capabilities") : ''}${stageSelect}
-        FROM project_assistant.execution_hosts WHERE project_id=$1 AND NOT revoked AND expires_at>clock_timestamp() AND ($2::uuid[] IS NULL OR (worker_id=ANY($2) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
-          [input.projectId, input.workerIds ?? null]
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${capabilitiesSelect}${stageSelect}
+        FROM project_assistant.execution_hosts WHERE project_id=$1 AND subject=$2 AND NOT revoked AND expires_at>clock_timestamp() AND ($3::uuid[] IS NULL OR (worker_id=ANY($3) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
+          [input.projectId, identity.subject, input.workerIds ?? null]
         )
         return ops.listExecutionHosts.output.parse({
           hosts: result.rows,
@@ -105,6 +126,7 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
       tx(async (client) => {
         const input = ops.dispatchPlanExecution.input.parse(raw)
         const { project } = await executionAccess(client, identity, input.planId, true)
+        if (!multiMemberEnabled() && project.owner !== identity.subject) fail('forbidden')
         return withOperationReceipt({
           client,
           subject: identity.subject,
@@ -114,16 +136,29 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
           response: ops.dispatchPlanExecution.output,
           authorizeReplay: async () => {},
           execute: async () => {
+            await convergeTimedOutRevokedRuns(client, { planId: input.planId })
             const work = await activeAttempt(client, input.planId)
             if (!work || work.revision !== input.expectedRevision)
               fail('version-conflict', work?.revision)
-            const host = await client.query(
-              `SELECT (capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3 AS supported, capabilities->>'rework'='true' AS rework
-                 FROM project_assistant.execution_hosts
-                 WHERE id=$1 AND project_id=$2 AND NOT revoked AND expires_at>clock_timestamp()`,
+            const host = await client.query<{
+              subject: string
+              revoked: boolean
+              live: boolean
+              supported: boolean
+              rework: boolean
+            }>(
+              `SELECT subject, revoked, (expires_at > clock_timestamp()) AS live,
+                 (capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3 AS supported,
+                 COALESCE(capabilities->>'rework' = 'true', false) AS rework
+               FROM project_assistant.execution_hosts
+               WHERE id = $1 AND project_id = $2`,
               [input.hostId, project.id, input.agent]
             )
-            if (!host.rowCount) fail('not-found')
+            const hostRow = host.rows[0]
+            if (!hostRow) fail('not-found')
+            if (hostRow.subject !== identity.subject) fail('forbidden')
+            if (hostRow.revoked) fail('host-revoked')
+            if (!hostRow.live) fail('not-found')
             const old = (
               await client.query(
                 `SELECT id,host_id,agent,checkout,rework_start FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
@@ -152,11 +187,11 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
                 fail('version-conflict', work.revision)
               return { runId: z.string().uuid().parse(old.id) }
             }
-            if (!host.rows[0]?.supported) fail('unsupported-capability')
+            if (!hostRow.supported) fail('unsupported-capability')
             const { checkout, reworkStart } = await resolveDispatchCheckout(
               client,
               input,
-              host.rows[0].rework
+              hostRow.rework
             )
             const runId = randomUUID()
             await client.query(
@@ -183,10 +218,13 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
       tx(async (client) => {
         const input = ops.getPlanExecution.input.parse(raw)
         const { project } = await executionAccess(client, identity, input.planId, false)
+        await convergeTimedOutRevokedRuns(client, { planId: input.planId })
         const result = await client.query(
           `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.phase,r.artifact,r.evidence,
         CASE WHEN r.verdict='live' AND (h.revoked OR h.expires_at<=clock_timestamp() OR r.last_observed<clock_timestamp()-interval '30 seconds')
-        THEN 'unverifiable' ELSE r.verdict END AS verdict FROM project_assistant.execution_runs r JOIN project_assistant.execution_hosts h ON h.id=r.host_id
+        THEN 'unverifiable' ELSE r.verdict END AS verdict,r.revocation_reason,r.revoked_at IS NOT NULL AS revoked,
+        r.revocation_stopped_at IS NOT NULL AS revocation_stopped
+        FROM project_assistant.execution_runs r JOIN project_assistant.execution_hosts h ON h.id=r.host_id
         JOIN project_assistant.plan_work_events e ON e.plan_id=r.plan_id AND e.revision=r.attempt
         JOIN project_assistant.plan_versions v ON v.plan_id=e.plan_id AND v.version=e.version
         ${roomOfPlanVersion}
@@ -194,13 +232,26 @@ export function createProjectExecution(options: { pool: Pool; issuer: string }) 
         WHERE r.plan_id=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 100`,
           [input.planId, identity.subject]
         )
-        if (!input.includeCheckout) return ops.getPlanExecution.output.parse({ runs: result.rows })
+        // Revocation is opt-in so strict clients that predate it keep parsing runs.
+        const runs = result.rows.map(
+          ({ revocation_reason, revoked, revocation_stopped, ...run }) => ({
+            ...run,
+            ...(input.includeRevocation &&
+              revoked && {
+                revocation: {
+                  code: mapRevocationReason(revocation_reason),
+                  stopConfirmed: revocation_stopped
+                }
+              })
+          })
+        )
+        if (!input.includeCheckout) return ops.getPlanExecution.output.parse({ runs })
         const candidates = await client.query(
           'SELECT repository_url AS "repositoryUrl",branch FROM project_assistant.code_graph_bindings WHERE project_id=$1 AND requested_by=$2 ORDER BY repository_url,branch LIMIT 100',
           [project.id, identity.subject]
         )
         return ops.getPlanExecution.output.parse({
-          runs: result.rows,
+          runs,
           configuration: {
             ...(await checkoutDefaults(client, input.planId, 'preview')),
             candidates: candidates.rows,

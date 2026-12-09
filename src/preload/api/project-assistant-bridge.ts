@@ -17,6 +17,11 @@ import {
   SubscriptionEventSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
+import {
+  LocalSyncOperationSchemas,
+  type LocalSyncBridge,
+  type LocalSyncOperation
+} from '../../shared/project-assistant-local-sync'
 
 type Parser<T> = { parse(value: unknown): T }
 const invalidResponse = {
@@ -159,78 +164,73 @@ export function createProjectAssistantBridge(
       }
     }
   }
+  const op = operation
+  const s = OperationSchemas
   return {
-    getCapabilities: operation('getCapabilities', GetCapabilitiesSchema),
-    getSession: operation('getSession', AuthOperationSchemas.getSession),
-    getUserRequestCapability: operation(
-      'getUserRequestCapability',
-      OperationSchemas.getUserRequestCapability
+    getCapabilities: op('getCapabilities', GetCapabilitiesSchema),
+    getSession: op('getSession', AuthOperationSchemas.getSession),
+    getUserRequestCapability: op('getUserRequestCapability', s.getUserRequestCapability),
+    getUserRequest: op('getUserRequest', s.getUserRequest),
+    answerUserRequest: op('answerUserRequest', s.answerUserRequest),
+    getSecretCapability: op('getSecretCapability', s.getSecretCapability),
+    getSecretRequest: op('getSecretRequest', s.getSecretRequest),
+    submitSecret: op('submitSecret', s.submitSecret),
+    resolveSecretRequest: op('resolveSecretRequest', s.resolveSecretRequest),
+    signIn: op('signIn', AuthOperationSchemas.signIn),
+    signUp: op('signUp', AuthOperationSchemas.signUp),
+    signOut: op('signOut', AuthOperationSchemas.signOut),
+    requestPasswordReset: op('requestPasswordReset', AuthOperationSchemas.requestPasswordReset),
+    updatePassword: op('updatePassword', AuthOperationSchemas.updatePassword),
+    listProjects: op('listProjects', s.listProjects),
+    createProject: op('createProject', s.createProject),
+    updateProject: op('updateProject', s.updateProject),
+    listProjectRepositories: op('listProjectRepositories', s.listProjectRepositories),
+    updateProjectRepositoryItems: op(
+      'updateProjectRepositoryItems',
+      s.updateProjectRepositoryItems
     ),
-    getUserRequest: operation('getUserRequest', OperationSchemas.getUserRequest),
-    answerUserRequest: operation('answerUserRequest', OperationSchemas.answerUserRequest),
-    getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
-    getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
-    submitSecret: operation('submitSecret', OperationSchemas.submitSecret),
-    resolveSecretRequest: operation('resolveSecretRequest', OperationSchemas.resolveSecretRequest),
-    signIn: operation('signIn', AuthOperationSchemas.signIn),
-    signUp: operation('signUp', AuthOperationSchemas.signUp),
-    signOut: operation('signOut', AuthOperationSchemas.signOut),
-    requestPasswordReset: operation(
-      'requestPasswordReset',
-      AuthOperationSchemas.requestPasswordReset
-    ),
-    updatePassword: operation('updatePassword', AuthOperationSchemas.updatePassword),
-    listProjects: operation('listProjects', OperationSchemas.listProjects),
-    createProject: operation('createProject', OperationSchemas.createProject),
-    updateProject: operation('updateProject', OperationSchemas.updateProject),
-    listConversations: operation('listConversations', OperationSchemas.listConversations),
-    createConversation: operation('createConversation', OperationSchemas.createConversation),
-    listMessages: operation('listMessages', OperationSchemas.listMessages),
-    getMessage: operation('getMessage', OperationSchemas.getMessage),
-    getMessageImage: operation('getMessageImage', OperationSchemas.getMessageImage),
-    getTurnSnapshot: operation('getTurnSnapshot', OperationSchemas.getTurnSnapshot),
-    submitTurn: operation('submitTurn', OperationSchemas.submitTurn),
-    getTurn: operation('getTurn', OperationSchemas.getTurn),
-    retryTurn: operation('retryTurn', OperationSchemas.retryTurn),
-    cancelTurn: operation('cancelTurn', OperationSchemas.cancelTurn),
-    getContext: operation('getContext', OperationSchemas.getContext),
-    getMemoryStatus: operation('getMemoryStatus', OperationSchemas.getMemoryStatus),
-    patchContext: operation('patchContext', OperationSchemas.patchContext),
-    restoreContext: operation('restoreContext', OperationSchemas.restoreContext),
-    listProposals: operation('listProposals', OperationSchemas.listProposals),
-    resolveProposal: operation('resolveProposal', OperationSchemas.resolveProposal),
-    listPlans: operation('listPlans', OperationSchemas.listPlans),
-    listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
-    connectExecutionAgent: operation(
-      'connectExecutionAgent',
-      OperationSchemas.connectExecutionAgent
-    ),
-    shareProjectRoom: operation('shareProjectRoom', OperationSchemas.shareProjectRoom),
-    getContributionReview: operation(
-      'getContributionReview',
-      OperationSchemas.getContributionReview
-    ),
-    updateContributionReview: operation(
-      'updateContributionReview',
-      OperationSchemas.updateContributionReview
-    ),
-    listContributionHistory: operation(
-      'listContributionHistory',
-      OperationSchemas.listContributionHistory
-    ),
-    pairExecutionHost: operation('pairExecutionHost', OperationSchemas.pairExecutionHost),
-    revokeExecutionHost: operation('revokeExecutionHost', OperationSchemas.revokeExecutionHost),
-    listExecutionHosts: operation('listExecutionHosts', OperationSchemas.listExecutionHosts),
-    dispatchPlanExecution: operation(
-      'dispatchPlanExecution',
-      OperationSchemas.dispatchPlanExecution
-    ),
-    setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
-    getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
-    getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
-    updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),
-    getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
-    getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
+    listProjectMembers: op('listProjectMembers', s.listProjectMembers),
+    updateProjectMemberRole: op('updateProjectMemberRole', s.updateProjectMemberRole),
+    removeProjectMember: op('removeProjectMember', s.removeProjectMember),
+    createProjectInvitation: op('createProjectInvitation', s.createProjectInvitation),
+    listProjectInvitations: op('listProjectInvitations', s.listProjectInvitations),
+    revokeProjectInvitation: op('revokeProjectInvitation', s.revokeProjectInvitation),
+    acceptProjectInvitation: op('acceptProjectInvitation', s.acceptProjectInvitation),
+    listProjectRoomMembers: op('listProjectRoomMembers', s.listProjectRoomMembers),
+    revokeProjectRoomAccess: op('revokeProjectRoomAccess', s.revokeProjectRoomAccess),
+    listConversations: op('listConversations', s.listConversations),
+    createConversation: op('createConversation', s.createConversation),
+    listMessages: op('listMessages', s.listMessages),
+    getMessage: op('getMessage', s.getMessage),
+    getMessageImage: op('getMessageImage', s.getMessageImage),
+    getTurnSnapshot: op('getTurnSnapshot', s.getTurnSnapshot),
+    submitTurn: op('submitTurn', s.submitTurn),
+    getTurn: op('getTurn', s.getTurn),
+    retryTurn: op('retryTurn', s.retryTurn),
+    cancelTurn: op('cancelTurn', s.cancelTurn),
+    getContext: op('getContext', s.getContext),
+    getMemoryStatus: op('getMemoryStatus', s.getMemoryStatus),
+    patchContext: op('patchContext', s.patchContext),
+    restoreContext: op('restoreContext', s.restoreContext),
+    listProposals: op('listProposals', s.listProposals),
+    resolveProposal: op('resolveProposal', s.resolveProposal),
+    listPlans: op('listPlans', s.listPlans),
+    listPlanVersions: op('listPlanVersions', s.listPlanVersions),
+    connectExecutionAgent: op('connectExecutionAgent', s.connectExecutionAgent),
+    shareProjectRoom: op('shareProjectRoom', s.shareProjectRoom),
+    getContributionReview: op('getContributionReview', s.getContributionReview),
+    updateContributionReview: op('updateContributionReview', s.updateContributionReview),
+    listContributionHistory: op('listContributionHistory', s.listContributionHistory),
+    pairExecutionHost: op('pairExecutionHost', s.pairExecutionHost),
+    revokeExecutionHost: op('revokeExecutionHost', s.revokeExecutionHost),
+    listExecutionHosts: op('listExecutionHosts', s.listExecutionHosts),
+    dispatchPlanExecution: op('dispatchPlanExecution', s.dispatchPlanExecution),
+    setPlanCheckout: op('setPlanCheckout', s.setPlanCheckout),
+    getPlanExecution: op('getPlanExecution', s.getPlanExecution),
+    getPlanWork: op('getPlanWork', s.getPlanWork),
+    updatePlanWork: op('updatePlanWork', s.updatePlanWork),
+    getPlanVersion: op('getPlanVersion', s.getPlanVersion),
+    getSnapshot: op('getSnapshot', s.getSnapshot),
     watchTurn: watch({
       channel: channels.watchTurn,
       input: WatchTurnSchema,
@@ -258,5 +258,31 @@ export function createProjectAssistantBridge(
         ipc.removeListener(channels.session, receive)
       }
     }
+  }
+}
+
+export function createProjectAssistantLocalSyncBridge(
+  ipc: Pick<ProjectAssistantPreloadTransport, 'invoke'>
+): LocalSyncBridge {
+  function invoke<T>(
+    name: LocalSyncOperation,
+    schema: { input: Parser<unknown>; output: Parser<T> }
+  ) {
+    return async (raw: unknown): Promise<T> => {
+      const input = schema.input.parse(raw)
+      const response = await ipc.invoke(PROJECT_ASSISTANT_IPC.localSync, name, input)
+      return schema.output.parse(response)
+    }
+  }
+  const s = LocalSyncOperationSchemas
+  return {
+    getState: invoke('getState', s.getState),
+    syncProject: invoke('syncProject', s.syncProject),
+    previewExistingProjectLink: invoke('previewExistingProjectLink', s.previewExistingProjectLink),
+    linkExistingProject: invoke('linkExistingProject', s.linkExistingProject),
+    bindRepository: invoke('bindRepository', s.bindRepository),
+    unbindRepository: invoke('unbindRepository', s.unbindRepository),
+    getHostStatus: invoke('getHostStatus', s.getHostStatus),
+    reenableHost: invoke('reenableHost', s.reenableHost)
   }
 }

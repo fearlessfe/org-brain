@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { loadRuntimeComponents } from './backend-runtime-configuration.js'
+import {
+  isMultiMemberExecutionEnabled,
+  loadRuntimeComponents
+} from './backend-runtime-configuration.js'
+
+export { isMultiMemberExecutionEnabled }
 import { loadIdentityConfig, type IdentityConfig } from './identity/supabase-identity.js'
 import {
   loadCloudSecretConfiguration,

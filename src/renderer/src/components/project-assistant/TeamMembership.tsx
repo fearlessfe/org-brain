@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import {
   SubjectSchema,
   MemberEmailSchema,
@@ -7,12 +8,17 @@ import {
   type OperationOutput
 } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
-import { WorkChoice } from './PlanWorkFields'
+import { Label } from '@/components/ui/label'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
+import { WorkChoice } from './PlanWorkFields'
+import { actorLabel, ProjectMembersPanel } from './ProjectMembersPanel'
+import { canManageProjectMembers, resolveProjectRole } from './project-member-roles'
 import { teamWorkLabel } from './team-work-labels'
+
+export { actorLabel }
 
 export function MemberInput({
   disabled,
@@ -64,16 +70,7 @@ export function MemberInput({
     </form>
   )
 }
-export function actorLabel(actor: string, state: AssistantState) {
-  const session = state.session.kind === 'ready' ? state.session.value : null
-  const names =
-    state.contributionReview.kind === 'ready'
-      ? state.contributionReview.value.memberLabels
-      : undefined
-  return session?.kind === 'signed-in' && actor === session.subject
-    ? `${session.email} (${teamWorkLabel('you')})`
-    : (names?.[actor] ?? actor)
-}
+
 export function TeamMembership({
   state,
   store,
@@ -85,100 +82,132 @@ export function TeamMembership({
   data: OperationOutput<'getContributionReview'>
   planId: NonNullable<AssistantState['planSelection']>['planId']
 }) {
+  const [open, setOpen] = useState(false)
   const [proposedExecutor, setExecutor] = useState<Subject | null>(null)
   const [proposedReviewer, setReviewer] = useState<Subject | null>(null)
   const executor =
     proposedExecutor && data.members.includes(proposedExecutor) ? proposedExecutor : data.executor
   const reviewer =
     proposedReviewer && data.members.includes(proposedReviewer) ? proposedReviewer : data.reviewer
-  const disabled = state.pending !== null || state.selectedProject?.status !== 'active'
+  const readOnly = state.selectedProject?.status !== 'active'
+  const disabled = state.pending !== null || readOnly
   const session = state.session.kind === 'ready' ? state.session.value : null
   const owner = session?.kind === 'signed-in' && session.subject === data.owner
+  const canManage = canManageProjectMembers(resolveProjectRole(state.selectedProject, state))
   const options = data.members.map((value) => ({ value, label: actorLabel(value, state) }))
+
+  useEffect(() => {
+    if (!open || !state.projectId) {
+      return
+    }
+    void store.loadProjectMembers()
+    if (canManage) {
+      void store.loadProjectInvitations()
+    }
+  }, [open, state.projectId, canManage, store])
+
+  const legacyFallback = (
+    <div className="space-y-3">
+      {owner && !readOnly && (
+        <MemberInput
+          disabled={disabled}
+          submit={(target) =>
+            store.mutatePlan(
+              planId,
+              'subject' in target
+                ? { kind: 'add-member', ...target }
+                : { kind: 'add-member-by-email', ...target }
+            )
+          }
+        />
+      )}
+      <ul>
+        {data.members.map((member) => (
+          <li className="flex flex-wrap items-center gap-2" key={member}>
+            <span className="break-all">
+              {actorLabel(member, state)}
+              {member === data.owner && ` · ${teamWorkLabel('owner')}`}
+            </span>
+            {owner && member !== data.owner && (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() =>
+                  void store.mutatePlan(planId, { kind: 'revoke-member', subject: member })
+                }
+              >
+                {teamWorkLabel('removeMember')}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+
   return (
-    <details>
-      <summary>{teamWorkLabel('members')}</summary>
-      <div className="space-y-3 py-2">
-        <p>
-          {teamWorkLabel('executor')} · {actorLabel(data.executor, state)}
-        </p>
-        <p>
-          {teamWorkLabel('reviewer')} · {actorLabel(data.reviewer, state)}
-        </p>
-        {owner && state.selectedProject?.status === 'active' && (
-          <MemberInput
-            disabled={disabled}
-            submit={(target) =>
-              store.mutatePlan(
-                planId,
-                'subject' in target
-                  ? { kind: 'add-member', ...target }
-                  : { kind: 'add-member-by-email', ...target }
-              )
-            }
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger variant="row">
+        <span className="inline-flex items-center gap-1">
+          <ChevronRight className="size-4 group-data-[state=open]:rotate-90" />
+          {teamWorkLabel('members')}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="space-y-3 py-2">
+          <p>
+            {teamWorkLabel('executor')} · {actorLabel(data.executor, state)}
+          </p>
+          <p>
+            {teamWorkLabel('reviewer')} · {actorLabel(data.reviewer, state)}
+          </p>
+          <ProjectMembersPanel
+            state={state}
+            store={store}
+            readOnly={readOnly}
+            legacyFallback={legacyFallback}
           />
-        )}
-        <ul>
-          {data.members.map((member) => (
-            <li className="flex flex-wrap items-center gap-2" key={member}>
-              <span className="break-all">
-                {actorLabel(member, state)}
-                {member === data.owner && ` · ${teamWorkLabel('owner')}`}
-              </span>
-              {owner && member !== data.owner && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={disabled}
-                  onClick={() =>
-                    void store.mutatePlan(planId, { kind: 'revoke-member', subject: member })
+          {owner && (
+            <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
+              <WorkChoice
+                title={teamWorkLabel('executor')}
+                value={executor}
+                options={options}
+                change={(v) => {
+                  const s = data.members.find((m) => m === v)
+                  if (s) {
+                    setExecutor(s)
                   }
-                >
-                  {teamWorkLabel('removeMember')}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-        {owner && (
-          <div className="flex flex-wrap items-end gap-2">
-            <WorkChoice
-              title={teamWorkLabel('executor')}
-              value={executor}
-              options={options}
-              change={(v) => {
-                const s = data.members.find((m) => m === v)
-                if (s) {
-                  setExecutor(s)
-                }
-              }}
-            />
-            <WorkChoice
-              title={teamWorkLabel('reviewer')}
-              value={reviewer}
-              options={options}
-              change={(v) => {
-                const s = data.members.find((m) => m === v)
-                if (s) {
-                  setReviewer(s)
-                }
-              }}
-            />
-            <Button
-              size="sm"
-              disabled={disabled || (executor === data.executor && reviewer === data.reviewer)}
-              onClick={async () => {
-                if (await store.mutatePlan(planId, { kind: 'assign', executor, reviewer })) {
-                  setExecutor(null)
-                  setReviewer(null)
-                }
-              }}
-            >
-              {teamWorkLabel('assign')}
-            </Button>
-          </div>
-        )}
-      </div>
-    </details>
+                }}
+              />
+              <WorkChoice
+                title={teamWorkLabel('reviewer')}
+                value={reviewer}
+                options={options}
+                change={(v) => {
+                  const s = data.members.find((m) => m === v)
+                  if (s) {
+                    setReviewer(s)
+                  }
+                }}
+              />
+              <Button
+                size="sm"
+                disabled={disabled || (executor === data.executor && reviewer === data.reviewer)}
+                onClick={async () => {
+                  if (await store.mutatePlan(planId, { kind: 'assign', executor, reviewer })) {
+                    setExecutor(null)
+                    setReviewer(null)
+                  }
+                }}
+              >
+                {teamWorkLabel('assign')}
+              </Button>
+            </div>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   ConversationIdSchema,
+  MemberEmailSchema,
   MessageIdSchema,
   PlanIdSchema,
   ProjectIdSchema,
@@ -14,7 +15,7 @@ import {
 const scope = z.object({ projectId: ProjectIdSchema, planId: PlanIdSchema }).strict()
 export type MemberTarget = { subject: Subject } | { email: string }
 export const MEMBER_LABELS_HEADER = 'x-orca-member-labels'
-export const MemberEmailSchema = z.string().trim().email().max(254)
+export { MemberEmailSchema } from './identity.js'
 const roomShare = z.object({
   projectId: ProjectIdSchema,
   conversationId: ConversationIdSchema

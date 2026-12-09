@@ -1,5 +1,6 @@
 // What decides which commands and skills Claude loads. A chat's launch and its resting `/` probe
 // both take these, so the menu at rest lists what the chat would load.
+import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
 import type { NativeChatSkillRoot } from '../../../native-chat/native-chat-skill-roots'
 import { claudeStructuredLaunchArgs } from './claude-structured-launch-args'
 
@@ -22,8 +23,12 @@ export function claudeDiscoveryOptions(input: {
    *  chat's own scratch folder, for its launch only, which holds the chat's output, not skills. */
   visuals?: { pluginDir: string | null; scratchDirectory?: string } | null
   linkedRoot?: NativeChatSkillRoot | null
+  readOnly?: ReadOnlySessionMode | null
 }): ClaudeDiscoveryOptions {
-  const configured = claudeStructuredLaunchArgs(input.configuredArgs)
+  const isolatedWorker = input.readOnly === 'read-only-worker'
+  const configured = isolatedWorker
+    ? { additionalDirectories: [], extraArgs: {} }
+    : claudeStructuredLaunchArgs(input.configuredArgs)
   return {
     additionalDirectories: [
       ...configured.additionalDirectories,
@@ -36,7 +41,7 @@ export function claudeDiscoveryOptions(input: {
     ...(input.visuals?.pluginDir
       ? { plugins: [{ type: 'local' as const, path: input.visuals.pluginDir }] }
       : {}),
-    settingSources: [...CLAUDE_DEFAULT_SETTING_SOURCES],
+    settingSources: isolatedWorker ? [] : [...CLAUDE_DEFAULT_SETTING_SOURCES],
     extraArgs: configured.extraArgs
   }
 }

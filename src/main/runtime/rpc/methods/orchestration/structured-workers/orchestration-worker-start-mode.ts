@@ -13,6 +13,7 @@ import {
 import type { AgentLaunchModeReceipt } from '../../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
+import type { WorkerExecutionPolicy } from '../worker/start/worker-execution-policy'
 
 type WorkerStartModeReceipt = AgentLaunchModeReceipt
 
@@ -34,6 +35,7 @@ type WorkerStartModePlacement = {
   worktree?: string
   model?: string
   effort?: string
+  executionPolicy?: WorkerExecutionPolicy
 }
 
 export function decideWorkerStartMode(args: {
@@ -46,6 +48,7 @@ export function decideWorkerStartMode(args: {
     placement: args.params,
     settings: args.settings,
     chatLineage: args.chatLineage,
+    ...(args.params.executionPolicy === 'read-only' ? { surface: 'chat' as const } : {}),
     vocabulary: WORKER_START_VOCABULARY
   })
 }

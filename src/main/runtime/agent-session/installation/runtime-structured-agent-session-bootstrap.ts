@@ -32,6 +32,9 @@ import { prWatchWorkspaceSources } from '../lifecycle/pr-watch-workspace-sources
 import { startPRWatchRuntime } from '../lifecycle/pr-watch-runtime'
 import { workerDockFailureSink } from '../../orchestration/dock/worker-dock-provider-failures'
 import { workerDockSourceOfSession } from '../../orchestration/dock/worker-dock-source'
+import { isReadOnlyStructuredWorkerSession } from '../../orchestration/workers/launch/read-only-structured-worker-session'
+import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
+import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
@@ -132,6 +135,31 @@ export type RuntimeStructuredAgentSessionHostBootstrapContext = {
   redriveRestoredStructuredMail: () => void
 }
 
+/** Bind structured read-only worker enforcement and zero-secret session env resolution over bot host deps. */
+export function wrapReadOnlyStructuredWorkerDeps<
+  T extends {
+    readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
+    resolveSessionEnv?: (record: AgentSessionRecord) => Promise<Record<string, string>>
+  }
+>(botHostDeps: T, getExistingDb: () => OrchestrationDb | null): T {
+  const readOnlyWorker = (sessionId: string) =>
+    isReadOnlyStructuredWorkerSession(sessionId, getExistingDb())
+  const readOnlySession: NonNullable<T['readOnlySession']> = (sessionId) =>
+    readOnlyWorker(sessionId)
+      ? 'read-only-worker'
+      : (botHostDeps.readOnlySession?.(sessionId) ?? null)
+  // Only read-only workers lose session env; bot look-around keeps its own grants.
+  const resolveSessionEnv: NonNullable<T['resolveSessionEnv']> = (record) =>
+    readOnlyWorker(record.sessionId)
+      ? Promise.resolve({})
+      : (botHostDeps.resolveSessionEnv?.(record) ?? Promise.resolve({}))
+  return {
+    ...botHostDeps,
+    readOnlySession,
+    resolveSessionEnv
+  }
+}
+
 export async function ensureRuntimeStructuredAgentSessionHost(
   context: RuntimeStructuredAgentSessionHostBootstrapContext,
   request?: StructuredAgentSessionHostRequest
@@ -165,6 +193,10 @@ export async function ensureRuntimeStructuredAgentSessionHost(
         logger
       )
     )
+    const botHostDeps = wrapReadOnlyStructuredWorkerDeps(
+      context.botStructuredSessionHostDeps(() => context.requireStore()),
+      () => context.getExistingOrchestrationDb()
+    )
     return {
       legacySessionTabIds: context.legacySessionTabIds,
       teammateHomeBots: context.teammateHomeBots,
@@ -172,7 +204,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       claimKeyId: context.claimKeyId,
       logger,
       ...context.structuredAgentCatalogDependencies(),
-      ...context.botStructuredSessionHostDeps(() => context.requireStore()),
+      ...botHostDeps,
       claudeCliFlags: claudeCliFlagSupport,
       usageLimitAutoContinue: context.usageLimitAutoContinueHostDeps(),
       idleSweep: { idleMs: () => nativeChatIdleStopMs(context.requireStore().getSettings()) },

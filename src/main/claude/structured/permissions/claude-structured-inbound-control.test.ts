@@ -47,6 +47,16 @@ describe('Claude permission requests in a read-only session (#56822)', () => {
     expect(await result).toMatchObject({ behavior: 'deny', toolUseID: 't1' })
   })
 
+  it('read-only-worker denies with the read-only ask refusal, never reply-only refusal or a prompt', async () => {
+    const { result, prompted } = ask('read-only-worker', 'Bash', ORCA_READ)
+    expect(prompted).toBe(false)
+    const settled = await result
+    expect(settled).toMatchObject({ behavior: 'deny', toolUseID: 't1' })
+    expect(settled && 'message' in settled ? settled.message : undefined).not.toBe(
+      REPLY_ONLY_REFUSAL
+    )
+  })
+
   it('reply-only denies with its own refusal, without a prompt', async () => {
     const { result, prompted } = ask('reply-only', 'Bash', ORCA_READ)
     expect(prompted).toBe(false)

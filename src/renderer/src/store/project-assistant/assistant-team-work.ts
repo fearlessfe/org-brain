@@ -11,7 +11,11 @@ import { createNonSecureContextUuid as createBrowserUuid } from '../../../../sha
 import { getPlanWorkWithDelivery } from './assistant-plan-work'
 import type { AssistantRuntime } from './assistant-runtime'
 
-export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () => Promise<void>) {
+export function createAssistantTeamWork(
+  runtime: AssistantRuntime,
+  loadWork: () => Promise<void>,
+  onRoomShared?: () => void
+) {
   const { bridge, get, set, read, mutate } = runtime
   async function loadReviews(more = false) {
     const { projectId, planSelection, contributionReview } = get()
@@ -228,6 +232,7 @@ export function createAssistantTeamWork(runtime: AssistantRuntime, loadWork: () 
     )
     if (ok && get().projectId === projectId) {
       await loadReviews()
+      onRoomShared?.()
     }
     return ok
   }

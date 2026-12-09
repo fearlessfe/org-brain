@@ -96,7 +96,9 @@ export function createProjectAssistantBackend(options: {
   const domain = createProjectDomain({
     pool,
     assertProjectCanArchive,
-    recordChange: recordProjectChange
+    recordChange: recordProjectChange,
+    directory: verifier.directory,
+    multiMemberExecutionEnabled: config.multiMemberExecutionEnabled
   })
   const context = createContextDomain({
     pool,
@@ -107,6 +109,7 @@ export function createProjectAssistantBackend(options: {
     pool,
     hooks: {
       piChatEnabled: Boolean(config.piChatDirectory),
+      multiMemberExecutionEnabled: config.multiMemberExecutionEnabled,
       assertSnapshotSources: async ({ client, claim, snapshotId }) => {
         await assertSnapshotSources({ client, identity: claim.identity, snapshotId })
       },
@@ -257,7 +260,11 @@ export function createProjectAssistantBackend(options: {
         : undefined
   })
   return {
-    execution: createProjectExecution({ pool, issuer: config.identity.issuer }),
+    execution: createProjectExecution({
+      pool,
+      issuer: config.identity.issuer,
+      multiMemberExecutionEnabled: config.multiMemberExecutionEnabled
+    }),
     contributions: createContributionDomain(
       pool,
       verifier.directory,

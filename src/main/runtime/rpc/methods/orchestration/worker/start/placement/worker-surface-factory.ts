@@ -6,6 +6,8 @@ import type { AgentLaunchSurfaceFactory } from '../../../../../../../agent-launc
 import type { OrcaRuntimeService } from '../../../../../../orca-runtime'
 import type { OrchestrationDb } from '../../../../../../orchestration/db/orchestration-db'
 import type { CoordinatorChatPermission } from '../worker-chat-permission'
+import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
+import { isReadOnlyExecutionPolicy, type WorkerExecutionPolicy } from '../worker-execution-policy'
 import {
   createExistingWorktreeWorkerTerminal,
   createStructuredWorkerSessionForWorktree,
@@ -21,6 +23,7 @@ type WorkerSurfaceFactoryArgs = {
   db: OrchestrationDb
   dispatchId: string
   taskId: string
+  params?: { executionPolicy?: WorkerExecutionPolicy }
   parentPermission?: CoordinatorChatPermission
   launch: { preferences?: AgentLaunchPreferences }
   effects: WorkerEffect[]
@@ -53,6 +56,7 @@ export function workerSurfaceFactory(
         agent,
         dispatchId: args.dispatchId,
         parentPermission: args.parentPermission,
+        ...(isReadOnlyExecutionPolicy(args.params?.executionPolicy) ? { readOnly: true } : {}),
         ...(args.launch.preferences ? { launchPreferences: args.launch.preferences } : {}),
         effects: args.effects,
         person: workerTabPerson(args.runtime.bots.list(), dispatch, worktreeId)
@@ -65,6 +69,13 @@ export function workerSurfaceFactory(
       }
     },
     createTerminalAgent: async ({ worktreeId }) => {
+      if (isReadOnlyExecutionPolicy(args.params?.executionPolicy)) {
+        throw new OrchestrationError(
+          'capability_unsupported',
+          "executionPolicy 'read-only' refuses fallback to a terminal agent surface.",
+          { effectsApplied: false, executionPolicy: 'read-only' }
+        )
+      }
       recordSurfaceStage(worktreeId)
       const dispatch = args.db.getDispatchContextById(args.dispatchId)
       const terminal = await createExistingWorktreeWorkerTerminal({

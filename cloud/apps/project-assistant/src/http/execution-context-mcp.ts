@@ -1,9 +1,17 @@
-import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
+import { API_PREFIX, ERROR_HTTP_STATUS, type ApiError } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import type { ContextCommand } from '../project-domain/execution-context.js'
 import type { Result } from '@orca-cloud/project-assistant-contract'
+
+const REVOCATION_CODES = new Set<ApiError['code']>([
+  'host-revoked',
+  'room-access-revoked',
+  'run-revoked',
+  'forbidden',
+  'project-archived'
+])
 
 const envelope = z.object({
   jsonrpc: z.literal('2.0'),
@@ -87,8 +95,15 @@ export function executionContextMcp(
       if (!tool.success) return error(-32602, 'Unknown tool or invalid arguments')
       const response = await domain.call(token, tool.data, c.req.raw.signal)
       if (response.kind === 'error') {
+        if (REVOCATION_CODES.has(response.error.code))
+          return c.json({ error: response.error }, ERROR_HTTP_STATUS[response.error.code])
         if (response.error.code === 'not-found') {
-          if ((await domain.authorize(token)).kind === 'error') return denied()
+          const auth = await domain.authorize(token)
+          if (auth.kind === 'error') {
+            if (REVOCATION_CODES.has(auth.error.code))
+              return c.json({ error: auth.error }, ERROR_HTTP_STATUS[auth.error.code])
+            return denied()
+          }
           return result({ isError: true, content: [{ type: 'text', text: 'Source unavailable' }] })
         }
         return result({
@@ -99,7 +114,11 @@ export function executionContextMcp(
       return result({ content: [{ type: 'text', text: JSON.stringify(response.value) }] })
     }
     const auth = await domain.authorize(token)
-    if (auth.kind === 'error') return auth.error.code === 'not-found' ? denied() : c.body(null, 503)
+    if (auth.kind === 'error') {
+      if (REVOCATION_CODES.has(auth.error.code))
+        return c.json({ error: auth.error }, ERROR_HTTP_STATUS[auth.error.code])
+      return auth.error.code === 'not-found' ? denied() : c.body(null, 503)
+    }
     if (id === undefined && method.startsWith('notifications/')) return c.body(null, 202)
     if (id === undefined) return error(-32600, 'Missing request ID')
     if (method === 'initialize') {

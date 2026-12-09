@@ -4,6 +4,7 @@ import {
   MemoryRecallSchema,
   MessageSchema,
   PlanVersionSchema,
+  WorkspaceRepositoryItemsSchema,
   isWorkspaceAgentConversation,
   type Conversation,
   SnapshotSchema,
@@ -15,7 +16,8 @@ import {
   type Project,
   type PlanId,
   type PlanVersion,
-  type ProjectId
+  type ProjectId,
+  type WorkspaceRepositoryItem
 } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 import type { ContextSnapshotPort } from '../ports/context-snapshot.js'
@@ -42,6 +44,10 @@ export type SnapshotProjectReader = (input: {
   identity: Identity
   projectId: ProjectId
 }) => Promise<Project>
+export type SnapshotRepositoryItemsReader = (input: {
+  identity: Identity
+  projectId: ProjectId
+}) => Promise<WorkspaceRepositoryItem[]>
 const BudgetSchema = z
   .object({
     inputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -61,6 +67,7 @@ export function createContextSnapshotPort(options: {
   model: Pick<ModelPort, 'countTokens'>
   readCompletedTurns: CompletedTurnsReader
   readProject: SnapshotProjectReader
+  readRepositoryItems?: SnapshotRepositoryItemsReader
   readContinuation?: (input: {
     identity: Identity
     conversationId: ConversationId
@@ -137,6 +144,15 @@ export function createContextSnapshotPort(options: {
         if (project.status === 'archived') fail('project-archived')
         if (project.contextVersion !== context.version)
           fail('version-conflict', project.contextVersion)
+        const repositoryItems = options.readRepositoryItems
+          ? parseCommand(
+              WorkspaceRepositoryItemsSchema,
+              await options.readRepositoryItems({
+                identity: request.identity,
+                projectId: request.projectId
+              })
+            )
+          : undefined
         if (plan !== null) {
           if (!options.readPlanVersion) fail('unsupported-capability')
           const storedPlan = parseCommand(
@@ -199,6 +215,7 @@ export function createContextSnapshotPort(options: {
           snapshotInput({
             projectName: project.name,
             context,
+            repositoryItems,
             memory,
             history: turns.flat(),
             currentMessage,

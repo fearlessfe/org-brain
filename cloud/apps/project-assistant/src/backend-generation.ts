@@ -1,6 +1,4 @@
 import { streamRoomCli } from './project-domain/room-cli-runs.js'
-import { addClaimedWorkspaceRepository } from './project-domain/claimed-workspace-repository.js'
-import { createWorkspaceRepositoryTool } from './conversation-agent/workspace-repository-tool.js'
 import { streamClaimedPiChat } from './generation/pi-chat-stream.js'
 import { getContextSnapshot } from './project-context/context-snapshot-store.js'
 import { codeGraphSession } from './official-memory/code-graph-bindings.js'
@@ -50,6 +48,7 @@ import {
   PositionedConversationSchema
 } from './project-domain/domain-rows.js'
 import { requireProject } from './project-domain/project-access.js'
+import { listProjectRepositories } from './project-domain/projects.js'
 import { DomainError, domainResult, fail } from './project-domain/domain-error.js'
 import type { BackendConfig } from './config.js'
 import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/credential-domain.js'
@@ -97,7 +96,6 @@ export function createBackendGeneration(options: {
           conversation: ConversationSchema.parse(conversation),
           piChat: record.piChat,
           roomCli: record.roomCli,
-          chat: record.turn.mode.kind === 'chat',
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
           workspaceAgentChat:
@@ -157,18 +155,6 @@ export function createBackendGeneration(options: {
       const model = createOfficialModelPort({
         ...modelOptions,
         officialConfig: official.config,
-        ...(binding.chat
-          ? {
-              workspaceRepositoryTool: (signal: AbortSignal) => {
-                const claim = activeClaim
-                if (!claim) throw new Error('Generation claim required')
-                return createWorkspaceRepositoryTool(
-                  (url) => addClaimedWorkspaceRepository(options.pool, claim, url),
-                  signal
-                )
-              }
-            }
-          : {}),
         ...(panelUrl && binding.workspaceAgentChat
           ? {
               repositoryTools: (signal: AbortSignal) => {
@@ -223,6 +209,13 @@ export function createBackendGeneration(options: {
           : model,
         readProject: (input) =>
           domainTransaction(options.pool, (client) => requireProject({ ...input, client })),
+        readRepositoryItems: (input) =>
+          domainTransaction(
+            options.pool,
+            async (client) =>
+              (await listProjectRepositories(client, input.identity, { projectId: input.projectId }))
+                .items
+          ),
         readCompletedTurns: (input) =>
           domainTransaction(options.pool, (client) => readCompletedTurns({ ...input, client })),
         readContinuation: (input) =>

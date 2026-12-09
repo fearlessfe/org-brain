@@ -185,7 +185,6 @@ function WorkForm({
           store={store}
           version={version}
           work={data}
-          owner={owner}
           canDispatch={executor && !readOnly}
           active={active}
         />

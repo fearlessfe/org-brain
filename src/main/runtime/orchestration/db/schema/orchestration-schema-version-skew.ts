@@ -65,7 +65,8 @@ const VERSIONED_POST_V6_COLUMNS = [
   { version: 53, table: 'dispatch_contexts', column: 'brief_context' },
   { version: 54, table: 'dispatch_contexts', column: 'acts_for' },
   { version: 55, table: 'dispatch_contexts', column: 'starter_person' },
-  { version: 55, table: 'coordinator_runs', column: 'starter_person' }
+  { version: 55, table: 'coordinator_runs', column: 'starter_person' },
+  { version: 56, table: 'worker_dispatches', column: 'external_dispatch_key' }
 ] as const
 
 // v34 stamps can lack these repairs; v35 probes must verify their stored defaults.
@@ -79,6 +80,11 @@ const VERSIONED_POST_V6_INDEX_PREDICATES = [
     version: 35,
     index: 'idx_messages_pending_pointer_enter',
     predicate: 'pointer_enter_pending > 0'
+  },
+  {
+    version: 56,
+    index: 'worker_dispatches_external_dispatch_key_uidx',
+    predicate: 'external_dispatch_key IS NOT NULL'
   }
 ] as const
 

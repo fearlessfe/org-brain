@@ -11,6 +11,7 @@ import {
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
+import { isMultiMemberExecutionEnabled } from '../backend-runtime-configuration.js'
 import { fail, parseCommand } from '../project-domain/domain-error.js'
 import { appendUserMessage } from '../project-domain/messages.js'
 import { withOperationReceipt } from '../project-domain/operation-receipts.js'
@@ -26,7 +27,7 @@ import type { GenerationHooks } from './generation-hooks.js'
 
 export async function assertProjectCanArchive(input: { client: PoolClient; projectId: ProjectId }) {
   const result = await input.client.query(
-    'SELECT 1 FROM project_assistant.turns WHERE project_id=$1 AND active LIMIT 1',
+    'SELECT 1 FROM project_assistant.turns WHERE project_id=$1 AND active AND room_cli IS NULL LIMIT 1',
     [input.projectId]
   )
   if (result.rows.length) fail('active-turn')
@@ -73,7 +74,11 @@ export async function submitTurn(
         write: true
       })
       if (input.roomCli) {
-        if (project.owner !== identity.subject) fail('not-found')
+        if (
+          !(hooks.multiMemberExecutionEnabled ?? isMultiMemberExecutionEnabled()) &&
+          project.owner !== identity.subject
+        )
+          fail('forbidden')
         const intent = RoomCliIntentSchema.safeParse({
           ...parseRoomCliRequest(input.text),
           hostId: input.roomCli.hostId,
@@ -86,6 +91,20 @@ export async function submitTurn(
           JSON.stringify(intent.data) !== JSON.stringify(input.roomCli)
         )
           fail('invalid-input')
+        if (input.roomCli.hostId) {
+          const host = (
+            await client.query<{ subject: string; revoked: boolean; live: boolean }>(
+              `SELECT subject, revoked, (expires_at > clock_timestamp()) AS live
+               FROM project_assistant.execution_hosts
+               WHERE id = $1 AND project_id = $2`,
+              [input.roomCli.hostId, project.id]
+            )
+          ).rows[0]
+          if (!host) fail('not-found')
+          if (host.subject !== identity.subject) fail('forbidden')
+          if (host.revoked) fail('host-revoked')
+          if (!host.live) fail('not-found')
+        }
       }
       await hooks.validatePlanMode?.({ client, identity, projectId: project.id, mode: input.mode })
       const piChat = Boolean(hooks.piChatEnabled) && input.mode.kind === 'chat' && !workspaceAgent
@@ -161,9 +180,11 @@ export async function attemptCommand(
       })
       if (
         record.roomCli &&
-        (project.owner !== identity.subject || record.turn.requestedBy !== identity.subject)
+        (record.turn.requestedBy !== identity.subject ||
+          (!(hooks.multiMemberExecutionEnabled ?? isMultiMemberExecutionEnabled()) &&
+            project.owner !== identity.subject))
       )
-        fail('not-found')
+        fail('forbidden')
       if (record.turn.attempt.id !== input.expectedAttemptId) fail('attempt-conflict')
       if (operation === 'cancelTurn') {
         if (isActive(record.turn.attempt.state))

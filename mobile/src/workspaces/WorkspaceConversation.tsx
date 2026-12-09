@@ -35,14 +35,14 @@ export function WorkspaceConversation({
   bridge,
   room,
   subject,
-  owner,
+  apiOrigin,
   writable,
   pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
   subject: string
-  owner: boolean
+  apiOrigin?: string
   pairedHostId: string
   writable: boolean
 }) {
@@ -175,7 +175,8 @@ export function WorkspaceConversation({
       bridge,
       projectId: room.projectId,
       pairedHostId,
-      owner,
+      subject,
+      apiOrigin,
       plan,
       text,
       hasImages: images.length > 0,

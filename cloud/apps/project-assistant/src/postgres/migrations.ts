@@ -235,5 +235,17 @@ export const migrations: readonly Migration[] = [
     name: 'message-images',
     checksum: 'e0493ef968741bf8a143d79e7fc40db804c2433b453ba3724e14bbcb7445d682',
     sql: readFileSync(new URL('./sql/038-message-images.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 39,
+    name: 'workspace-repository-items',
+    checksum: '889ec46a58ffcf4626493267c35cae99655700980811900672997194e01edfa9',
+    sql: readFileSync(new URL('./sql/039-workspace-repository-items.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 40,
+    name: 'member-execution-hosts',
+    checksum: '6071714a64a983a395bcd28e500f291f2cd86fbef03ed59a5fd074538770a4c2',
+    sql: readFileSync(new URL('./sql/040-member-execution-hosts.sql', import.meta.url), 'utf8')
   }
 ]

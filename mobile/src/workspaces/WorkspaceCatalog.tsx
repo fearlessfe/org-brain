@@ -20,8 +20,13 @@ import { valueOf } from './workspace-service'
 import { WorkspaceConversation } from './WorkspaceConversation'
 import { WorkspaceTask } from './WorkspaceTask'
 
-type Props = { bridge: ProjectAssistantBridge; subject: string; pairedHostId: string }
-export function WorkspaceCatalog({ bridge, subject, pairedHostId }: Props) {
+type Props = {
+  bridge: ProjectAssistantBridge
+  subject: string
+  pairedHostId: string
+  apiOrigin: string
+}
+export function WorkspaceCatalog({ bridge, subject, pairedHostId, apiOrigin }: Props) {
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const [id, select] = useState<string | null>(null)
@@ -42,6 +47,7 @@ export function WorkspaceCatalog({ bridge, subject, pairedHostId }: Props) {
         project={selected}
         bridge={bridge}
         subject={subject}
+        apiOrigin={apiOrigin}
         back={() => select(null)}
       />
     )
@@ -89,6 +95,7 @@ function Workspace({
   pairedHostId,
   bridge,
   subject,
+  apiOrigin,
   project,
   back
 }: Props & { project: Project; back: () => void }) {
@@ -145,7 +152,7 @@ function Workspace({
           bridge={bridge}
           room={room}
           subject={subject}
-          owner={project.owner === subject}
+          apiOrigin={apiOrigin}
           writable={writable}
         />
       ) : plan ? (
@@ -156,6 +163,7 @@ function Workspace({
           project={project}
           plan={plans.data?.pages.flatMap((p) => p.items).find((p) => p.id === plan.id) ?? plan}
           subject={subject}
+          apiOrigin={apiOrigin}
         />
       ) : (
         <>

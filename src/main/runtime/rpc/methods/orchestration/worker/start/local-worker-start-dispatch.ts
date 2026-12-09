@@ -13,6 +13,7 @@ import { qualifyLiveWorkerFollowUp } from './admission/worker-start-authority'
 import { prepareRetainedWorkerChat } from '../follow-up/worker-follow-up-placement'
 import { assertWorkerFollowUpUnclaimed } from '../../../../../orchestration/db/dispatch-context/worker-follow-up-lineage'
 import type { WorkerEffect } from './placement/worker-placement-topology'
+import { effectiveWorkerSetup } from './worker-execution-policy'
 
 export function createLocalWorkerStartDispatch(
   {
@@ -103,9 +104,13 @@ export function createLocalWorkerStartDispatch(
         )
       : launchReceipt,
     timeoutMs: params.timeoutMs ?? 60_000,
-    setup: createsWorktree ? (params.setup ?? 'run') : 'not_applicable',
+    ...(params.executionPolicy ? { executionPolicy: params.executionPolicy } : {}),
+    ...(params.externalDispatchKey ? { externalDispatchKey: params.externalDispatchKey } : {}),
+    setup: createsWorktree
+      ? (effectiveWorkerSetup(params, createsWorktree) ?? 'run')
+      : 'not_applicable',
     setupSource: createsWorktree
-      ? params.setup
+      ? effectiveWorkerSetup(params, createsWorktree)
         ? 'explicit_request'
         : 'orchestration_default'
       : 'existing_worktree'
@@ -148,7 +153,8 @@ export function createLocalWorkerStartDispatch(
     takesMailOf: followUp?.takesMailOf,
     ...(params.origin ? { originRef: params.origin } : {}),
     ...(params.forQuestion ? { forMessageId: params.forQuestion } : {}),
-    ...(chatLineage ? { chatLineage } : {})
+    ...(chatLineage ? { chatLineage } : {}),
+    ...(params.externalDispatchKey ? { externalDispatchKey: params.externalDispatchKey } : {})
   })
   return { run, started, retained, effects }
 }

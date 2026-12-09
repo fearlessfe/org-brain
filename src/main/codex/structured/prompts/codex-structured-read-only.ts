@@ -2,6 +2,7 @@
 // approval answered by the host from Orca's allow-list instead of asking a person nobody is watching.
 import { isPlainObject } from '../../../agent-hooks/installation/configuration/hooks-json-read'
 import {
+  allowsReadOnlyTools,
   codexCommandShells,
   lookAroundShellDecision,
   type ReadOnlySessionMode,
@@ -46,6 +47,7 @@ export function codexReadOnlyThreadConfig(
     web_search: 'disabled',
     // On Windows, disable login shells so Codex wraps PowerShell commands with -NoProfile.
     ...(process.platform === 'win32' ? { allow_login_shell: false } : {}),
+    ...(mode === 'read-only-worker' ? { 'features.hooks': false } : {}),
     ...(mode === 'reply-only' ? REPLY_ONLY_FEATURES_OFF : {})
   }
 }
@@ -149,7 +151,7 @@ export function codexReadOnlyAnswer(
 ): { result: unknown } | { error: string } | null {
   switch (request.method) {
     case CODEX_COMMAND_APPROVAL_METHOD: {
-      const command = mode === 'look-around' ? requestedCommand(request.params) : null
+      const command = allowsReadOnlyTools(mode) ? requestedCommand(request.params) : null
       const allowed =
         command !== null &&
         lookAroundShellDecision(command, codexCommandShells()).decision === 'allow'
@@ -161,10 +163,9 @@ export function codexReadOnlyAnswer(
       return { result: { action: 'decline', content: null, _meta: null } }
     case CODEX_USER_INPUT_METHOD:
       return {
-        error:
-          mode === 'look-around'
-            ? 'Nobody is watching a look-around run to answer.'
-            : REPLY_ONLY_REFUSAL
+        error: allowsReadOnlyTools(mode)
+          ? 'Nobody is watching a look-around run to answer.'
+          : REPLY_ONLY_REFUSAL
       }
     default:
       return null

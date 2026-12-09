@@ -14,6 +14,9 @@ import {
   SubscriptionRequestSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
+import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
+import { registerLocalSyncIpcHandler } from './local-sync-ipc-handler'
+import { memberIpcOperations } from './member-ipc-operations'
 import { userRequestIpcOperations } from './user-request-ipc-operations'
 import { planWorkIpcOperations } from './plan-work-ipc-operations'
 import type { ProjectAssistantClient } from './project-assistant-client'
@@ -22,6 +25,7 @@ import { clientError, failure, parseInput, resultOf } from './client-protocol'
 export function registerProjectAssistantIpc(input: {
   ipcMain: Pick<IpcMain, 'handle' | 'removeHandler'>
   client: ProjectAssistantClient | null
+  localSync?: LocalSyncBridge | null
   authorizeSender(event: IpcMainInvokeEvent): boolean
 }) {
   const client = input.client
@@ -43,6 +47,7 @@ export function registerProjectAssistantIpc(input: {
         getSession: (raw) =>
           client.bridge.getSession(parseInput(AuthOperationSchemas.getSession.input, raw)),
         ...userRequestIpcOperations(client),
+        ...memberIpcOperations(client),
         signIn: (raw) => client.bridge.signIn(parseInput(AuthOperationSchemas.signIn.input, raw)),
         signUp: (raw) => client.bridge.signUp(parseInput(AuthOperationSchemas.signUp.input, raw)),
         signOut: (raw) =>
@@ -59,6 +64,14 @@ export function registerProjectAssistantIpc(input: {
           client.bridge.createProject(parseInput(OperationSchemas.createProject.input, raw)),
         updateProject: (raw) =>
           client.bridge.updateProject(parseInput(OperationSchemas.updateProject.input, raw)),
+        listProjectRepositories: (raw) =>
+          client.bridge.listProjectRepositories(
+            parseInput(OperationSchemas.listProjectRepositories.input, raw)
+          ),
+        updateProjectRepositoryItems: (raw) =>
+          client.bridge.updateProjectRepositoryItems(
+            parseInput(OperationSchemas.updateProjectRepositoryItems.input, raw)
+          ),
         listConversations: (raw) =>
           client.bridge.listConversations(
             parseInput(OperationSchemas.listConversations.input, raw)
@@ -166,6 +179,11 @@ export function registerProjectAssistantIpc(input: {
       return failure(error)
     }
   })
+  const disposeLocalSync = registerLocalSyncIpcHandler({
+    ipcMain: input.ipcMain,
+    localSync: input.localSync,
+    permitted
+  })
   function registerWatch<T>(
     channel: string,
     subscribe: (
@@ -266,6 +284,7 @@ export function registerProjectAssistantIpc(input: {
   })
   return () => {
     stopSession?.()
+    disposeLocalSync()
     for (const id of owners.keys()) {
       clearOwner(id)
     }

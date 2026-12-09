@@ -186,6 +186,7 @@ async function composedPart<L>(
   const refresh = sources.refreshAfterMissingProgram
   const readOnly = sources.readOnlySession?.(record.sessionId) ?? null
   const toolFree = toolFreeSession(readOnly)
+  const skillsOff = toolFree || readOnly === 'read-only-worker'
   const basis: StructuredAgentLaunchBasis = {
     record,
     launchDirectory,
@@ -222,12 +223,12 @@ async function composedPart<L>(
       return tools
     }),
     linkedSkills: once(async () =>
-      toolFree
+      skillsOff
         ? NO_LINKED_SKILLS
         : ((await sources.resolveLinkedSkills?.(record)) ?? NO_LINKED_SKILLS)
     ),
     ownSkills: once(async () =>
-      toolFree ? [] : ((await sources.resolveOwnSkills?.(record)) ?? [])
+      skillsOff ? [] : ((await sources.resolveOwnSkills?.(record)) ?? [])
     ),
     linkedSkillsRefused: (linkedSkills) =>
       sources.reportLinkedSkills?.(record.sessionId, linkedSkills),

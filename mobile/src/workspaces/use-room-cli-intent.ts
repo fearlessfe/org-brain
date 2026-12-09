@@ -18,7 +18,8 @@ export function useRoomCliIntent({
   bridge,
   projectId,
   pairedHostId,
-  owner,
+  subject,
+  apiOrigin,
   plan,
   text,
   hasImages,
@@ -27,7 +28,8 @@ export function useRoomCliIntent({
   bridge: ProjectAssistantBridge
   projectId: ProjectId
   pairedHostId: string
-  owner: boolean
+  subject: string
+  apiOrigin?: string
   plan: boolean
   text: string
   hasImages: boolean
@@ -45,7 +47,8 @@ export function useRoomCliIntent({
     bridge,
     projectId,
     pairedHostId,
-    Boolean(request && !hasImages && owner && roomCliSupported)
+    Boolean(request && !hasImages && roomCliSupported),
+    { expectedSubject: subject, apiOrigin }
   )
   const labelMatches = hosts.data?.filter((host) => !request?.host || host.label === request.host)
   const matches = labelMatches?.filter(
@@ -90,12 +93,6 @@ export function useRoomCliIntent({
     }
     if (!roomCliSupported) {
       return unsupported
-    }
-    if (!owner) {
-      return t(
-        'home.workspaceOwnerOnlyCli',
-        'Only the workspace owner can run a local agent in a conversation.'
-      )
     }
     if (hosts.problem) {
       return hosts.problem

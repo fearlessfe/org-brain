@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   PlanVersionSchema,
+  WorkspaceRepositoryItemsSchema,
   type Identity,
   type Snapshot
 } from '@orca-cloud/project-assistant-contract'
@@ -73,16 +74,26 @@ export async function verifyCheckpointSnapshot(input: {
       JSON.stringify(snapshot.plan)
   )
     fail('invalid-input')
-  const thread = await input.client.query<{ resource_id: string; secret_interactions: boolean }>(
-    `SELECT c.resource_id,t.secret_interactions FROM project_assistant.conversations c
-     JOIN project_assistant.turns t ON t.conversation_id=c.id WHERE t.id=$1`,
+  const thread = await input.client.query<{
+    resource_id: string
+    secret_interactions: boolean
+    repository_items: unknown
+  }>(
+    `SELECT c.resource_id,t.secret_interactions,p.repository_items FROM project_assistant.conversations c
+     JOIN project_assistant.turns t ON t.conversation_id=c.id
+     JOIN project_assistant.projects p ON p.id=c.project_id
+     WHERE t.id=$1`,
     [snapshot.currentMessage.turnId]
   )
   const workspaceAgent =
     thread.rows[0]?.resource_id === `project-assistant:workspace-agent:${snapshot.projectId}`
+  const repositoryItems = WorkspaceRepositoryItemsSchema.parse(
+    thread.rows[0]?.repository_items ?? []
+  )
   const baseInput = snapshotInput({
     projectName: input.projectName,
     context: snapshot.context,
+    repositoryItems,
     memory: snapshot.memory,
     history,
     currentMessage: snapshot.currentMessage,

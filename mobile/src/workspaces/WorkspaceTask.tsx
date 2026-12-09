@@ -28,12 +28,14 @@ export function WorkspaceTask({
   project,
   plan,
   subject,
+  apiOrigin,
   pairedHostId
 }: {
   bridge: ProjectAssistantBridge
   project: Project
   plan: Plan
   subject: string
+  apiOrigin?: string
   pairedHostId: string
 }) {
   const styles = useWorkspaceStyles()
@@ -75,7 +77,10 @@ export function WorkspaceTask({
   const canDispatch = Boolean(
     executor && state && state.version === version && state.stage === 'in-progress' && !runPending
   )
-  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId, canDispatch)
+  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId, canDispatch, {
+    expectedSubject: subject,
+    apiOrigin
+  })
   const [reason, setReason] = useState('')
   const [criteria, setCriteria] = useState('')
   const [hostId, setHost] = useState('')
@@ -308,6 +313,13 @@ function ExecutionResult({
         {t('home.workspaceStage.' + run.phase, run.phase)} · #{run.attempt} ·{' '}
         {t('home.workspaceStage.' + run.verdict, run.verdict)}
       </Text>
+      {run.revocation && (
+        <Text style={run.revocation.stopConfirmed ? styles.meta : styles.error}>
+          {run.revocation.stopConfirmed
+            ? t('home.workspaceRunStoppedAfterRevocation', 'Stopped after revocation')
+            : t('home.workspaceRunRevokedAwaitingStop', 'Revoked — waiting for local stop')}
+        </Text>
+      )}
       {run.artifact && (
         <Text selectable style={styles.body}>
           {run.artifact}

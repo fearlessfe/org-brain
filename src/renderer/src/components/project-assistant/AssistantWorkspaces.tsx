@@ -1,8 +1,9 @@
 import { CheckoutDefaultsEditor } from './ExecutionCheckoutFields'
-import { ChevronDown, Plus } from 'lucide-react'
+import { ChevronDown, KeyRound, Plus } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useId, useRef, useState } from 'react'
-import type { Project } from '@orca-cloud/project-assistant-contract'
+import type { Project, ProjectMemberRole } from '@orca-cloud/project-assistant-contract'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,11 +16,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { AcceptInvitationDialog } from './AcceptInvitationDialog'
 import { AssistantRooms } from './AssistantRooms'
 import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
+import { projectRoleLabel } from './project-member-roles'
 
 export function AssistantWorkspaces({
   store,
@@ -31,6 +34,7 @@ export function AssistantWorkspaces({
   const t = useTranslate()
   const id = useId()
   const [creating, setCreating] = useState<'workspace' | 'room' | null>(null)
+  const [joining, setJoining] = useState(false)
   const [roomProjectId, setRoomProjectId] = useState(state.projectId)
   if (roomProjectId !== state.projectId) {
     setRoomProjectId(state.projectId)
@@ -46,6 +50,7 @@ export function AssistantWorkspaces({
   const selected = state.selectedProject
   const newRoomLabel = t('projectAssistant.newRoom', 'New room')
   const newWorkspaceLabel = t('projectAssistant.newWorkspace', 'New workspace')
+  const joinLabel = t('projectAssistant.joinWithInvitation', 'Join with invitation')
   const beginCreating = (kind: 'workspace' | 'room') => {
     setName('')
     setCreating(kind)
@@ -89,6 +94,16 @@ export function AssistantWorkspaces({
             <DropdownMenuItem disabled={busy} onSelect={() => beginCreating('workspace')}>
               <Plus />
               {newWorkspaceLabel}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={busy}
+              onSelect={() => {
+                store.clearError()
+                setJoining(true)
+              }}
+            >
+              <KeyRound />
+              {joinLabel}
             </DropdownMenuItem>
             {state.projects.kind === 'ready' && state.projects.value.items.length > 0 && (
               <>
@@ -148,6 +163,25 @@ export function AssistantWorkspaces({
             {newWorkspaceLabel}
           </TooltipContent>
         </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy}
+              aria-label={joinLabel}
+              onClick={() => {
+                store.clearError()
+                setJoining(true)
+              }}
+            >
+              <KeyRound />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={4}>
+            {joinLabel}
+          </TooltipContent>
+        </Tooltip>
       </div>
       {creating && (
         <form
@@ -204,9 +238,22 @@ export function AssistantWorkspaces({
         {(page) =>
           page.items.length === 0 &&
           !creating && (
-            <AssistantEmpty>
-              {t('projectAssistant.noWorkspaces', 'Create a workspace to start a conversation.')}
-            </AssistantEmpty>
+            <div className="space-y-2">
+              <AssistantEmpty>
+                {t('projectAssistant.noWorkspaces', 'Create a workspace to start a conversation.')}
+              </AssistantEmpty>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  store.clearError()
+                  setJoining(true)
+                }}
+              >
+                {joinLabel}
+              </Button>
+            </div>
           )
         }
       </AssistantResource>
@@ -238,6 +285,12 @@ export function AssistantWorkspaces({
           <AssistantRooms store={store} state={state} />
         </div>
       )}
+      <AcceptInvitationDialog
+        open={joining}
+        onOpenChange={setJoining}
+        store={store}
+        state={state}
+      />
     </aside>
   )
 }
@@ -245,10 +298,12 @@ export function AssistantWorkspaceHeader({
   project,
   store,
   owner = true,
+  role,
   busy
 }: {
   project: Project
   owner?: boolean
+  role?: ProjectMemberRole | null
   store: ProjectAssistantStore
   busy: boolean
 }) {
@@ -260,6 +315,7 @@ export function AssistantWorkspaceHeader({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-lg font-semibold">{project.name}</h2>
+        {role && <Badge variant="compactOutline">{projectRoleLabel(t, role)}</Badge>}
         {owner && (
           <>
             <Button

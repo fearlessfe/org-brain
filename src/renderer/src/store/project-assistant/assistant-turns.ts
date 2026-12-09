@@ -15,6 +15,9 @@ import type { AssistantRuntime } from './assistant-runtime'
 import type { AssistantCatalog } from './assistant-catalog'
 import { isActiveTurn, safely } from './assistant-state'
 
+const turnError = (code: ApiError['code'], message: string) =>
+  ({ kind: 'error', error: { code, message, retryable: false } }) as const
+
 export function createAssistantTurns(
   runtime: AssistantRuntime,
   catalog: AssistantCatalog,
@@ -23,11 +26,16 @@ export function createAssistantTurns(
   const { bridge, get, set } = runtime
   let watcher = 0
   let restoration = 0
-  const refreshTurnResults = () => {
+  const refreshTurnResults = (errorCode?: ApiError['code']) => {
     void catalog.loadMessages()
     void catalog.loadPlans()
     void catalog.loadProposals()
     void catalog.loadMemoryStatus()
+    if (errorCode === 'host-revoked') {
+      void catalog.loadExecutionHosts()
+    } else if (errorCode === 'room-access-revoked') {
+      void catalog.loadConversations()
+    }
   }
   const watchTurn = async (turn: Turn, resume = false) => {
     const valid = runtime.capture('conversation')
@@ -111,7 +119,9 @@ export function createAssistantTurns(
             }
           })
           if (!isActiveTurn(updated)) {
-            refreshTurnResults()
+            refreshTurnResults(
+              updated.attempt.state.kind === 'failed' ? updated.attempt.state.error.code : undefined
+            )
           }
         }
       )
@@ -144,26 +154,15 @@ export function createAssistantTurns(
           await probeSecrets()
         }
         if (!valid()) {
-          return {
-            kind: 'error',
-            error: {
-              code: 'cancelled',
-              message: assistantErrorMessages.conversationChanged,
-              retryable: false
-            }
-          } as const
+          return turnError('cancelled', assistantErrorMessages.conversationChanged)
         }
         const request = input.mode.kind === 'chat' ? parseRoomCliRequest(input.text) : null
         // V1 infers execution from plain text on the server.
         const capabilities = get().capabilities
-        const unsupportedFeature = {
-          kind: 'error',
-          error: {
-            code: 'unsupported-capability',
-            message: assistantErrorMessages.featureUnavailable,
-            retryable: false
-          }
-        } as const
+        const unsupportedFeature = turnError(
+          'unsupported-capability',
+          assistantErrorMessages.featureUnavailable
+        )
         if (
           input.images?.length &&
           capabilities?.kind === 'ready' &&
@@ -188,14 +187,7 @@ export function createAssistantTurns(
           return unsupportedFeature
         }
         if (cli && !cli.success) {
-          return {
-            kind: 'error',
-            error: {
-              code: 'invalid-input',
-              message: assistantErrorMessages.invalidCliStages,
-              retryable: false
-            }
-          } as const
+          return turnError('invalid-input', assistantErrorMessages.invalidCliStages)
         }
         const capability = get().secretCapability
         const userCapability = get().userRequestCapability

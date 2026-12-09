@@ -1,4 +1,5 @@
 import type { ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
+import type { LocalSyncBridge } from '../shared/project-assistant-local-sync'
 import type {
   AntigravityAccountsApi,
   ClaudeAccountsApi,
@@ -106,6 +107,7 @@ type Merged<T> = { [K in keyof T]: T[K] }
 export type PreloadApi = {
   app: AppApi
   projectAssistant: ProjectAssistantBridge
+  projectAssistantLocalSync: LocalSyncBridge
   orcaProfiles: OrcaProfileApi
   platform: PlatformApi
   e2e: E2EApi

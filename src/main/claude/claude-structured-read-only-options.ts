@@ -1,6 +1,7 @@
 // A read-only Claude session (a bot's look-around or tidy-up): every tool call is decided by Orca.
 import type { HookCallback, Options as ClaudeAgentSdkOptions } from '@anthropic-ai/claude-agent-sdk'
 import {
+  allowsReadOnlyTools,
   LOOK_AROUND_DISALLOWED_TOOLS,
   lookAroundToolDecision,
   type ReadOnlySessionMode,
@@ -14,7 +15,7 @@ const READ_ONLY_ASK_REFUSAL =
  *  path). A read-only run has no one to answer, and the model controls what raises those asks
  *  (`dangerouslyDisableSandbox`, the paths it reads), so every ask is refused, never approved. */
 export function claudeReadOnlyAskRefusal(mode: ReadOnlySessionMode): string {
-  return mode === 'look-around' ? READ_ONLY_ASK_REFUSAL : REPLY_ONLY_REFUSAL
+  return allowsReadOnlyTools(mode) ? READ_ONLY_ASK_REFUSAL : REPLY_ONLY_REFUSAL
 }
 
 /** An SDK hook beats the user's allow rules and full access, and covers MCP tools. */
@@ -23,10 +24,9 @@ function preToolUse(mode: ReadOnlySessionMode): HookCallback {
     if (input.hook_event_name !== 'PreToolUse') {
       return {}
     }
-    const answer =
-      mode === 'look-around'
-        ? lookAroundToolDecision(input.tool_name, input.tool_input)
-        : { decision: 'deny' as const, reason: REPLY_ONLY_REFUSAL }
+    const answer = allowsReadOnlyTools(mode)
+      ? lookAroundToolDecision(input.tool_name, input.tool_input)
+      : { decision: 'deny' as const, reason: REPLY_ONLY_REFUSAL }
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -44,8 +44,8 @@ export type ClaudeReadOnlyOptions = Pick<
   'hooks' | 'disallowedTools' | 'tools' | 'strictMcpConfig' | 'settings' | 'persistSession'
 >
 
-/** A reply-only run also gets no built-in tools, no MCP servers from any config, none of the
- *  hooks the user's settings or plugins configure, and no saved transcript on disk. */
+/** Read-only workers additionally block `.mcp.json` and external hooks while keeping read tools;
+ *  reply-only runs also turn built-in tools and transcript persistence off. */
 export function claudeReadOnlyOptions(
   mode: ReadOnlySessionMode = 'look-around'
 ): ClaudeReadOnlyOptions {
@@ -53,13 +53,22 @@ export function claudeReadOnlyOptions(
     hooks: { PreToolUse: [{ hooks: [preToolUse(mode)] }] },
     disallowedTools: [...LOOK_AROUND_DISALLOWED_TOOLS]
   }
-  return mode === 'look-around'
-    ? guarded
-    : {
+  switch (mode) {
+    case 'look-around':
+      return guarded
+    case 'read-only-worker':
+      return {
+        ...guarded,
+        strictMcpConfig: true,
+        settings: { disableAllHooks: true }
+      }
+    case 'reply-only':
+      return {
         ...guarded,
         tools: [],
         strictMcpConfig: true,
         settings: { disableAllHooks: true },
         persistSession: false
       }
+  }
 }

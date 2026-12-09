@@ -143,6 +143,7 @@ export async function createWorkerWorktree(args: {
     displayName?: string
     comment?: string
     setup?: 'run' | 'skip' | 'inherit'
+    executionPolicy?: 'read-only' | 'workspace-write'
     from: string
   }
   agent: TuiAgent
@@ -163,9 +164,10 @@ export async function createWorkerWorktree(args: {
 }> {
   const { runtime, db, dispatchId, requestedWorktree, target, params, effects } = args
   const repo = await runtime.showRepo(target.repoSelector)
+  const effectiveSetup = params.executionPolicy === 'read-only' ? 'skip' : params.setup
   const setupLaunch = resolveUnattendedSetupLaunch(
     repo,
-    params.setup,
+    effectiveSetup,
     readUnattendedSetupTrustContext(runtime)
   )
   let terminalCreation: RuntimeTerminalCreate | undefined

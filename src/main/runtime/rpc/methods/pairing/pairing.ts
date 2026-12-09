@@ -45,6 +45,11 @@ import {
   PAIRING_REVOKE_DEVICE_METHOD,
   PairingRevokeDeviceParamsSchema
 } from '../../../../../shared/remote-runtime/pairing/pairing-device-admin-contract'
+import {
+  PAIRING_WORKSPACE_EXECUTION_HOST_METHOD,
+  PairingWorkspaceExecutionHostParamsSchema
+} from '../../../../../shared/remote-runtime/pairing/workspace-execution-host-contract'
+import { resolveDesktopWorkspaceExecutionHost } from '../../../../project-assistant/desktop-execution-host-registry'
 
 export const PAIRING_METHODS = [
   defineMethod({
@@ -55,6 +60,13 @@ export const PAIRING_METHODS = [
     handler: async () => ({
       workerIds: await listRegisteredWorkerIds(getAppEnvironment().getPath('userData'))
     })
+  }),
+  defineMethod({
+    name: PAIRING_WORKSPACE_EXECUTION_HOST_METHOD,
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PairingWorkspaceExecutionHostParamsSchema,
+    handler: async (params) => await resolveDesktopWorkspaceExecutionHost(params)
   }),
   defineMethod({
     name: PAIRING_CREATE_OFFER_METHOD,

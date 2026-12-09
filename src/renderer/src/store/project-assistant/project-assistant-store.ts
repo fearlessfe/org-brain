@@ -11,6 +11,7 @@ import type {
 import { createMessageImageCache } from './assistant-image-cache'
 import { createAssistantRuntime } from './assistant-runtime'
 import { createAssistantCatalog } from './assistant-catalog'
+import { createAssistantRepositories } from './assistant-repositories'
 import { createAssistantTurns } from './assistant-turns'
 import { createSourceReader } from './assistant-source'
 import { createAssistantSecrets } from './assistant-secrets'
@@ -24,17 +25,13 @@ import {
 
 export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   const runtime = createAssistantRuntime(bridge)
-  let onMessagesLoaded = () => {}
-  const catalog = createAssistantCatalog(runtime, () => onMessagesLoaded())
+  const catalog = createAssistantCatalog(runtime, () => void turns.restoreLatestTurn())
   const secrets = createAssistantSecrets(runtime)
   const userRequests = createAssistantUserRequests(runtime)
   const probeInteractions = async () => {
     await Promise.all([secrets.probe(), userRequests.probe()])
   }
   const turns = createAssistantTurns(runtime, catalog, probeInteractions)
-  onMessagesLoaded = () => {
-    void turns.restoreLatestTurn()
-  }
   const { get, set, mutate } = runtime
   const imageCache = createMessageImageCache(bridge)
   let sessionEvents = 0
@@ -146,6 +143,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     secrets,
     userRequests,
     ...catalog,
+    ...createAssistantRepositories(runtime, catalog.loadProjects),
     ...turns,
     clearError: () => set({ actionError: null }),
     setActiveTab: (activeTab: AssistantTab) => {

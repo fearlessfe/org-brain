@@ -51,7 +51,11 @@ export function createWorkspaceClient(input: {
             kind: 'api',
             path: `${API_PREFIX}/operations/${name}`,
             body,
-            ...(name === 'getContributionReview' && { headers: { [MEMBER_LABELS_HEADER]: '1' } }),
+            ...((name === 'getContributionReview' ||
+              name === 'listProjectMembers' ||
+              name === 'listProjectRoomMembers') && {
+              headers: { [MEMBER_LABELS_HEADER]: '1' }
+            }),
             token: session.accessToken,
             signal: ticket.signal
           })
@@ -117,6 +121,44 @@ export function createWorkspaceClient(input: {
     listProjects: operation('listProjects', OperationSchemas.listProjects),
     createProject: operation('createProject', OperationSchemas.createProject),
     updateProject: operation('updateProject', OperationSchemas.updateProject),
+    listProjectRepositories: operation(
+      'listProjectRepositories',
+      OperationSchemas.listProjectRepositories
+    ),
+    updateProjectRepositoryItems: operation(
+      'updateProjectRepositoryItems',
+      OperationSchemas.updateProjectRepositoryItems
+    ),
+    listProjectMembers: operation('listProjectMembers', OperationSchemas.listProjectMembers),
+    updateProjectMemberRole: operation(
+      'updateProjectMemberRole',
+      OperationSchemas.updateProjectMemberRole
+    ),
+    removeProjectMember: operation('removeProjectMember', OperationSchemas.removeProjectMember),
+    createProjectInvitation: operation(
+      'createProjectInvitation',
+      OperationSchemas.createProjectInvitation
+    ),
+    listProjectInvitations: operation(
+      'listProjectInvitations',
+      OperationSchemas.listProjectInvitations
+    ),
+    revokeProjectInvitation: operation(
+      'revokeProjectInvitation',
+      OperationSchemas.revokeProjectInvitation
+    ),
+    acceptProjectInvitation: operation(
+      'acceptProjectInvitation',
+      OperationSchemas.acceptProjectInvitation
+    ),
+    listProjectRoomMembers: operation(
+      'listProjectRoomMembers',
+      OperationSchemas.listProjectRoomMembers
+    ),
+    revokeProjectRoomAccess: operation(
+      'revokeProjectRoomAccess',
+      OperationSchemas.revokeProjectRoomAccess
+    ),
     listConversations: operation('listConversations', OperationSchemas.listConversations),
     createConversation: operation('createConversation', OperationSchemas.createConversation),
     listMessages: operation('listMessages', OperationSchemas.listMessages),

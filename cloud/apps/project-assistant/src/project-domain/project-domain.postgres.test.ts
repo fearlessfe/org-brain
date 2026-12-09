@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import {
   API_PREFIX,
+  canonicalCloneKey,
+  deriveRepositoryName,
   IdentitySchema,
   OperationSchemas,
+  ProjectSchema,
   type Result
 } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
@@ -416,6 +419,194 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           })
         ).status
       ).toBe(404)
+    })
+
+    it('AC-1: keeps repository_items and repositories synchronized across legacy SQL updates and structured API edits', async () => {
+      const project = await create('Catalog migration')
+      const member = IdentitySchema.parse({ ...other, subject: randomUUID() })
+      await database.pool.query(
+        "INSERT INTO project_assistant.project_members(project_id, subject, role) VALUES ($1, $2, 'member')",
+        [project.id, member.subject]
+      )
+
+      const sqlChecks: ReadonlyArray<readonly [string, string, string]> = [
+        ['https://GitHub.com:443/Acme/Mobile.git', 'github.com/acme/mobile', 'Mobile'],
+        ['ssh://git@github.com:22/Acme/Mobile/', 'github.com/acme/mobile', 'Mobile'],
+        ['git@gitlab.com:Group/Sub/Web.git', 'gitlab.com/group/sub/web', 'Web'],
+        [
+          'ssh://git@git.example.org:2222/Team/Core-Api.git',
+          'ssh://git.example.org:2222/Team/Core-Api',
+          'Core-Api'
+        ],
+        ['https://éxample.com/Org/Repo.git', 'xn--xample-9ua.com/Org/Repo', 'Repo'],
+        [
+          'https://git.example.org/Org/../Team/仓库.git',
+          'git.example.org/Team/%E4%BB%93%E5%BA%93',
+          '%E4%BB%93%E5%BA%93'
+        ],
+        ['https://git.example.org/Team/a^b.git', 'git.example.org/Team/a%5Eb', 'a%5Eb'],
+        ['ssh://git@Git.Éx.org/A/./b/../Core.git', 'git.%c3%89x.org/A/Core', 'Core']
+      ]
+      // Shared vectors: the legacy-write trigger and TS must agree or metadata is lost.
+      for (const [url, ck, name] of sqlChecks) {
+        const res = await database.pool.query<{ ck: string; name: string }>(
+          'SELECT project_assistant.canonical_clone_key($1) AS ck, project_assistant.derive_repository_name($1) AS name',
+          [url]
+        )
+        expect(res.rows[0]).toEqual({ ck, name })
+        expect(canonicalCloneKey(url)).toBe(ck)
+        expect(deriveRepositoryName(url)).toBe(name)
+      }
+
+      const initial = ok(
+        await domain.updateProjectRepositoryItems({
+          identity,
+          input: {
+            projectId: project.id,
+            requestId: requestId(),
+            expectedRevision: project.revision,
+            items: [
+              {
+                repositoryUrl: 'https://github.com/Acme/Mobile.git',
+                name: 'Mobile Client',
+                description: 'Primary mobile app',
+                defaultBranch: 'main',
+                roleHint: 'mobile'
+              },
+              {
+                repositoryUrl: 'ssh://git@git.example.org/Team/Backend.git',
+                description: 'Core API'
+              }
+            ]
+          }
+        })
+      )
+      expect(initial.revision).toBe(2)
+      expect(initial.items).toHaveLength(2)
+      const mobileId = initial.items[0]!.repositoryId
+      expect(initial.items[0]).toMatchObject({
+        repositoryId: mobileId,
+        canonicalCloneKey: 'github.com/acme/mobile',
+        name: 'Mobile Client',
+        description: 'Primary mobile app',
+        defaultBranch: 'main',
+        roleHint: 'mobile'
+      })
+      expect(initial.items[1]).toMatchObject({
+        canonicalCloneKey: 'git.example.org/Team/Backend',
+        name: 'Backend',
+        description: 'Core API'
+      })
+
+      expect(
+        ok(
+          await domain.listProjectRepositories({
+            identity: member,
+            input: { projectId: project.id }
+          })
+        )
+      ).toEqual(initial)
+      expect(
+        await domain.updateProjectRepositoryItems({
+          identity: member,
+          input: {
+            projectId: project.id,
+            requestId: requestId(),
+            expectedRevision: initial.revision,
+            items: []
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+
+      // Simulate an old cloud node running UPDATE projects SET repositories = $2::text[] directly.
+      await database.pool.query(
+        'UPDATE project_assistant.projects SET repositories = $2::text[], revision = revision + 1 WHERE id = $1',
+        [
+          project.id,
+          ['ssh://git@github.com/acme/mobile.git', 'https://git.example.org/Team/Docs.git']
+        ]
+      )
+      const afterOldNode = ok(
+        await domain.listProjectRepositories({ identity, input: { projectId: project.id } })
+      )
+      expect(afterOldNode.revision).toBe(3)
+      expect(afterOldNode.items).toHaveLength(2)
+      expect(afterOldNode.items[0]).toEqual({
+        repositoryId: mobileId,
+        repositoryUrl: 'ssh://git@github.com/acme/mobile.git',
+        canonicalCloneKey: 'github.com/acme/mobile',
+        name: 'Mobile Client',
+        description: 'Primary mobile app',
+        defaultBranch: 'main',
+        roleHint: 'mobile'
+      })
+      expect(afterOldNode.items[1]).toMatchObject({
+        repositoryUrl: 'https://git.example.org/Team/Docs.git',
+        canonicalCloneKey: 'git.example.org/Team/Docs',
+        name: 'Docs',
+        description: ''
+      })
+
+      // Changing repositoryUrl while keeping repositoryId preserves identity and recomputes canonicalCloneKey.
+      const moved = ok(
+        await domain.updateProjectRepositoryItems({
+          identity,
+          input: {
+            projectId: project.id,
+            requestId: requestId(),
+            expectedRevision: afterOldNode.revision,
+            items: [
+              {
+                repositoryId: mobileId,
+                repositoryUrl: 'https://github.com/Acme/Mobile-V2.git',
+                name: 'Mobile Client',
+                description: 'Migrated mobile repo',
+                defaultBranch: 'main',
+                roleHint: 'mobile'
+              }
+            ]
+          }
+        })
+      )
+      expect(moved.items).toEqual([
+        {
+          repositoryId: mobileId,
+          repositoryUrl: 'https://github.com/Acme/Mobile-V2.git',
+          canonicalCloneKey: 'github.com/acme/mobile-v2',
+          name: 'Mobile Client',
+          description: 'Migrated mobile repo',
+          defaultBranch: 'main',
+          roleHint: 'mobile'
+        }
+      ])
+
+      // Reject duplicate canonicalCloneKey.
+      expect(
+        await domain.updateProjectRepositoryItems({
+          identity,
+          input: {
+            projectId: project.id,
+            requestId: requestId(),
+            expectedRevision: moved.revision,
+            items: [
+              { repositoryUrl: 'https://github.com/Acme/Mobile-V2.git', description: '' },
+              { repositoryUrl: 'ssh://git@github.com/acme/mobile-v2', description: '' }
+            ]
+          }
+        })
+      ).toMatchObject({ kind: 'error', error: { code: 'invalid-input' } })
+
+      // Old clients calling listProjects still receive strict ProjectSchema without repository_items.
+      const listed = ok(await domain.listProjects({ identity, input: {} }))
+      const listedWithRepos = ok(
+        await domain.listProjects({ identity, input: { includeRepositories: true } })
+      )
+      const matched = listed.items.find((item) => item.id === project.id)
+      const matchedWithRepos = listedWithRepos.items.find((item) => item.id === project.id)
+      expect(ProjectSchema.parse(matched)).not.toHaveProperty('repositoryItems')
+      expect(ProjectSchema.parse(matchedWithRepos)).toMatchObject({
+        repositories: ['https://github.com/Acme/Mobile-V2.git']
+      })
     })
   }
 )

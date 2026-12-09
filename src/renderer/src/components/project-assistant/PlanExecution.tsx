@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
-import { AssistantResource } from './AssistantFeedback'
+import { AssistantError, AssistantResource } from './AssistantFeedback'
 import { PlanDispatchDialog, executionAgentNames } from './PlanDispatchDialog'
 import { DeliverableText } from './PlanDeliverable'
 import { teamWorkLabel } from './team-work-labels'
@@ -24,10 +24,9 @@ type Props = {
   version: PlanVersion
   work: OperationOutput<'getPlanWork'>
   canDispatch: boolean
-  owner: boolean
   active: boolean
 }
-export function PlanExecution({ state, store, version, work, canDispatch, owner, active }: Props) {
+export function PlanExecution({ state, store, version, work, canDispatch, active }: Props) {
   const t = useTranslate()
   const hosts = state.executionHosts
   const data = state.planExecution
@@ -123,14 +122,19 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                   run={currentRun}
                 />
               )}
-              {!items.hosts.length && !owner && <p>{teamWorkLabel('noHost')}</p>}
+              {!items.hosts.length && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'projectAssistant.noExecutionHostPaired',
+                    'Pair an execution host below to dispatch this task.'
+                  )}
+                </p>
+              )}
             </>
           )}
         </AssistantResource>
       )}
-      {owner && state.selectedProject?.status === 'active' && (
-        <HostPairing state={state} store={store} />
-      )}
+      {state.selectedProject?.status === 'active' && <HostPairing state={state} store={store} />}
       <AssistantResource resource={data} retry={() => void store.loadExecution()}>
         {(page) =>
           page.planId === version.planId && (
@@ -144,6 +148,25 @@ export function PlanExecution({ state, store, version, work, canDispatch, owner,
                       : run.hostId}{' '}
                     · {teamWorkLabel(run.phase)}
                   </p>
+                  {run.revocation && (
+                    <p
+                      className={
+                        run.revocation.stopConfirmed
+                          ? 'text-xs text-muted-foreground'
+                          : 'text-xs text-destructive'
+                      }
+                    >
+                      {run.revocation.stopConfirmed
+                        ? t(
+                            'projectAssistant.runStoppedAfterRevocation',
+                            'Stopped after revocation'
+                          )
+                        : t(
+                            'projectAssistant.runRevokedAwaitingStop',
+                            'Revoked — waiting for local stop'
+                          )}
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {teamWorkLabel('attempt')} #{run.attempt} · {teamWorkLabel(run.verdict)} ·{' '}
                     {run.runId}
@@ -174,6 +197,7 @@ export function HostPairing({
   state: AssistantState
   store: ProjectAssistantStore
 }) {
+  const t = useTranslate()
   const id = useId()
   const rows = useBoundedHostRows(
     state.executionHosts.kind === 'ready' ? state.executionHosts.value.hosts : []
@@ -231,6 +255,20 @@ export function HostPairing({
           />
         )}
         {rows.searchable && <HostListSearchField value={rows.query} onChange={rows.setQuery} />}
+        {state.executionHosts.kind === 'error' && (
+          <AssistantError
+            error={state.executionHosts.error}
+            retry={() => void store.loadExecutionHosts()}
+          />
+        )}
+        {state.executionHosts.kind === 'ready' && state.executionHosts.value.hosts.length === 0 && (
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'projectAssistant.noHostsPairedYet',
+              'No execution hosts paired for your account yet.'
+            )}
+          </p>
+        )}
         {state.executionHosts.kind === 'ready' && (
           <ul>
             {rows.shown.map((h) => (

@@ -21,14 +21,24 @@ export type { LookAroundShell } from './bot-look-around-shell-syntax'
 export const LOOK_AROUND_REFUSAL =
   'Looking around can only read. Suggest this as a next step instead.'
 
-/** How a read-only session is held: a look reads through the allow-list below; a reply-only run
- *  (a tidy-up, whose inputs are all in its prompt) gets no tools, hooks or Orca commands at all. */
-export type ReadOnlySessionMode = 'look-around' | 'reply-only'
+/** How a read-only session is held: a look or read-only worker reads through the allow-list below;
+ *  a reply-only run (a tidy-up, whose inputs are all in its prompt) gets no tools, hooks or Orca commands. */
+export type ReadOnlySessionMode = 'look-around' | 'read-only-worker' | 'reply-only'
 
 /** A reply-only run needs no tools at all, so every agent runs it tool-free: launches that can't
  *  turn tools off refuse every request and are stopped at their first tool call. */
 export function toolFreeSession(mode: ReadOnlySessionMode | null): boolean {
   return mode === 'reply-only'
+}
+
+export function allowsReadOnlyTools(mode: ReadOnlySessionMode): boolean {
+  switch (mode) {
+    case 'look-around':
+    case 'read-only-worker':
+      return true
+    case 'reply-only':
+      return false
+  }
 }
 
 export const REPLY_ONLY_REFUSAL = 'A tidy-up only replies: everything it needs is in its prompt.'

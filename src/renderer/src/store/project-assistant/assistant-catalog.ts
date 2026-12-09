@@ -1,17 +1,18 @@
-import { listWorkspaceProjects } from '../../../../shared/project-assistant-repositories'
 import {
   isWorkspaceAgentConversation,
   type ConversationId,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
+import { projectScopedInitialState } from './assistant-state'
 import { createProjectSubscription } from './assistant-project-subscription'
 import { createMessageReader } from './assistant-messages'
+import { createAssistantMembers } from './assistant-members'
 import { createAssistantTeamWork } from './assistant-team-work'
 import { createAssistantPlanWork } from './assistant-plan-work'
 import { createAssistantPlanVersions } from './assistant-plan-versions'
 import { createAssistantRecentSelection } from './assistant-recent-selection'
-import { readCatalogPage } from './assistant-catalog-page'
+import { listWorkspaceProjectsWithRole, readCatalogPage } from './assistant-catalog-page'
 
 export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoaded: () => void) {
   const { bridge, get, set, read } = runtime
@@ -26,7 +27,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
         readCatalogPage({
           page,
           list: (cursor) =>
-            listWorkspaceProjects(bridge, {
+            listWorkspaceProjectsWithRole(bridge, {
               limit: 50,
               cursor,
               includeCheckout: true,
@@ -142,7 +143,14 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     )
   }
   const work = createAssistantPlanWork(runtime)
-  const teamWork = createAssistantTeamWork(runtime, work.loadPlanWork)
+  const teamWork = createAssistantTeamWork(runtime, work.loadPlanWork, () => {
+    void members.loadRoomMembersIfReady()
+  })
+  const members = createAssistantMembers(runtime, {
+    loadProjects: () => loadProjects(),
+    selectProject: (id) => selectProject(id),
+    loadReviews: () => teamWork.loadReviews()
+  })
   const { loadPlanVersions, readPlanVersion, loadPlanVersion } =
     createAssistantPlanVersions(runtime)
   const loadPlans = (more = false) => {
@@ -192,7 +200,10 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadMessages,
     loadMemoryStatus,
     loadExecutionHosts: teamWork.loadExecutionHosts,
-    loadReviews: teamWork.loadReviews
+    loadReviews: teamWork.loadReviews,
+    loadProjectMembers: members.loadProjectMembersIfReady,
+    loadProjectInvitations: members.loadProjectInvitationsIfReady,
+    loadRoomMembers: members.loadRoomMembersIfReady
   })
   const resumeProject = async () => {
     if (!get().projectId) {
@@ -213,34 +224,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     set({
       projectId,
       selectedProject,
-      conversationId: null,
-      activeTab: 'chat',
-      conversations: { kind: 'idle' },
-      messages: { kind: 'idle' },
-      messageHistory: 'latest',
-      context: { kind: 'idle' },
-      memoryStatus: { kind: 'idle' },
-      contextHistory: { kind: 'idle' },
-      proposals: { kind: 'idle' },
-      plans: { kind: 'idle' },
-      planVersions: { kind: 'idle' },
-      planWork: { kind: 'idle' },
-      contributionReview: { kind: 'idle' },
-      workEvidence: { kind: 'idle' },
-      reviewMessages: { kind: 'idle' },
-      contributionHistory: { kind: 'idle' },
-      executionHosts: { kind: 'idle' },
-      planExecution: { kind: 'idle' },
-      planVersion: { kind: 'idle' },
-      planSelection: null,
-      openInspection: null,
-      inspectionDrafts: {},
-      source: { kind: 'idle' },
-      snapshot: { kind: 'idle' },
-      turn: null,
-      pending: null,
-      actionError: null,
-      subscriptionError: null
+      ...projectScopedInitialState()
     })
     if (!selectedProject) {
       const current = runtime.capture()
@@ -267,6 +251,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       activeTab: 'chat',
       openInspection: null,
       messages: { kind: 'idle' },
+      roomMembers: { kind: 'idle' },
       messageHistory: 'latest',
       turn: null,
       pending: null,
@@ -285,6 +270,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadPlanVersions,
     ...work,
     ...teamWork,
+    ...members,
     loadPlanVersion,
     refreshProject,
     resumeProject,

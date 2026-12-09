@@ -11,11 +11,12 @@ import { AssistantWorkspaceHeader } from './AssistantWorkspaces'
 import { AssistantChat } from './AssistantChat'
 import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
-import { MemberInput } from './TeamMembership'
-import { teamWorkLabel as teamLabel } from './team-work-labels'
+import { RoomAccessPanel } from './RoomAccessPanel'
+import { WorkspaceMembershipSection } from './ProjectMembersPanel'
 import { HostPairing } from './PlanExecution'
 import { AssistantPlans } from './AssistantPlans'
 import { AssistantError } from './AssistantFeedback'
+import { canManageProjectMembers, resolveProjectRole } from './project-member-roles'
 
 const WorkspaceRepositories = lazy(() => import('./WorkspaceRepositories'))
 
@@ -48,10 +49,9 @@ export function WorkspaceContent({
   if (!project) {
     return null
   }
-  const owner =
-    state.session.kind === 'ready' &&
-    state.session.value.kind === 'signed-in' &&
-    project.owner === state.session.value.subject
+  const role = resolveProjectRole(project, state)
+  const owner = role === 'owner'
+  const canManageMembers = canManageProjectMembers(role)
   const readOnly = project.status === 'archived'
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -87,13 +87,12 @@ export function WorkspaceContent({
             store={store}
             busy={state.pending !== null}
             owner={owner}
+            role={role}
           />
-          {owner && !readOnly && <HostPairing state={state} store={store} />}
-          {owner && !readOnly && state.conversationId && (
-            <details>
-              <summary>{teamLabel('roomMembers')}</summary>
-              <MemberInput disabled={state.pending !== null} submit={store.shareRoom} />
-            </details>
+          {!readOnly && <HostPairing state={state} store={store} />}
+          <WorkspaceMembershipSection state={state} store={store} readOnly={readOnly} />
+          {canManageMembers && state.conversationId && role && (
+            <RoomAccessPanel state={state} store={store} readOnly={readOnly} viewerRole={role} />
           )}
         </>
       )}
@@ -185,10 +184,11 @@ export function WorkspaceContent({
             <div className="h-full overflow-y-auto scrollbar-sleek">
               <Suspense>
                 <WorkspaceRepositories
+                  key={`${project.id}:${state.session.value.subject}`}
                   project={project}
                   subject={state.session.value.subject}
                   store={store}
-                  editable={owner && !readOnly}
+                  editable={canManageMembers && !readOnly}
                   busy={state.pending !== null}
                 />
               </Suspense>

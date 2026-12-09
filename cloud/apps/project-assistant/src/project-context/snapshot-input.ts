@@ -6,11 +6,17 @@ import {
   type MemoryRecall,
   type Message,
   type ModelInput,
-  type PlanVersion
+  type PlanVersion,
+  type WorkspaceRepositoryItem
 } from '@orca-cloud/project-assistant-contract'
 import { CLOUD_CREDENTIAL_RULES } from '../cloud-secrets/credential-instructions.js'
 import { authorMessage } from '../conversation-agent/model-request.js'
 import type { ConversationCheckpoint } from '../conversation-history/checkpoint-contract.js'
+
+export type SnapshotRepositoryItem = Pick<
+  WorkspaceRepositoryItem,
+  'repositoryId' | 'name' | 'description' | 'defaultBranch' | 'roleHint'
+>
 
 export const CONTEXT_TEMPLATE_VERSION = 'project-context-input-v3'
 export const CONTINUATION_TEMPLATE_VERSION = 'project-context-input-v4'
@@ -23,6 +29,7 @@ const WORKSPACE_AGENT_RULES =
 export function snapshotInput(input: {
   projectName: string
   context: ContextVersion
+  repositoryItems?: readonly SnapshotRepositoryItem[]
   memory: MemoryRecall
   history: Message[]
   currentMessage: Message
@@ -34,6 +41,16 @@ export function snapshotInput(input: {
   secretInteractions?: boolean
   checkpoint?: ConversationCheckpoint | null
 }): ModelInput {
+  const repositories =
+    input.repositoryItems && input.repositoryItems.length > 0
+      ? input.repositoryItems.map((item) => ({
+          repositoryId: item.repositoryId,
+          name: item.name,
+          description: item.description,
+          ...(item.defaultBranch !== undefined ? { defaultBranch: item.defaultBranch } : {}),
+          ...(item.roleHint !== undefined ? { roleHint: item.roleHint } : {})
+        }))
+      : undefined
   return ModelInputSchema.parse({
     provider: 'anthropic',
     model: input.model,
@@ -56,6 +73,7 @@ export function snapshotInput(input: {
           kind: 'project-data',
           projectName: input.projectName,
           context: input.context,
+          ...(repositories ? { repositories } : {}),
           historicalPlan:
             input.plan === null
               ? null
