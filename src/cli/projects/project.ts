@@ -106,7 +106,10 @@ function resolveSetupPathArgument(
 export const PROJECT_HANDLERS: Record<string, CommandHandler> = {
   'project worker': async ({ flags, cwd }) => {
     const { runProjectWorker } = await import('../project-worker.js')
-    await runProjectWorker(cwd, flags.has('force'))
+    await runProjectWorker(cwd, flags.has('force'), {
+      repoFlag: getOptionalStringFlag(flags, 'repo'),
+      repoMapFile: getOptionalStringFlag(flags, 'repo-map')
+    })
   },
   'project execute': async ({ flags, cwd }) => {
     const { runProjectExecutionAgent } = await import('../project-execution-agent.js')

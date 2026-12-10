@@ -57,7 +57,9 @@ export const PersistedRepoBindingSchema = lazyZodSchema(() =>
       defaultBranch: z.string().min(1).max(200).optional(),
       description: z.string().max(1000).optional(),
       createdBySync: z.boolean().optional(),
-      explicitlyUnbound: z.boolean().optional()
+      explicitlyUnbound: z.boolean().optional(),
+      confirmedByUser: z.boolean().optional(),
+      hooksTrusted: z.boolean().optional()
     })
     .strict()
 )

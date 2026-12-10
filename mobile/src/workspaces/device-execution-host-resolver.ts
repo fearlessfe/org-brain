@@ -4,7 +4,10 @@ import type {
   ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
-import { PAIRING_WORKSPACE_EXECUTION_HOST_METHOD } from '../../../src/shared/remote-runtime/pairing/workspace-execution-host-contract'
+import {
+  PAIRING_WORKSPACE_DISPATCH_TARGET_METHOD,
+  PAIRING_WORKSPACE_EXECUTION_HOST_METHOD
+} from '../../../src/shared/remote-runtime/pairing/workspace-execution-host-contract'
 import type { Translate } from '../i18n/mobile-i18n'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../transport/rpc/rpc-operation-result-reader'
@@ -39,6 +42,37 @@ const workspaceExecutionHost = bindDeferredRpcOperation(
     read: rpcResultVariant('workspace-execution-host', workspaceExecutionHostResultSchema)
   })
 )
+
+const workspaceDispatchTargetSchema = z.object({
+  dispatchId: z.string().uuid(),
+  worktreeId: z.string().min(1).max(512),
+  sessionId: z.string().min(1).max(256).nullable(),
+  branchName: z.string().max(256).nullable(),
+  worktreeName: z.string().min(1).max(256),
+  action: z.enum(['inspect', 'modify'])
+})
+
+const workspaceDispatchTargetResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('desktop-signed-out') }),
+  z.object({ status: z.literal('subject-mismatch') }),
+  z.object({ status: z.literal('unavailable'), reason: z.string().max(256).optional() }),
+  z.object({
+    status: z.literal('ready'),
+    target: workspaceDispatchTargetSchema.nullable()
+  })
+])
+
+const workspaceDispatchTarget = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'pairing.workspace-dispatch-target',
+    method: PAIRING_WORKSPACE_DISPATCH_TARGET_METHOD,
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('workspace-dispatch-target', workspaceDispatchTargetResultSchema)
+  })
+)
+
+export type DeviceWorkspaceDispatchTarget = z.infer<typeof workspaceDispatchTargetSchema>
 
 export class WorkspaceDeviceAccountError extends Error {
   readonly code: 'desktop-signed-out' | 'subject-mismatch'
@@ -146,4 +180,32 @@ export async function resolveDeviceExecutionHosts({
       return matched ? [matched] : []
     }
   }
+}
+
+export async function resolveDeviceWorkspaceDispatchTarget({
+  client,
+  projectId,
+  dispatchId,
+  expectedSubject,
+  apiOrigin
+}: {
+  client: UnvalidatedRpcRequestPort
+  projectId: ProjectId
+  dispatchId: string
+  expectedSubject: string
+  apiOrigin?: string
+}): Promise<DeviceWorkspaceDispatchTarget | null> {
+  if (!expectedSubject || !apiOrigin) {
+    return null
+  }
+  const reply = await workspaceDispatchTarget.request(
+    client,
+    { apiOrigin, projectId, dispatchId, expectedSubject },
+    { failWhenDisconnected: true }
+  )
+  if (!reply.ok) {
+    return null
+  }
+  const parsed = workspaceDispatchTarget.interpret(reply)
+  return parsed.status === 'ready' ? parsed.target : null
 }

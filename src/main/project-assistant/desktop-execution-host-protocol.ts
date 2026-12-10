@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { LegacyExecutionAgents } from '@orca-cloud/project-assistant-contract'
+import type { LocalDispatchHostController } from '../../shared/project-assistant-host'
 import { resolveExecutableCommandAsync } from '../../shared/shell/command-resolution/node-cli-command-async-resolution'
 import {
   classifyDesktopHostResponse,
@@ -52,6 +53,8 @@ export type ActiveHostEntry = {
   timer: ReturnType<typeof setTimeout> | null
   protocolTier: 0 | 1 | 2
   activeRun: ActiveDesktopWorkerRun | null
+  localDispatchController: LocalDispatchHostController | null
+  liveDispatchCount: number
   startupReconciled: boolean
   pendingStoppedRunIds: Set<string>
   unstoppedOrphanRunIds: Set<string>
@@ -118,6 +121,8 @@ export function createActiveHostEntry(projectId: string): ActiveHostEntry {
     timer: null,
     protocolTier: 0,
     activeRun: null,
+    localDispatchController: null,
+    liveDispatchCount: 0,
     startupReconciled: false,
     pendingStoppedRunIds: new Set(),
     unstoppedOrphanRunIds: new Set(),
@@ -137,9 +142,18 @@ export async function stopActiveHostEntry(
     entry.timer = null
   }
   entry.controller.abort()
+  const v2Controller = entry.localDispatchController
+  let v2Stopped = true
+  if (v2Controller) {
+    v2Controller.dispose()
+    v2Stopped = await v2Controller.stopAll(message ?? 'Execution host stopped').catch(() => false)
+    if (entry.localDispatchController === v2Controller) {
+      entry.localDispatchController = null
+    }
+  }
   const active = entry.activeRun
   if (!active) {
-    return true
+    return v2Stopped
   }
   try {
     await active.stop(message)
@@ -149,7 +163,7 @@ export async function stopActiveHostEntry(
   if (entry.activeRun === active) {
     entry.activeRun = null
   }
-  return true
+  return v2Stopped
 }
 
 export async function acquireOrPairHostCredential(input: {
@@ -208,6 +222,7 @@ export function buildPollBody(input: {
   readyRepositoryIds: string[]
   protocolTier: 0 | 1 | 2
   activeRunIds?: readonly string[]
+  dispatchProtocolV2?: boolean
 }): Record<string, unknown> {
   const checkedAt = new Date().toISOString()
   const hasReadyRepo = input.readyRepositoryIds.length > 0
@@ -225,7 +240,7 @@ export function buildPollBody(input: {
           checkedAt,
           ...(hasReadyRepo ? { rework: true } : {}),
           hostKind: 'desktop' as const,
-          dispatchProtocolV2: false,
+          dispatchProtocolV2: Boolean(input.dispatchProtocolV2),
           readyRepositoryIds: input.readyRepositoryIds.slice(0, 100)
         }
       : input.protocolTier === 1

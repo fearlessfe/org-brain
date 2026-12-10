@@ -1,10 +1,13 @@
 import { z } from 'zod'
 
 import {
+  ConversationIdSchema,
   PlanIdSchema,
   ProjectIdSchema,
   RequestIdSchema,
+  SubjectSchema,
   TimestampSchema,
+  TurnIdSchema,
   VersionSchema
 } from './identity.js'
 
@@ -112,7 +115,12 @@ export const ProjectExecutionOperations = {
       .object({ projectId: ProjectIdSchema, label: z.string().trim().min(1).max(128) })
       .strict(),
     output: z
-      .object({ hostId: id, token: z.string().regex(/^[a-f0-9]{64}$/), endpoint: z.string() })
+      .object({
+        hostId: id,
+        projectId: ProjectIdSchema.optional(),
+        token: z.string().regex(/^[a-f0-9]{64}$/),
+        endpoint: z.string()
+      })
       .strict()
   },
   revokeExecutionHost: {
@@ -246,10 +254,10 @@ function parseStageLines(directives: string[], host?: string) {
   for (const line of directives) {
     const directive = /^@(codex|kimi|agy)\b\s*(.*)$/i.exec(line)
     if (directive) {
-      stages.push({
-        agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),
-        instruction: directive[2] ?? ''
-      })
+    stages.push({
+      agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),
+      instruction: directive[2] ?? ''
+    })
     } else {
       const previous = stages.at(-1)
       if (!previous) return null
@@ -258,3 +266,278 @@ function parseStageLines(directives: string[], host?: string) {
   }
   return { host, stages }
 }
+
+export const LOCAL_DISPATCH_HEADER = 'X-Orca-Local-Dispatch'
+
+export const LocalDispatchIdSchema = z.string().uuid()
+export type LocalDispatchId = z.infer<typeof LocalDispatchIdSchema>
+
+export const LocalDispatchAttemptIdSchema = z.string().uuid()
+export type LocalDispatchAttemptId = z.infer<typeof LocalDispatchAttemptIdSchema>
+
+export const LocalExecutionModeSchema = z.enum(['inspect-only', 'propose-modify'])
+export type LocalExecutionMode = z.infer<typeof LocalExecutionModeSchema>
+
+export const LocalExecutionPreferredAgentSchema = z.enum(['auto', 'codex', 'claude', 'kimi', 'pi'])
+export type LocalExecutionPreferredAgent = z.infer<typeof LocalExecutionPreferredAgentSchema>
+
+export const LocalExecutionGrantSchema = z
+  .object({
+    hostId: z.string().uuid(),
+    preferredAgent: LocalExecutionPreferredAgentSchema.default('auto'),
+    mode: LocalExecutionModeSchema.default('inspect-only'),
+    allowedRepositoryIds: z.array(z.string().uuid()).max(20).optional(),
+    includeSharedRoomContext: z.boolean().optional()
+  })
+  .strict()
+export type LocalExecutionGrant = z.infer<typeof LocalExecutionGrantSchema>
+
+export const LocalDispatchActionSchema = z.enum(['inspect', 'modify'])
+export type LocalDispatchAction = z.infer<typeof LocalDispatchActionSchema>
+
+export const LocalDispatchExecutionPolicySchema = z.enum(['read-only', 'workspace-write'])
+export type LocalDispatchExecutionPolicy = z.infer<typeof LocalDispatchExecutionPolicySchema>
+
+export const LocalDispatchGitDeliverySchema = z.enum(['local-worktree-only'])
+export type LocalDispatchGitDelivery = z.infer<typeof LocalDispatchGitDeliverySchema>
+
+export const LocalDispatchResultVisibilitySchema = z.enum(['requester-only', 'shared-room'])
+export type LocalDispatchResultVisibility = z.infer<typeof LocalDispatchResultVisibilitySchema>
+
+export const LocalDispatchStatusSchema = z.enum([
+  'awaiting-confirmation',
+  'queued',
+  'claimed',
+  'starting',
+  'running',
+  'awaiting-approval',
+  'awaiting-input',
+  'recovery-pending',
+  'revoking',
+  'cancelling',
+  'completed',
+  'failed',
+  'cancelled',
+  'revoked'
+])
+export type LocalDispatchStatus = z.infer<typeof LocalDispatchStatusSchema>
+
+export const ProposalHashSchema = z.string().regex(/^[0-9a-f]{64}$/)
+export type ProposalHash = z.infer<typeof ProposalHashSchema>
+
+export const RepositoryIdentityBindingSchema = z
+  .object({
+    repositoryId: z.string().uuid(),
+    canonicalCloneKey: z.string().min(1).max(8192),
+    repositoryName: z.string().trim().min(1).max(120),
+    projectRevision: z.number().int().positive()
+  })
+  .strict()
+export type RepositoryIdentityBinding = z.infer<typeof RepositoryIdentityBindingSchema>
+
+export const LocalDispatchDiffStatsSchema = z
+  .object({
+    filesChanged: z.number().int().nonnegative().max(100_000),
+    insertions: z.number().int().nonnegative().max(10_000_000),
+    deletions: z.number().int().nonnegative().max(10_000_000)
+  })
+  .strict()
+export type LocalDispatchDiffStats = z.infer<typeof LocalDispatchDiffStatsSchema>
+
+export const LocalDispatchRevocationInfoSchema = z
+  .object({
+    code: z.enum([
+      'forbidden',
+      'host-revoked',
+      'room-access-revoked',
+      'project-archived',
+      'run-revoked',
+      'cancelled'
+    ]),
+    stopConfirmed: z.boolean()
+  })
+  .strict()
+export type LocalDispatchRevocationInfo = z.infer<typeof LocalDispatchRevocationInfoSchema>
+
+export const LocalDispatchToolInputSchema = z
+  .object({
+    action: LocalDispatchActionSchema,
+    repositoryIds: z.array(z.string().uuid()).min(1).max(1),
+    taskTitle: z.string().trim().min(1).max(200),
+    taskPrompt: z.string().trim().min(1).max(16_000),
+    compoundModifyAfterInspect: z.boolean().optional(),
+    hostId: z.string().uuid().optional()
+  })
+  .strict()
+export type LocalDispatchToolInput = z.infer<typeof LocalDispatchToolInputSchema>
+
+export const LocalDispatchToolResultSchema = z
+  .object({
+    kind: z.literal('local-dispatch-receipt'),
+    dispatchId: LocalDispatchIdSchema,
+    action: LocalDispatchActionSchema,
+    executionPolicy: LocalDispatchExecutionPolicySchema,
+    status: z.enum(['awaiting-confirmation', 'queued']),
+    proposalHash: ProposalHashSchema,
+    repositoryId: z.string().uuid(),
+    resultVisibility: LocalDispatchResultVisibilitySchema
+  })
+  .strict()
+export type LocalDispatchToolResult = z.infer<typeof LocalDispatchToolResultSchema>
+
+export const LocalDispatchPartRefSchema = z
+  .object({
+    dispatchId: LocalDispatchIdSchema
+  })
+  .strict()
+export type LocalDispatchPartRef = z.infer<typeof LocalDispatchPartRefSchema>
+
+export const LocalDispatchRecordSchema = z
+  .object({
+    id: LocalDispatchIdSchema,
+    projectId: ProjectIdSchema,
+    conversationId: ConversationIdSchema,
+    turnId: TurnIdSchema.nullable(),
+    requestedBy: SubjectSchema,
+    confirmedBy: SubjectSchema.nullable(),
+    sharedBy: SubjectSchema.nullable(),
+    hostId: z.string().uuid(),
+    hostLabel: z.string().max(200).nullable(),
+    action: LocalDispatchActionSchema,
+    executionPolicy: LocalDispatchExecutionPolicySchema,
+    preferredAgent: LocalExecutionPreferredAgentSchema,
+    resolvedAgent: ExecutionAgentSchema.nullable(),
+    repositoryIds: z.array(z.string().uuid()).min(1).max(1),
+    repositories: z.array(RepositoryIdentityBindingSchema).min(1).max(1),
+    taskTitle: z.string().min(1).max(200),
+    taskPrompt: z.string().max(16_000).nullable(),
+    usesSharedRoomContext: z.boolean(),
+    compoundModifyAfterInspect: z.boolean(),
+    inspectSourceDispatchId: LocalDispatchIdSchema.nullable(),
+    followUpModifyDispatchId: LocalDispatchIdSchema.nullable(),
+    gitDelivery: LocalDispatchGitDeliverySchema,
+    resultVisibility: LocalDispatchResultVisibilitySchema,
+    proposalHash: ProposalHashSchema,
+    status: LocalDispatchStatusSchema,
+    activeAttemptNumber: z.number().int().nonnegative(),
+    activeAttemptId: LocalDispatchAttemptIdSchema.nullable(),
+    claimEpoch: z.number().int().nonnegative(),
+    branchName: z.string().max(256).nullable(),
+    worktreeName: z.string().max(256).nullable(),
+    stageLabel: z.string().max(240).nullable(),
+    summaryText: z.string().max(16_000).nullable(),
+    resultDigest: ProposalHashSchema.nullable(),
+    summaryRedactedForRoom: z.boolean(),
+    diffStats: LocalDispatchDiffStatsSchema.nullable(),
+    errorMessage: z.string().max(1000).nullable(),
+    revocation: LocalDispatchRevocationInfoSchema.nullable(),
+    createdAt: z.string().min(1),
+    updatedAt: z.string().min(1)
+  })
+  .strict()
+export type LocalDispatchRecord = z.infer<typeof LocalDispatchRecordSchema>
+
+export const LocalDispatchOperations = {
+  listConversationLocalDispatches: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        conversationId: ConversationIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        projectId: ProjectIdSchema,
+        conversationId: ConversationIdSchema,
+        items: z.array(LocalDispatchRecordSchema).max(200)
+      })
+      .strict()
+  },
+  getLocalDispatch: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        dispatchId: LocalDispatchIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  },
+  confirmLocalDispatch: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        dispatchId: LocalDispatchIdSchema,
+        expectedProposalHash: ProposalHashSchema,
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  },
+  cancelLocalDispatch: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        dispatchId: LocalDispatchIdSchema,
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  },
+  retryLocalDispatch: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        dispatchId: LocalDispatchIdSchema,
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  },
+  shareLocalDispatchResult: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        dispatchId: LocalDispatchIdSchema,
+        expectedResultDigest: ProposalHashSchema,
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  },
+  proposeFollowUpModifyDispatch: {
+    input: z
+      .object({
+        projectId: ProjectIdSchema,
+        inspectDispatchId: LocalDispatchIdSchema,
+        taskTitle: z.string().trim().min(1).max(200).optional(),
+        taskPrompt: z.string().trim().min(1).max(16_000).optional(),
+        requestId: RequestIdSchema
+      })
+      .strict(),
+    output: z
+      .object({
+        dispatch: LocalDispatchRecordSchema
+      })
+      .strict()
+  }
+} as const

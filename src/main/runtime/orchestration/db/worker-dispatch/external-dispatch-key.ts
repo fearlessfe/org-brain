@@ -40,6 +40,22 @@ export function isExternalDispatchKeyUniqueViolation(error: unknown): boolean {
   )
 }
 
+/** Newest-first dispatch ids whose external key starts with `prefix` — index-bounded, for sweeping an executor's own workers. */
+export function listWorkerDispatchIdsByExternalKeyPrefix(
+  db: OrchestrationDb,
+  prefix: string
+): string[] {
+  const upper = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)
+  return db.db
+    .prepare(
+      `SELECT dispatch_id FROM worker_dispatches
+        WHERE external_dispatch_key >= ? AND external_dispatch_key < ?
+        ORDER BY rowid DESC`
+    )
+    .all(prefix, upper)
+    .map((row) => String(row.dispatch_id))
+}
+
 export function insertStartingWorkerDispatchRow(
   db: OrchestrationDb,
   params: {

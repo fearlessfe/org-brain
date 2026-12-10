@@ -13,8 +13,14 @@ import {
 } from '../official-memory/read-tools.js'
 import {
   CloudSecretToolResultSchema,
-  AskUserResultSchema
+  AskUserResultSchema,
+  LocalDispatchToolResultSchema
 } from '@orca-cloud/project-assistant-contract'
+import {
+  createLocalDispatchTool,
+  localDispatchToolCatalog,
+  type LocalDispatchToolSession
+} from '../project-domain/local-dispatch-model-tool.js'
 import { Agent } from '@mastra/core/agent'
 import type { CoreMessage } from '@mastra/core/llm'
 import { noopLogger } from '@mastra/core/logger'
@@ -60,6 +66,7 @@ export function modelAgent(options: {
   format: 'text' | 'structured'
   askUserTools?: ReturnType<typeof createAskUserTool>
   secretTools?: ReturnType<typeof createCloudSecretModelTools>
+  localDispatchTools?: ReturnType<typeof createLocalDispatchTool>
   repositoryTools?: ReturnType<typeof createCodeGraphTools>
   readTools?: ReturnType<typeof createTencentReadTools>
   resolveImage?: MessageImageResolver
@@ -68,12 +75,14 @@ export function modelAgent(options: {
   const executed = () => [
     ...(options.askUserTools?.executed ?? []),
     ...(options.secretTools?.executed ?? []),
+    ...(options.localDispatchTools?.executed ?? []),
     ...(options.readTools?.executed ?? []),
     ...(options.repositoryTools?.executed ?? [])
   ]
   const withTools = Boolean(
     options.askUserTools ||
     options.secretTools ||
+    options.localDispatchTools ||
     options.readTools ||
     options.repositoryTools
   )
@@ -89,12 +98,16 @@ export function modelAgent(options: {
           catalog: [
             ...(options.askUserTools ? askUserToolCatalog(input.model) : []),
             ...(options.secretTools ? cloudSecretToolCatalog(input.model) : []),
+            ...(options.localDispatchTools
+              ? localDispatchToolCatalog(input.model, options.localDispatchTools.mode)
+              : []),
             ...(options.readTools ? tencentReadToolCatalog(input.model) : []),
             ...(options.repositoryTools ? codeGraphToolCatalog(input.model) : [])
           ],
           receiptSchema: z.union([
             AskUserResultSchema,
             CloudSecretToolResultSchema,
+            LocalDispatchToolResultSchema,
             TencentReadResultSchema
           ]),
           timeoutMs: configuration.timeoutMs,
@@ -121,6 +134,7 @@ export function modelAgent(options: {
           tools: {
             ...options.askUserTools?.tools,
             ...options.secretTools?.tools,
+            ...options.localDispatchTools?.tools,
             ...options.readTools?.tools,
             ...options.repositoryTools?.tools
           }
@@ -191,6 +205,7 @@ export function createMastraModelPort(options: {
   }
   askUserSession?: () => ReturnType<UserRequests['forClaim']> | undefined
   secretSession?: () => CloudSecretToolSession | undefined
+  localDispatchSession?: () => LocalDispatchToolSession | undefined
   repositoryTools?: (signal: AbortSignal) => ReturnType<typeof createCodeGraphTools>
   readTools?: (signal: AbortSignal) => ReturnType<typeof createTencentReadTools>
   resolveImage?: MessageImageResolver
@@ -262,12 +277,19 @@ export function createMastraModelPort(options: {
         resolveImage: options.resolveImage,
         ...(options.askUserSession?.() ||
         options.secretSession?.() ||
+        options.localDispatchSession?.() ||
         options.readTools ||
         options.repositoryTools
           ? {
               tools: [
                 ...(options.askUserSession?.() ? askUserToolCatalog(configuration.model) : []),
                 ...(options.secretSession?.() ? cloudSecretToolCatalog(configuration.model) : []),
+                ...(options.localDispatchSession?.()
+                  ? localDispatchToolCatalog(
+                      configuration.model,
+                      options.localDispatchSession()?.mode
+                    )
+                  : []),
                 ...(options.readTools ? tencentReadToolCatalog(configuration.model) : []),
                 ...(options.repositoryTools ? codeGraphToolCatalog(configuration.model) : [])
               ]
@@ -295,6 +317,7 @@ export function createMastraModelPort(options: {
       const finalRequestGate = options.finalRequestGate
       const secretSession = options.secretSession?.()
       const askUserSession = options.askUserSession?.()
+      const localDispatchSession = options.localDispatchSession?.()
       const signal = AbortSignal.any([
         request.signal,
         controller.signal,
@@ -318,6 +341,9 @@ export function createMastraModelPort(options: {
           controller,
           format: 'text',
           ...(askUserSession ? { askUserTools: createAskUserTool(askUserSession, signal) } : {}),
+          ...(localDispatchSession
+            ? { localDispatchTools: createLocalDispatchTool(localDispatchSession, signal) }
+            : {}),
           ...(options.repositoryTools ? { repositoryTools: options.repositoryTools(signal) } : {}),
           ...(options.readTools ? { readTools: options.readTools(signal) } : {}),
           ...(secretSession
@@ -328,6 +354,7 @@ export function createMastraModelPort(options: {
           ...executionOptions(conversation, signal, input),
           ...(askUserSession ||
           secretSession ||
+          localDispatchSession ||
           options.readTools ||
           options.repositoryTools
             ? { maxSteps: 8 }

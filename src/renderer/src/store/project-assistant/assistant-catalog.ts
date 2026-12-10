@@ -12,6 +12,7 @@ import { createAssistantTeamWork } from './assistant-team-work'
 import { createAssistantPlanWork } from './assistant-plan-work'
 import { createAssistantPlanVersions } from './assistant-plan-versions'
 import { createAssistantRecentSelection } from './assistant-recent-selection'
+import { createAssistantLocalDispatches } from './assistant-local-dispatches'
 import { listWorkspaceProjectsWithRole, readCatalogPage } from './assistant-catalog-page'
 
 export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoaded: () => void) {
@@ -146,6 +147,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
   const teamWork = createAssistantTeamWork(runtime, work.loadPlanWork, () => {
     void members.loadRoomMembersIfReady()
   })
+  const localDispatches = createAssistantLocalDispatches(runtime)
   const members = createAssistantMembers(runtime, {
     loadProjects: () => loadProjects(),
     selectProject: (id) => selectProject(id),
@@ -188,7 +190,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       loadContext(),
       loadProposals(),
       loadPlans(),
-      loadMemoryStatus()
+      loadMemoryStatus(),
+      teamWork.loadExecutionHosts()
     ])
   }
   const watchProject = createProjectSubscription(runtime, {
@@ -203,7 +206,8 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadReviews: teamWork.loadReviews,
     loadProjectMembers: members.loadProjectMembersIfReady,
     loadProjectInvitations: members.loadProjectInvitationsIfReady,
-    loadRoomMembers: members.loadRoomMembersIfReady
+    loadRoomMembers: members.loadRoomMembersIfReady,
+    loadLocalDispatches: localDispatches.loadLocalDispatches
   })
   const resumeProject = async () => {
     if (!get().projectId) {
@@ -251,13 +255,14 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       activeTab: 'chat',
       openInspection: null,
       messages: { kind: 'idle' },
+      localDispatches: { kind: 'idle' },
       roomMembers: { kind: 'idle' },
       messageHistory: 'latest',
       turn: null,
       pending: null,
       actionError: null
     })
-    await loadMessages()
+    await Promise.all([loadMessages(), localDispatches.loadLocalDispatches()])
   }
   return {
     loadMemoryStatus,
@@ -271,6 +276,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     ...work,
     ...teamWork,
     ...members,
+    ...localDispatches,
     loadPlanVersion,
     refreshProject,
     resumeProject,

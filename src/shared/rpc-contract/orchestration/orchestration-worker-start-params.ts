@@ -45,6 +45,8 @@ export const WorkerStartParams = lazyZodSchema(() =>
       origin: OptionalString,
       /** Explicit execution policy (`read-only` or `workspace-write`) enforced by local worker start. */
       executionPolicy: z.enum(['read-only', 'workspace-write']).optional(),
+      /** Explicit opt-in required to run `executionPolicy: 'read-only'` on a dirty existing checkout or folder workspace instead of `--worktree new-detached`. */
+      allowExistingWorktreeReadOnly: z.boolean().optional(),
       /** Standalone idempotency/dedupe key for external dispatchers (never reused as bot `origin`). */
       externalDispatchKey: z
         .string()

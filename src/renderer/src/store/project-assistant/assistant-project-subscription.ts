@@ -15,6 +15,7 @@ type ProjectRefreshers = {
   loadProjectMembers?: () => Promise<void>
   loadProjectInvitations?: () => Promise<void>
   loadRoomMembers?: () => Promise<void>
+  loadLocalDispatches?: () => Promise<void>
 }
 export function createProjectSubscription(
   runtime: AssistantRuntime,
@@ -65,7 +66,9 @@ export function createProjectSubscription(
             changes.has('plan') && refreshers.loadPlans(),
             changes.has('conversation') && refreshers.loadConversations(),
             changes.has('conversation') && refreshers.loadRoomMembers?.(),
+            changes.has('conversation') && refreshers.loadLocalDispatches?.(),
             changes.has('turn') && refreshers.loadMessages(),
+            changes.has('turn') && refreshers.loadLocalDispatches?.(),
             changes.has('turn') && refreshers.loadMemoryStatus()
           ])
           if (current() && key) {
@@ -96,7 +99,8 @@ export function createProjectSubscription(
         refreshers.loadReviews(),
         refreshers.loadProjectMembers?.(),
         refreshers.loadProjectInvitations?.(),
-        refreshers.loadRoomMembers?.()
+        refreshers.loadRoomMembers?.(),
+        refreshers.loadLocalDispatches?.()
       ])
     }
     const result = await safely(() =>

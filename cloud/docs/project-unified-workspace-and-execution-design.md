@@ -512,7 +512,7 @@ export const LocalExecutionGrantSchema = z
 
 ---
 
-## 8. 实现状态与评审记录（Phase 1 / Phase 2，2026-12-09）
+## 8. 实现状态与评审记录（Phase 1 / Phase 2 / Phase 3a / Phase 3b，2026-12-09）
 
 ### 8.1 已落地且与设计一致的部分
 
@@ -531,25 +531,58 @@ export const LocalExecutionGrantSchema = z
 - `WorkerStartParams.executionPolicy`、`externalDispatchKey` 与 Orchestration schema v56（部分唯一索引）已实现；旧版本可打开 v56 数据库。
 - 重复 `externalDispatchKey` 在创建 Worktree 前即以 `request_mismatch`（携带已存在的 dispatch ID）拒绝，运行时**不自动接管**；接管/对账由 Host 本地账本负责，失败尝试的 key 不复用，重试必须使用新的 `attemptId`。
 - `read-only` 当前拒绝：`--on`（远端）、`--terminal`、非 claude/codex Agent、回落为终端会话，以及 `externalDispatchKey` + `--on`；强制 `setup: 'skip'`、Ask 权限、无 MCP/skills/项目 env 与 secrets；重试与 `send` 跟进继承只读策略。
-- **尚未实现**：基于 `HEAD` 的 `--detach` 干净临时 Worktree（`new-child` 目前创建带分支的 Worktree），以及对已有 Worktree 的只读运行限制——Phase 3a 需补齐。
+- **已补齐（Phase 3a）**：新增 `worktree: 'new-detached'`（`git worktree add --detach <path> <base|HEAD>`，零新分支、零主检出污染），停止/释放/启动失败时自动清理该临时 Worktree；对既有脏 Worktree 或非 Git 文件夹工作区默认拒绝 `executionPolicy: 'read-only'`（除非显式声明 `allowExistingWorktreeReadOnly: true`）。
 
 ### 8.3 Legacy run 撤销的“已撤销 / 已确认停止”区分
 
-<!-- REVOCATION-ACK -->
+`040-member-execution-hosts.sql` 在 `project_assistant.execution_runs` 与 `project_assistant.room_cli_stages` 上同时记录两组正交时间戳，严格区分“云端已撤销”与“本地执行器已确认停止”：
 
-### 8.4 遗留项（进入 Phase 3a 前需决策或补齐）
+1. **云端事务内立即撤销（`revoked_at` + `revocation_reason`）**：
+   - 项目成员移除、私有房间访问撤销、项目归档、执行主机吊销与发起人取消/退休 Turn 五类触发源在同一数据库事务内调用 `revoke_active_executions(...)` / `retire_room_cli_stages()`：
+     - 立即将 `context_digest` / `digest` 转移到 `revoked_context_digest` / `revoked_digest` 并置空，使 `execution-context-mcp` 后续读取实时返回具名 `403`/`409` 错误；
+     - 若任务仍处 `queued`（从未被主机认领），直接设置 `revocation_stopped_at = clock_timestamp()`（`stopConfirmed: true`）；
+     - 若任务已进入 `claimed` / `running`，`revocation_stopped_at` 保持 `NULL`（`stopConfirmed: false`），并通过 `pg_notify('orca_execution_revocation', ...)` 唤醒长轮询。
+2. **轮询投递、`activeRunIds` 重发与 30s 离线超时收敛**：
+   - `poll` 响应通过 `abortRunIds` 与 `revokedRuns: [{ runId, code }]` 下发未确认撤销记录（`revocation_stopped_at IS NULL`），并绝不将“未出现在 `activeRunIds` 中”视为本地已停止的证明。
+   - 超过 30 秒仍未收到主机确认时，`convergeTimedOutRevokedRuns` 将云端任务状态收敛为终态（`phase = 'failed', verdict = 'exited'` / `phase = 'revoked'`），但**不写入 `revocation_stopped_at`**，保持 `stopConfirmed: false`；只要主机仍在 `activeRunIds` 中上报该任务，云端会继续重发撤销指令。
+3. **受限 Stop-Ack 通道与本地进程树确认**：
+   - 桌面内置 Host 与 `src/cli/project-worker.ts` 仅在确认本地子进程组（含崩溃重启后的 `process.json` 孤儿进程树）完全退出后，才调用 `{ kind: 'fail', runId, evidence: 'Stopped locally after revocation: <code>' }`。
+   - 服务端 `execution-host-protocol.ts` 在主机/成员/归档门禁前单独放行匹配 `id = $1 AND host_id = $2 AND revoked_at IS NOT NULL` 的受限 stop-ack（即使主机刚被吊销，仍允许其为名下已撤销任务补交最后一次停止确认，主机关停阶段限时 5s best-effort），写入 `revocation_stopped_at` 并将 `stopConfirmed` 置为 `true`。
+4. **契约与 UI 呈现**：
+   - `getPlanExecution` 在显式传入 `includeRevocation: true` 时返回 `revocation: { code, stopConfirmed }`；桌面端 `PlanExecution.tsx` 与移动端 `WorkspaceTask.tsx` 在 `stopConfirmed === false` 时显示告警态 *“Revoked — waiting for local stop”*，收到本地 stop-ack 后切换为静默态 *“Stopped after revocation”*，严格遵循不夸大声明（No Overclaiming）原则。
 
-| 项 | 现状 | 建议 |
+### 8.4 Phase 1 / Phase 2 评审遗留项处理进展
+
+| 项 | 处理状态 | 当前实现说明 |
 | --- | --- | --- |
-| 主机吊销后自动重新配对 | 轮询收到 404/非瞬时 409 视为吊销并删除凭据，下次同步/手机查询会静默注册新 Host，用户自行吊销的机器会“复活” | 本地记录吊销墓碑，需在桌面端显式重新启用 |
-| 仓库就绪的逐仓确认 | 同步可按 `canonicalCloneKey` 自动绑定已有本地 `Repo` 并直接标记 ready；无 `origin` 的仓库与 folder 绑定即 ready | Phase 3a 写模式前补“首次绑定/clone 成员确认” |
-| `cloud-managed` hooks 信任 | 新建 Project 配置为空，但复用的 `Repo` 上已有 hooks 在建 Worktree 时仍会生效 | Phase 3a 前补逐仓一次性授权（§4.5.3） |
-| 多仓项目的 legacy job | legacy job 不带仓库 ID，固定在第一个 ready 仓库运行 | 由 Phase 3a `repositoryId` 派发解决 |
-| 关联已有 Project 的预览 | 展示额外成员、secrets、MCP、hooks，但未展示环境变量 | 主进程补充 env 声明 |
-| 邀请默认房间 | 接口支持 `conversationIds`，UI 未提供；房间在邀请创建时校验、接受时不重验 | UI 补齐，接受时重验房间可见性 |
-| `shareProjectRoom` / `grantRoomMember` | 可不经邀请直接把新人加为项目成员，且 `maintainer` 现在也能用 | 收敛到邀请流程或限定 `owner` |
-| 成员邮箱可见性 | 仅 `owner` 可见成员邮箱，而 `maintainer` 负责邀请 | 产品决策 |
-| Checkpoint 校验使用实时仓库列表 | 仓库编辑或新旧节点混部时，进行中的快照校验可能报 `invalid-input` | 快照内固化仓库列表或升级模板版本 |
-| SQL 规范化与 WHATWG URL 的边角差异 | 不处理数字 IPv4 与完整 UTS46，经旧节点编辑此类 URL 会被视为删+增 | 接受；或在新节点拒绝此类 URL |
-| 新增 `ErrorCodeSchema` 枚举 | 解析严格枚举的旧客户端可能失败 | 确认旧客户端对未知错误码的容错 |
-| 本地化 | 新增 `projectAssistant.*` 文案仅在 `en.json`，移动端文案未入 locale | 走常规翻译流程 |
+| 主机吊销后自动重新配对 | **已解决** | 收到 `403` / `host-revoked` / `forbidden` / `project-archived` 等显式撤销响应时写入本地加密吊销墓碑（跨重启保留），阻止 `ensureHostForProject` 与手机配对 RPC 静默重注册；仅在桌面端点击 *Re-enable desktop host*（`reenableHost`）时清除墓碑重新配对。 |
+| 仓库就绪的逐仓确认 | **已解决** | `cloud-managed` 模式下自动按 `canonicalCloneKey` 匹配到的本地 `Repo` 初始状态为 `pending-confirmation`（不进入 `readyRepositoryIds`），须经成员在桌面端显式确认（`confirmRepository` 或主动绑定/克隆）后才标记 `ready`。 |
+| `cloud-managed` hooks 信任 | **已解决** | 本地绑定记录持久化 `hooksTrusted`（默认 `false`）；未显式点击 *Trust setup hooks* 授权前，云端派发的本地写模式 Worktree 默认跳过仓库 setup hooks（`setup: 'skip'`）。 |
+| 多仓项目的 legacy job | **由 Phase 3a 接替** | legacy job 不带仓库 ID，固定在第一个 ready 仓库运行；Phase 3a 统一按稳定 `repositoryId` 派发。 |
+| 关联已有 Project 的预览 | **已解决** | `ExistingLocalProjectLinkPreview` 单独拆分并展示 `envVarNames`（`ProjectConfig.envVars`），与 `secretNames`、`mcpServerNames`、`hookRepos` 分列核对。 |
+| 邀请默认房间 | **已解决** | `ProjectInvitationsPanel.tsx` 支持创建邀请时勾选默认加入的非 General 房间并在列表展示房间数；`acceptProjectInvitation` 对 `owner` 与 `maintainer` 统一通过 `visible_room_members` 重验房间可见性。 |
+| `shareProjectRoom` / `grantRoomMember` | **已解决** | `maintainer` 调用 `grantRoomMember` 强制要求目标已是项目 `active` 成员（禁止绕过邀请拉新人或复活已移除成员），直接拉人兼容路径仅限 `owner`。 |
+| 成员邮箱可见性 | **已解决** | `listProjectMembers` 与 `listProjectRoomMembers` 的 `memberLabels` 对 `owner` 与负责邀请管理的 `maintainer` 开放邮箱显示，普通 `member` 仍脱敏隐藏。 |
+| Checkpoint 校验使用实时仓库列表 | **已解决** | `verifyCheckpointSnapshot` 校验快照创建时固化在 `project-data` 中的 `repositories` 列表而非实时查询可变 `projects.repository_items`，消除并发改仓或混部期间的 `invalid-input` 误败。 |
+| SQL 规范化与 WHATWG URL 的边角差异 | **已接受并收窄** | 写入侧 `GitRepositorySchema` 已限制标准 `https://`（无 userinfo）与 `ssh://git@...`，SQL 与 TS 共享规范化测试向量；非标准数字 IPv4 等仅在旧节点直写时按删+增对账。 |
+| 新增 `ErrorCodeSchema` 枚举 | **已解决** | HTTP 错误响应由客户端 `safeParse` 按状态码兜底；`getTurn` 与 `/turns/:turnId/events` 通过 `x-orca-revocation-errors: 1` 协商，未携带该头的旧客户端自动降级收到兼容错误码 `'forbidden'`。 |
+| 本地化 | **持续补齐** | 桌面端 `en.json`、`protected-copy-keys.json` 及移动端中英文关键文案已同步补齐，其余语种随常规翻译流程合入。 |
+
+### 8.5 Phase 3a 已落地能力与 Phase 3b 剩余范围
+
+1. **云端 041 异步派发引擎与安全门禁（`041-local-agent-dispatches.sql`）**：
+   - 新增 `turns.local_execution_grant`、`local_agent_dispatches`、`local_dispatch_attempts`、`local_dispatch_audit_events`（遵循最小权限运行时角色，开启 RLS，无运行时 `DELETE`），并将成员移除、房间访问撤销、项目归档、Host 吊销、Turn 取消/退休 5 类触发源统一接入主动撤销管线与 `pg_notify('orca_execution_revocation', ...)`。
+   - Mastra 模型工具 `propose_local_dispatch` 支持非阻塞派发：创建卡片后立即完成当前 Turn 释放房间并发，服务端独立判定 `usesSharedRoomContext`、重算绑定 `canonicalCloneKey` 与 `projectRevision` 的 `proposalHash`，强制所有 `modify` 提案以及引用他人房间上下文的 `inspect` 提案停在 `awaiting-confirmation`。
+   - 只读 `inspect` 结果默认 `requester-only`（服务端对房间其他成员脱敏隐藏 `summaryText`、`taskPrompt` 与 `hostLabel`），支持发起人校验 `expectedResultDigest` 后主动 `shareLocalDispatchResult`，并支持 `compoundModifyAfterInspect` 或手动触发后续 `modify` 提案；摘要入库前自动剥离本机用户目录路径与 Bearer 凭据。
+   - 认领租约（30s）超时仅转入同主机 `recovery-pending`（绝不跨主机重分配），通过递增 `claimEpoch` 拦截过期回写，并提供受限 `ack-dispatch-stop` 通道精确维护 `revocation.stopConfirmed`。
+2. **无 Electron 共享运行时与桌面内置 Host V2 接入（`src/shared/project-assistant-host/` & `src/main/project-assistant/`）**：
+   - 落地 `local-dispatch-naming.ts`（`pa-<short8>` / `orca-pa/<short8>` / `project-assistant:<dispatchId>:<attemptId>`）、原子持久化恢复账本 `local-dispatch-ledger.ts`、V2 协议客户端 `local-dispatch-protocol-client.ts` 与崩溃恢复/续租控制器 `local-dispatch-controller.ts`。
+   - `DesktopExecutionHost` 在接入原生 `OrcaRuntimeService` 时上报 `dispatchProtocolV2: true`，按只读临时 Worktree（`new-detached` + `setup: 'skip'`）或独立分支 Worktree（`new-top-level` + `hooksTrusted` 门禁，`local-worktree-only` 不自动 commit/push/PR）调用原生 `startWorker`，监听 `db.crewChanges`（`worker_done` / `decision_gate` / `question`），并在收到撤销指令时立即调用 `stopWorkerAndHelpers` 终止整个 Worker/Helper 树后回执 `ack-dispatch-stop`。
+   - 新增桌面 Local Sync `resolveDispatchTarget` 与手机配对 E2EE RPC `pairing.workspaceDispatchTarget`（校验 `apiOrigin` 与 `expectedSubject`），无需将本机 `worktreeId` / `sessionId` 上传云端即可在双端一键打开原生会话。
+3. **桌面与移动端交互（`AssistantComposer`、`LocalDispatchCard`、`WorkspaceConversation`）**：
+   - 双端输入框提供本地执行模式胶囊（`Off` / `Inspect only` / `Propose changes`），显式拦截 `dispatchProtocolV2 === false` 的旧版 CLI Worker 并给出升级/桌面端提示；`LocalDispatchCard` 在 `SecuritySurface` 中披露本地用户权限与 Worktree 非 OS 沙箱边界，支持确认、取消、停止、重试、分享房间、生成修改提案及一键跳转原生会话（桌面 `activateAndRevealWorktree`，移动端 `/h/[hostId]/session/[worktreeId]`）。
+4. **Phase 3b 已落地能力（远端 Linux/SSH CLI 对齐共享运行时 + 退休旧表/旧列，已完成两轮独立只读 Review 与修复）**：
+   - **远端无 GUI Linux/SSH CLI 对齐**：`src/cli/project-worker.ts` 通过 `src/cli/project-worker-v2.ts`、`src/cli/project-worker-repo-map.ts`、`src/cli/project-worker-dispatch-executor.ts`、`src/cli/project-worker-dispatch-lifecycle.ts`、`src/cli/project-worker-dispatch-record.ts` 与 `src/cli/project-worker-dispatch-process.ts` 接入同一 `src/shared/project-assistant-host/` 运行时，上报 `dispatchProtocolV2: true`、受支持的 V2 Agent（过滤 `pi`）与经 `git rev-parse --is-inside-work-tree` 校验的 `readyRepositoryIds`；支持 `--repo <uuid>=<path>`、`--repo-map <file>`、`ORCA_PROJECT_WORKER_REPOS` 与持久化 `repositories.json` 映射，并在 `pairExecutionHost` 连接契约中透传 `projectId`。
+   - **对等隔离、上下文与恢复边界**：`inspect` 强制在干净 `HEAD --detach` 临时 Worktree 执行（不触碰主工作区、Claude `--strict-mcp-config`/`--settings {"disableAllHooks":true}`/`--permission-mode plan`/`--tools Read,Glob,Grep`、Codex `-c mcp_servers={}`、过滤非白名单环境变量、通过 `--` 隔离提示词参数、不支持的 Agent 执行 Fail-Closed、仅向本派发隔离注入 `orca_task` 只读上下文 MCP Token 且落盘 `0o600` 并在结束/停机后回收）；`modify` 在独立分支 Worktree 执行并剥离 `GH_TOKEN`/`GITHUB_TOKEN`/askpass 凭证、强制校验完成前后 `HEAD === baseHeadSha`（Fail-Closed 执行 `local-worktree-only`）；同步原子持久化 PID 与退出码（不凭输出文件存在误判成功）、等待整个 POSIX 进程组静默后才结算/清理、处理异步 spawn `error`、周期性 `sweepPendingCleanups` 重试残留清理；撤销/停机时即使账本缺失或未记录 `nativeDispatchId` 也会通过 `stopByDispatchId` 核实双端进程停止后才回报 `ack-dispatch-stop`。
+   - **退休旧表与旧列（`042-retire-legacy-room-cli-and-repositories.sql`）**：本版本仅替换 `revoke_active_executions`（移除旧表引用，同时完整保留 `execution_context_grants` 过期失效与 `execution_runs.verdict = 'unverifiable'` 语义）并接入 Turn 取消/退休对 `local_agent_dispatches` 的按 Turn 撤销；遗留表 `room_cli_stages`/`room_cli_runs` 及其触发器/函数、`projects.repositories text[]` 旧列与双写触发器 `sync_project_repository_items` **保留不 DROP**（线上库尚在 038，本次部署一次性执行 039→042，同版本内 DROP 不可逆），实际 DROP 推迟到全部部署升级完成后的后续版本；`repository_items JSONB` 仍为唯一权威数据源（旧列由保留触发器继续镜像，新代码不再读写），显式 `@codex`/`@kimi` 命令通过 `room-cli-runs.ts` 兼容适配层收敛至异步 `local_agent_dispatches`（不阻塞房间），并同步重写 `room-cli-runs.postgres.test.ts` 与 `member-execution-revocation.postgres.test.ts` 对齐 V2 契约。
+   - **后续规划（Phase 3.5+）**：真正耦合的跨多仓修改（单个原生 `#58069` TaskFolder + 单张统一派发单）按第 6 节决策留待后续演进。

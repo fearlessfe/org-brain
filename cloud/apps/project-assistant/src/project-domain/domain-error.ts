@@ -16,6 +16,14 @@ export function fail(code: ApiError['code'], currentVersion?: number): never {
   })
 }
 
+export function failWithMessage(code: ApiError['code'], message: string): never {
+  throw new DomainError({
+    code,
+    message: message.slice(0, 512),
+    retryable: code === 'service-unavailable'
+  })
+}
+
 export async function domainResult<T>(operation: () => Promise<T>): Promise<Result<T>> {
   try {
     return { kind: 'ok', value: await operation() }

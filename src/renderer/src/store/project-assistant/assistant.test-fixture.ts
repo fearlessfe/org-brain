@@ -1,6 +1,7 @@
 import type { Session } from './assistant-state'
 import {
   ContextVersionSchema,
+  ConversationIdSchema,
   ConversationSchema,
   MessageSchema,
   PlanVersionSchema,
@@ -168,6 +169,18 @@ export function createAssistantFixture(): AssistantFixture {
     acceptProjectInvitation: async () => unsupported(),
     listProjectRoomMembers: async () => unsupported(),
     revokeProjectRoomAccess: async () => unsupported(),
+    listConversationLocalDispatches: async ({ projectId, conversationId }) =>
+      ok({
+        projectId: ProjectIdSchema.parse(projectId),
+        conversationId: ConversationIdSchema.parse(conversationId),
+        items: []
+      }),
+    getLocalDispatch: async () => unsupported(),
+    confirmLocalDispatch: async () => unsupported(),
+    cancelLocalDispatch: async () => unsupported(),
+    retryLocalDispatch: async () => unsupported(),
+    shareLocalDispatchResult: async () => unsupported(),
+    proposeFollowUpModifyDispatch: async () => unsupported(),
     listConversations: async ({ projectId }) =>
       ok({ items: projectId === project.id ? [conversation] : [], nextCursor: null }),
     createConversation: async () => ok(conversation),

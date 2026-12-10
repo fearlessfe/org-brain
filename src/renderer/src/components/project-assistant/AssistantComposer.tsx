@@ -4,10 +4,12 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   MAX_MESSAGE_IMAGES,
   suggestRoomCliRequest,
+  supportsLocalDispatch,
   supportsRoomCli,
   supportsRoomChatQueue,
   type TurnMode
 } from '@orca-cloud/project-assistant-contract'
+import { AssistantLocalExecutionBar } from './AssistantLocalExecutionBar'
 import { pastedImageFiles } from './assistant-image-preparation'
 import { AssistantDraftImages, useAssistantDraftImages } from './AssistantMessageImages'
 import { Button } from '@/components/ui/button'
@@ -82,6 +84,14 @@ export function AssistantComposer({
     state.session.kind === 'ready' &&
     state.session.value.kind === 'signed-in' &&
     state.selectedProject?.status === 'active'
+  const canUseLocalDispatch =
+    !readOnly &&
+    mode.kind === 'chat' &&
+    state.capabilities?.kind === 'ready' &&
+    supportsLocalDispatch(state.capabilities.value) &&
+    state.session.kind === 'ready' &&
+    state.session.value.kind === 'signed-in' &&
+    state.selectedProject?.status === 'active'
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
   const submit = async (message = text) => {
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
@@ -100,7 +110,8 @@ export function AssistantComposer({
       text: message,
       images: attached,
       mode,
-      conversationId: state.conversationId
+      conversationId: state.conversationId,
+      localExecution: state.localExecution
     })
     if (request.current?.fingerprint !== fingerprint) {
       request.current = { fingerprint, requestId: createBrowserUuid() }
@@ -211,6 +222,9 @@ export function AssistantComposer({
         <p role="alert" className="text-xs text-destructive">
           {draftImages.error}
         </p>
+      )}
+      {canUseLocalDispatch && (
+        <AssistantLocalExecutionBar store={store} state={state} busy={busy} />
       )}
       <AssistantDraftImages images={images} disabled={sendBusy} onRemove={draftImages.remove} />
       <input

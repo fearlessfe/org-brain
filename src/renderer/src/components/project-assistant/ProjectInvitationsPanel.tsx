@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import {
+  isWorkspaceAgentConversation,
   MemberEmailSchema,
   type ProjectInvitationKind,
   type ProjectInvitationRole,
@@ -44,8 +45,19 @@ export function ProjectInvitationsPanel({
   const [selectedRole, setSelectedRole] = useState<ProjectInvitationRole>('member')
   const [expiresInSeconds, setExpiresInSeconds] = useState('604800')
   const [maxUsesText, setMaxUsesText] = useState('1')
+  const [selectedRoomIds, setSelectedRoomIds] = useState<string[]>([])
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+
+  const shareableRooms =
+    state.conversations.kind === 'ready'
+      ? state.conversations.value.items.filter(
+          (room) => room.title !== 'General' && !isWorkspaceAgentConversation(room)
+        )
+      : []
+  const validSelectedRoomIds = selectedRoomIds.filter((id) =>
+    shareableRooms.some((room) => room.id === id)
+  )
 
   const busy = state.pending !== null
   const parsedEmail = MemberEmailSchema.safeParse(email)
@@ -84,11 +96,13 @@ export function ProjectInvitationsPanel({
     const created = await store.createProjectInvitation({
       target,
       role,
-      expiresInSeconds: Number(expiresInSeconds)
+      expiresInSeconds: Number(expiresInSeconds),
+      ...(validSelectedRoomIds.length > 0 ? { conversationIds: validSelectedRoomIds } : {})
     })
     if (created) {
       setCreatedToken(created.token)
       setCopied(false)
+      setSelectedRoomIds([])
       if (kind === 'email') {
         setEmail('')
       }
@@ -166,6 +180,37 @@ export function ProjectInvitationsPanel({
                 />
               </div>
             </TabsContent>
+            {shareableRooms.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('projectAssistant.invitationDefaultRooms', 'Default rooms')}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {shareableRooms.map((room) => {
+                    const checked = validSelectedRoomIds.includes(room.id)
+                    return (
+                      <Button
+                        key={room.id}
+                        type="button"
+                        size="xs"
+                        variant={checked ? 'secondary' : 'outline'}
+                        disabled={busy}
+                        aria-pressed={checked}
+                        onClick={() =>
+                          setSelectedRoomIds((prev) =>
+                            prev.includes(room.id)
+                              ? prev.filter((id) => id !== room.id)
+                              : [...prev, room.id].slice(0, 20)
+                          )
+                        }
+                      >
+                        {room.title}
+                      </Button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-end gap-2">
               <WorkChoice
                 title={t('projectAssistant.invitationRole', 'Role')}
@@ -270,6 +315,13 @@ export function ProjectInvitationsPanel({
                       {invitation.email ?? t('projectAssistant.tokenInvitation', 'Shareable token')}
                     </span>
                     <Badge variant="compactOutline">{projectRoleLabel(t, invitation.role)}</Badge>
+                    {invitation.conversationIds.length > 0 && (
+                      <Badge variant="compactSubtle">
+                        {t('projectAssistant.invitationRoomsCount', '{{count}} rooms', {
+                          count: invitation.conversationIds.length
+                        })}
+                      </Badge>
+                    )}
                     <Badge
                       variant={
                         status === 'active'

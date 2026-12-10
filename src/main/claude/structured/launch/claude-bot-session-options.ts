@@ -2,6 +2,8 @@ import type { Options as ClaudeAgentSdkOptions } from '@anthropic-ai/claude-agen
 import { claudeLaunchServers } from '../../../bots/bot-tools-claude'
 import { botToolsOffInstruction } from '../../../bots/bot-launch-tools'
 import type { SessionMcpTools } from '../../../mcp-servers/session-mcp-tools'
+import { claudeWorkerContextOptions } from '../../../mcp-servers/worker-context-mcp'
+import type { WorkerContextMcp } from '../../../mcp-servers/worker-context-mcp'
 import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
 import {
   linkedSkillsSection,
@@ -15,11 +17,12 @@ import type { ClaudeLaunchFlags } from './claude-structured-launch-flags'
 
 /** What a chat adds over the base launch: its instructions, a read-only session's limits, and a
  *  bot's own tools on top of the owner's (a read-only session gets none, nor one whose managed
- *  settings refused them). */
+ *  settings refused them). A worker's Dispatch context rides beside them, never past a refusal. */
 export async function claudeBotSessionOptions(
   basis: {
     instructions(linkedSkills?: string | null): Promise<string | null>
     readOnly?: ReadOnlySessionMode | null
+    workerContext?: WorkerContextMcp | null
   },
   linked: readonly LinkedSkillProject[],
   tools: SessionMcpTools,
@@ -39,13 +42,15 @@ export async function claudeBotSessionOptions(
         .filter(Boolean)
         .join('\n\n')
     : own
+  const servers = tools.servers.length > 0 && !toolsOff ? claudeLaunchServers(tools) : undefined
   return {
     ...(instructions
       ? { systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions } }
       : {}),
     ...(basis.readOnly ? claudeReadOnlyOptions(basis.readOnly) : {}),
-    ...(tools.servers.length > 0 && !toolsOff
-      ? { mcpServers: claudeLaunchServers(tools), mcpServersDelivery }
+    ...(servers ? { mcpServers: servers, mcpServersDelivery } : {}),
+    ...(!refused.mcpConfig
+      ? claudeWorkerContextOptions(servers, basis.workerContext ?? null, mcpServersDelivery)
       : {})
   }
 }

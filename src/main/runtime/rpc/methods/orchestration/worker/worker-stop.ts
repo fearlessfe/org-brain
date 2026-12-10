@@ -13,7 +13,12 @@ import type {
 } from '../../../../../../shared/orchestration/workers/orchestration-worker-stop-receipt'
 import { stopSingleWorker, type StopMutation } from './stop/single-worker-stop'
 import { settleRestartCutStart } from '../../../../orchestration/workers/turn-stops/awaiting-worker-start-report'
+import { revokeWorkerContext } from '../../../../orchestration/workers/launch/worker-context-mcp'
 import { closeStoppedWorkerTerminals } from './release/worker-bound-terminal-close'
+import {
+  cleanupEphemeralDetachedWorkerWorktree,
+  workerTerminalCustodySettled
+} from './release/ephemeral-detached-worktree-cleanup'
 
 export const ORCHESTRATION_WORKER_STOP_METHODS = [
   defineOrchestrationMethod({
@@ -36,7 +41,19 @@ export function stopWorkerAndHelpers(
   return dedupeWorkerStop(runtime, dispatchId, async () => {
     const stopped = await stopSingleWorker(runtime, dispatchId, mutation)
     if (stopped.state === 'stopped' && !stopped.alreadySettled) {
-      await closeStoppedWorkerTerminals(runtime, runtime.getOrchestrationDb(), dispatchId)
+      const db = runtime.getOrchestrationDb()
+      const worker = db.getWorkerDispatch(dispatchId)
+      if (worker?.external_dispatch_key) {
+        revokeWorkerContext(worker.external_dispatch_key)
+      }
+      await closeStoppedWorkerTerminals(runtime, db, dispatchId)
+      await cleanupEphemeralDetachedWorkerWorktree(runtime, db, dispatchId)
+    } else if (stopped.alreadySettled) {
+      // A worker that settled on its own still owes the ephemeral-worktree cleanup; wait for custody, never the receipt.
+      const db = runtime.getOrchestrationDb()
+      if (workerTerminalCustodySettled(db, dispatchId)) {
+        await cleanupEphemeralDetachedWorkerWorktree(runtime, db, dispatchId)
+      }
     }
     return withStoppedHelpers(runtime, dispatchId, mutation, stopped)
   })

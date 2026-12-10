@@ -46,8 +46,8 @@ export async function resolveWorkerWorktreeCreationTarget(args: {
 }): Promise<WorkerWorktreeCreationTarget> {
   const { requestedWorktree, repo } = args
   const botOwner = args.botOwner ? { botOwner: { ...args.botOwner, how: 'created' as const } } : {}
-  // An explicit repo is all a top-level worktree needs, so callers outside a worktree can use it.
-  if (requestedWorktree === 'new-top-level' && repo) {
+  // An explicit repo is all a top-level or detached temporary worktree needs, so callers outside a worktree can use it.
+  if ((requestedWorktree === 'new-top-level' || requestedWorktree === 'new-detached') && repo) {
     return { repoSelector: repo, ...botOwner }
   }
   // Its parent is on another machine, so the destination repo here is explicit.
@@ -172,6 +172,7 @@ export async function createWorkerWorktree(args: {
   )
   let terminalCreation: RuntimeTerminalCreate | undefined
   db.recordWorkerStage({ dispatchId, stage: 'worktree_creating', effects })
+  const isEphemeralDetached = requestedWorktree === 'new-detached'
   const created = await runtime.createManagedWorktree({
     onStartupTerminalCreated: (terminal) => {
       terminalCreation = terminal
@@ -185,7 +186,8 @@ export async function createWorkerWorktree(args: {
     },
     repoSelector: target.repoSelector,
     ...(await resolveWorkerWorktreeName(runtime, target.repoSelector, params.name)),
-    baseBranch: params.baseBranch,
+    ...(isEphemeralDetached ? { detach: true } : {}),
+    baseBranch: isEphemeralDetached ? (params.baseBranch ?? 'HEAD') : params.baseBranch,
     displayName: params.displayName,
     ...(params.displayName !== undefined ? { displayNameKind: 'user' as const } : {}),
     comment: params.comment,
@@ -222,7 +224,7 @@ export async function createWorkerWorktree(args: {
           ...(target.parentFolderWorkspace
             ? { parentWorkspace: target.parentFolderWorkspace }
             : {}),
-          noParent: requestedWorktree === 'new-top-level',
+          noParent: requestedWorktree === 'new-top-level' || isEphemeralDetached,
           callerTerminalHandle: params.from,
           // A chat caller has no terminal; its session places the create among bots.
           ...(params.from.startsWith(SESSION_ADDRESS)
@@ -232,9 +234,14 @@ export async function createWorkerWorktree(args: {
         }
   })
   const terminalHandle = created.startupTerminal?.handle
+  const action = isEphemeralDetached
+    ? 'created_ephemeral_detached'
+    : requestedWorktree === 'new-child'
+      ? 'created_child'
+      : 'created_top_level'
   effects.push({
     kind: 'worktree',
-    action: requestedWorktree === 'new-child' ? 'created_child' : 'created_top_level',
+    action,
     id: created.worktree.id,
     name: created.worktree.displayName,
     createdAt: created.worktree.createdAt ?? Date.now(),
@@ -295,18 +302,11 @@ export async function createWorkerWorktree(args: {
       leafId: terminal.leafId
     })
   }
-  const setupTerminal = effects.find(
-    (effect) => effect.kind === 'terminal' && effect.role === 'setup'
-  )
+  const setupTerminal = effects.find((e) => e.kind === 'terminal' && e.role === 'setup')
   effects.push({
     kind: 'setup',
     action: effectiveDecision,
-    requested: setupReceipt.requested,
-    effective: setupReceipt.effective,
-    source: setupReceipt.source,
-    hookFound: setupReceipt.hookFound,
-    startupPolicy: setupReceipt.startupPolicy,
-    state: setupReceipt.state,
+    ...setupReceipt,
     terminalId: setupTerminalHandle ?? setupTerminal?.id
   })
   return {

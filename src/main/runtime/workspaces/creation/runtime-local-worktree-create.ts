@@ -121,10 +121,12 @@ async function performRuntimeLocalWorktreeCreate<T>(
   }
   // Overlap independent username/base reads to remove one serial Git/config round trip.
   const usernamePromise =
-    !request.branchNameOverride && settings.branchPrefix === 'git-username'
+    !request.detach && !request.branchNameOverride && settings.branchPrefix === 'git-username'
       ? resolveLocalGitUsername(repo.path)
       : Promise.resolve('')
-  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(args.store, repo)
+  const anchorMemberPlan = request.detach
+    ? null
+    : resolveProjectPrimaryMembersForWorktree(args.store, repo)
   const anchorOverrideBase = anchorMemberPlan
     ? qualifyRefWithRemote(
         request.memberBaseBranches?.[anchorMemberPlan.anchor.memberId],
@@ -137,42 +139,49 @@ async function performRuntimeLocalWorktreeCreate<T>(
         anchorMemberPlan.anchor.defaultRemote
       )
     : undefined
-  const baseBranchPromise = resolveWorktreeCreateBase({
-    requestedBaseBranch: anchorOverrideBase ?? request.baseBranch,
-    repoWorktreeBaseRef: anchorDefaultBase ?? repo.worktreeBaseRef,
-    resolveDefaultBaseRef: () => readDefaultBaseRefWithLocalGit(gitExecOptions),
-    explicitBaseHint: 'pass an explicit --base-branch',
-    isBaseUsable: async (candidate) => {
-      const remoteBase = await args.resolveRemoteTrackingBase(
-        repo.path,
-        candidate,
-        worktreeGitOptions
-      )
-      if (
-        remoteBase &&
-        (await args.hasRemoteTrackingRef(repo.path, remoteBase, worktreeGitOptions))
-      ) {
-        return true
-      }
-      return hasLocalWorktreeBaseRef(repo.path, candidate, worktreeGitOptions)
-    }
-  })
+  const baseBranchPromise =
+    request.detach && (!request.baseBranch || request.baseBranch === 'HEAD')
+      ? Promise.resolve('HEAD')
+      : resolveWorktreeCreateBase({
+          requestedBaseBranch: anchorOverrideBase ?? request.baseBranch,
+          repoWorktreeBaseRef: anchorDefaultBase ?? repo.worktreeBaseRef,
+          resolveDefaultBaseRef: () => readDefaultBaseRefWithLocalGit(gitExecOptions),
+          explicitBaseHint: 'pass an explicit --base-branch',
+          isBaseUsable: async (candidate) => {
+            const remoteBase = await args.resolveRemoteTrackingBase(
+              repo.path,
+              candidate,
+              worktreeGitOptions
+            )
+            if (
+              remoteBase &&
+              (await args.hasRemoteTrackingRef(repo.path, remoteBase, worktreeGitOptions))
+            ) {
+              return true
+            }
+            return hasLocalWorktreeBaseRef(repo.path, candidate, worktreeGitOptions)
+          }
+        })
   const [username, baseBranch] = await Promise.all([usernamePromise, baseBranchPromise])
   if (!baseBranch) {
     throw new Error(
       'Could not resolve a default base ref for this repo. Pass an explicit --base-branch and try again.'
     )
   }
-  const base = await resolveRuntimeLocalWorktreeCreateBase({
-    repoPath: repo.path,
-    baseBranch,
-    localWorktreeGitOptions: worktreeGitOptions,
-    allowLocalBaseFallback: request.allowLocalBaseFallback === true,
-    resolveRemoteTrackingBase: args.resolveRemoteTrackingBase,
-    hasRemoteTrackingRef: args.hasRemoteTrackingRef,
-    refreshRemoteTrackingBase: args.refreshRemoteTrackingBase,
-    timing: args.timing
-  })
+  const base =
+    request.detach && baseBranch === 'HEAD'
+      ? { baseBranch: 'HEAD', remoteTrackingBase: null, deferredRefresh: null }
+      : await resolveRuntimeLocalWorktreeCreateBase({
+          repoPath: repo.path,
+          baseBranch,
+          localWorktreeGitOptions: worktreeGitOptions,
+          allowLocalBaseFallback:
+            request.allowLocalBaseFallback === true || Boolean(request.detach),
+          resolveRemoteTrackingBase: args.resolveRemoteTrackingBase,
+          hasRemoteTrackingRef: args.hasRemoteTrackingRef,
+          refreshRemoteTrackingBase: args.refreshRemoteTrackingBase,
+          timing: args.timing
+        })
   const baseRefRefresh = startRuntimeLocalBaseRefRefresh({
     repoPath: repo.path,
     base,
@@ -197,7 +206,9 @@ async function performRuntimeLocalWorktreeCreate<T>(
       pathClaim
     })
   )
-  const multiMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
+  const multiMemberPlan = request.detach
+    ? null
+    : resolveProjectPrimaryMembersForWorktree(store, repo)
   const taskFolderRootPath = multiMemberPlan ? candidate.worktreePath : undefined
   const effectiveWorktreePath =
     multiMemberPlan && taskFolderRootPath

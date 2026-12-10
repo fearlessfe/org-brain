@@ -32,6 +32,7 @@ import { WorkerTerminalReleaseSingleFlight } from './worker-terminal-release-sin
 import { releaseUnknownRecovery } from './worker-release-unknown-recovery'
 import { yieldAutoReleaseToWorkingAgent } from '../../../../../orchestration/terminal-authority/release/worker-terminal-auto-release-working-yield'
 import { closeWorkerBoundTerminals } from './worker-bound-terminal-close'
+import { cleanupEphemeralDetachedWorkerWorktree } from './ephemeral-detached-worktree-cleanup'
 
 export type WorkerReleaseReceipt = {
   dispatchId: string
@@ -71,6 +72,11 @@ export function completeWorkerTerminalRelease(
       }
       if (receipt.state === 'released' && !args.keepBound) {
         await closeWorkerBoundTerminals(args.runtime, args.db, args.resource.origin_dispatch_id)
+        await cleanupEphemeralDetachedWorkerWorktree(
+          args.runtime,
+          args.db,
+          args.resource.origin_dispatch_id
+        )
       }
       return receipt
     })

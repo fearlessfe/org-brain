@@ -1,5 +1,6 @@
 import { claudeBotSessionOptions } from './claude-bot-session-options'
 import { withSessionMcpToolsEnv } from '../../../mcp-servers/session-mcp-tools'
+import { withWorkerContextToken } from '../../../mcp-servers/worker-context-mcp'
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
 import { prepareClaudeLaunchAccount, withClaudeLaunchAccountPin } from './claude-launch-account'
 import { assertStructuredAgentResolutionCurrent } from '../../../native-chat/agent-launch/structured-agent-command-resolution'
@@ -281,6 +282,8 @@ export function claudeStructuredLaunchPart(
     const delivered = await deliverHostMcpServers(record.sessionId, 'Claude Code', offered, () =>
       claudeOwnServerNames(launchEnv.CLAUDE_CONFIG_DIR?.trim() || null, cwd)
     )
+    // A refused MCP config leaves no server, so this Dispatch's context cannot ride either.
+    const context = refused.mcpConfig ? null : (basis.workerContext ?? null)
     return {
       launch: {
         pathToClaudeCodeExecutable: command,
@@ -329,7 +332,7 @@ export function claudeStructuredLaunchPart(
           ? { forkedFromKey: agentSessionProviderHandleKey(head) }
           : {})
       },
-      env: withSessionMcpToolsEnv(baseEnv, delivered),
+      env: withWorkerContextToken(withSessionMcpToolsEnv(baseEnv, delivered), context),
       inheritedEnvToDelete: refused.envToDelete,
       // The agent runtime follows Orca's CLI directory on PATH so another orca cannot shadow it.
       cliRuntimeCommand: command

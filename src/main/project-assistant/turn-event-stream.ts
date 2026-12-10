@@ -3,6 +3,7 @@ import { delayUnlessAborted } from '../../shared/concurrency/abort-aware-delay'
 import {
   API_PREFIX,
   OperationSchemas,
+  REVOCATION_ERRORS_HEADER,
   SseEventIdSchema,
   TurnEventSchema,
   WatchTurnSchema,
@@ -99,6 +100,7 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
             kind: 'api',
             path: `${API_PREFIX}/operations/getTurn`,
             body: { turnId: input.turnId },
+            headers: { [REVOCATION_ERRORS_HEADER]: '1' },
             token: session.accessToken,
             signal
           })
@@ -117,7 +119,8 @@ export function createTurnWatcher(owner: SessionOwner, http: HttpTransport) {
             token: session.accessToken,
             headers: {
               Accept: 'text/event-stream',
-              'Last-Event-ID': formatSseEventId({ turnId: input.turnId, sequence })
+              'Last-Event-ID': formatSseEventId({ turnId: input.turnId, sequence }),
+              [REVOCATION_ERRORS_HEADER]: '1'
             },
             signal
           })

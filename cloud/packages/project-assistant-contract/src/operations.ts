@@ -1,4 +1,9 @@
-import { ProjectExecutionOperations, RoomCliIntentSchema } from './execution.js'
+import {
+  LocalDispatchOperations,
+  LocalExecutionGrantSchema,
+  ProjectExecutionOperations,
+  RoomCliIntentSchema
+} from './execution.js'
 import { ContributionReviewOperations } from './contribution-review.js'
 import { PlanWorkOperations } from './plan-work.js'
 import { z } from 'zod'
@@ -54,6 +59,7 @@ export const SubmitTurnSchema = z
     images: z.array(MessageImageInputSchema).min(1).max(MAX_MESSAGE_IMAGES).optional(),
     mode: TurnModeSchema,
     roomCli: RoomCliIntentSchema.optional(),
+    localExecutionGrant: LocalExecutionGrantSchema.optional(),
     secretInteractions: z.literal(1).optional(),
     userInteractions: z.literal(1).optional()
   })
@@ -72,6 +78,7 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
 export const OperationSchemas = {
   ...PlanWorkOperations,
   ...ProjectExecutionOperations,
+  ...LocalDispatchOperations,
   ...ContributionReviewOperations,
   ...ProjectMemberOperations,
   ...SecretOperationSchemas,

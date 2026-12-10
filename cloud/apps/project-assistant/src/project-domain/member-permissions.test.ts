@@ -8,7 +8,6 @@ import {
 import type { Pool, PoolClient, QueryResult } from 'pg'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { submitTurn, attemptCommand } from '../generation/turn-commands.js'
-import { hostDigest } from './execution-access.js'
 import { createExecutionHostProtocol } from './execution-host-protocol.js'
 import { acknowledgeRevokedRunStop, collectHostRevokedRuns } from './execution-revocation.js'
 import { grantRoomMember } from './plan-roles.js'
@@ -16,7 +15,6 @@ import { createProjectDomain } from './project-domain.js'
 import { createProjectExecution } from './project-execution.js'
 import { acceptProjectInvitation, invitationDigest } from './project-invitations.js'
 import { revokeProjectRoomAccess } from './project-members.js'
-import { createRoomCliContext } from './room-cli-context.js'
 
 type QueryHandler = (sql: string, params: readonly unknown[]) => unknown[] | undefined
 
@@ -77,9 +75,6 @@ describe('multi-member execution revocation, invitation bounds, and rollback kil
     const { client, queries } = createMockDb((sql) => {
       if (sql.includes('UPDATE project_assistant.execution_runs SET phase =')) {
         return [{ id: timedOutRunId }]
-      }
-      if (sql.includes('UPDATE project_assistant.room_cli_stages SET phase =')) {
-        return []
       }
       if (
         sql.includes(
@@ -188,47 +183,6 @@ describe('multi-member execution revocation, invitation bounds, and rollback kil
       value: { ack: true }
     })
     expect(stoppedIds).toEqual([revokedRunId])
-  })
-
-  it('maps cancelled retired room_cli_stages matched by revoked_digest to 409 run-revoked', async () => {
-    const contextToken = randomBytes(32).toString('hex')
-    const digest = hostDigest(contextToken)
-    const { pool } = createMockDb((sql, params) => {
-      if (sql.includes('FROM project_assistant.room_cli_stages r') && params[0] === digest) {
-        expect(sql).toContain("r.phase IN ('revoked', 'retired')")
-        return [
-          {
-            id: randomUUID(),
-            snapshot_id: randomUUID(),
-            subject: randomUUID(),
-            phase: 'retired',
-            revocation_reason: 'run-cancelled',
-            revoked: true,
-            matched_revoked: true,
-            attempt_current: false,
-            turn_active: false,
-            lease_live: false,
-            host_live: true,
-            host_revoked: false,
-            host_authorized: true,
-            project_archived: false,
-            member_active: true,
-            room_visible: true
-          }
-        ]
-      }
-      return []
-    })
-
-    const roomCli = createRoomCliContext(pool, 'http://localhost/auth/v1')
-    expect(await roomCli.authorize(contextToken)).toMatchObject({
-      kind: 'error',
-      error: { code: 'run-revoked' }
-    })
-    expect(await roomCli.call(contextToken, { name: 'get_task_context' })).toMatchObject({
-      kind: 'error',
-      error: { code: 'run-revoked' }
-    })
   })
 
   it('prevents maintainers from bypassing invitations or resurrecting evicted members via grantRoomMember while preserving owner compatibility', async () => {

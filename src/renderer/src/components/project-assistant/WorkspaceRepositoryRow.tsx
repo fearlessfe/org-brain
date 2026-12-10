@@ -10,6 +10,7 @@ import type {
   LocalSyncBridge,
   ProjectLocalSyncState
 } from '../../../../shared/project-assistant-local-sync'
+import { SecuritySurface } from '@/components/ui/security-surface'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
@@ -139,6 +140,18 @@ export function StructuredRepositoryRow({
                 {t('projectAssistant.remoteMismatchBadge', 'Remote mismatch')}
               </Badge>
             )}
+            {row.isPendingConfirmation && (
+              <Badge variant="warning">
+                {t('projectAssistant.pendingConfirmationBadge', 'Confirmation required')}
+              </Badge>
+            )}
+            {row.hasHooks && !row.isPendingConfirmation && !row.isMismatch && !row.isMissing && (
+              <Badge variant={row.hooksTrusted ? 'secondary' : 'compactMuted'}>
+                {row.hooksTrusted
+                  ? t('projectAssistant.hooksTrustedBadge', 'Setup hooks trusted')
+                  : t('projectAssistant.hooksDisabledBadge', 'Setup hooks skipped')}
+              </Badge>
+            )}
             {row.isMissing && (
               <Badge variant="compactMuted">
                 {t('projectAssistant.directoryMissingBadge', 'Directory unavailable')}
@@ -179,6 +192,61 @@ export function StructuredRepositoryRow({
           )}
         </p>
       ) : null}
+
+      {row.isPendingConfirmation && localSync && (
+        <SecuritySurface>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p className="text-muted-foreground">
+              {t(
+                'projectAssistant.confirmAutoDetectedRepositoryNotice',
+                'Confirm this matching local repository before local agent tasks can access it.'
+              )}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              disabled={row.pending}
+              onClick={row.confirmRepository}
+            >
+              {t('projectAssistant.confirmRepository', 'Confirm repository')}
+            </Button>
+          </div>
+        </SecuritySurface>
+      )}
+
+      {row.hasHooks &&
+        !row.isPendingConfirmation &&
+        !row.isMismatch &&
+        !row.isMissing &&
+        localSync && (
+          <SecuritySurface>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="text-muted-foreground">
+                {row.hooksTrusted
+                  ? t(
+                      'projectAssistant.hooksTrustedNotice',
+                      'Repository setup hooks are authorized for local write worktrees in this workspace.'
+                    )
+                  : t(
+                      'projectAssistant.hooksUntrustedNotice',
+                      'Repository setup hooks are skipped by default for cloud-dispatched worktrees until you trust them.'
+                    )}
+              </p>
+              <Button
+                type="button"
+                size="xs"
+                variant={row.hooksTrusted ? 'ghost' : 'outline'}
+                disabled={row.pending}
+                onClick={() => row.setHooksTrusted(!row.hooksTrusted)}
+              >
+                {row.hooksTrusted
+                  ? t('projectAssistant.revokeHooksTrust', 'Skip setup hooks')
+                  : t('projectAssistant.trustSetupHooks', 'Trust setup hooks')}
+              </Button>
+            </div>
+          </SecuritySurface>
+        )}
 
       <div className="flex flex-wrap items-center gap-2">
         {!row.isMismatch && (

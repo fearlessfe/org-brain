@@ -1,27 +1,31 @@
 import path from 'node:path'
 import { WorkspaceRepositoryItemsSchema } from '@orca-cloud/project-assistant-contract'
-import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
+import type {
+  CloudProjectLinkMode,
+  LocalSyncBridge
+} from '../../shared/project-assistant-local-sync'
 import type { ProjectMember } from '../../shared/project/project-types'
 import {
   buildExistingProjectLinkPreview,
-  buildSyncState,
-  evaluateRepoBinding
+  buildSyncState
 } from './workspace-local-project-sync-projection'
+import {
+  linkExistingLocalProjectBinding,
+  readConfirmedReadyRepositories,
+  updateBoundRepositoryFlag
+} from './workspace-local-project-sync-ready'
 import { reenableDesktopWorkspaceExecutionHost } from './desktop-execution-host-registry'
 import {
   ensureMemberForRepo,
   reconcileCloudProjectSync
 } from './workspace-local-project-sync-reconcile'
 import {
-  assertLocalProjectUnclaimed,
   createLocalSyncBindingPersistence,
   normalizeApiOrigin,
   projectScopeKey,
   syncedProjectIdsForAccount,
   type ActiveWorkspaceAccount,
   type LocalProjectStoreAdapter,
-  type PersistedProjectBinding,
-  type PersistedRepoBinding,
   type WorkspaceProjectScope
 } from './workspace-local-project-sync-store'
 
@@ -38,6 +42,9 @@ export {
 export type ReadyWorkspaceRepository = {
   cloudRepositoryId: string
   localPath: string
+  localRepoId?: string
+  hooksTrusted?: boolean
+  linkMode?: CloudProjectLinkMode
 }
 
 export type WorkspaceLocalProjectSync = Omit<LocalSyncBridge, 'getHostStatus'> & {
@@ -115,55 +122,12 @@ export function createWorkspaceLocalProjectSync(input: {
           'Explicit trust transfer confirmation is required to link an existing local project'
         )
       }
-      const account = await requireAccount()
-      return persistence.serialized(async () => {
-        const target = input.store.getProject(localProjectId)
-        if (!target) {
-          throw new Error(`Local project not found: ${localProjectId}`)
-        }
-        const persisted = await persistence.read()
-        const key = projectScopeKey({
-          apiOrigin: account.apiOrigin,
-          subject: account.subject,
-          cloudProjectId
-        })
-        const existing = persisted.projects[key]
-        assertLocalProjectUnclaimed(persisted, key, target.id)
-        const targetMembers = target.members ?? []
-        const updatedRepositories: Record<string, PersistedRepoBinding> = {}
-
-        for (const [repoId, repoBinding] of Object.entries(existing?.repositories ?? {})) {
-          let localMemberId: string | null = null
-          if (repoBinding.localRepoId) {
-            const existingMember = targetMembers.find((m) => m.repoId === repoBinding.localRepoId)
-            localMemberId =
-              existingMember?.id ??
-              (!target.members && target.sourceRepoIds.includes(repoBinding.localRepoId)
-                ? repoBinding.localRepoId
-                : null)
-          }
-          updatedRepositories[repoId] = {
-            ...repoBinding,
-            localMemberId,
-            createdBySync: false
-          }
-        }
-
-        const nextBinding: PersistedProjectBinding = {
-          apiOrigin: account.apiOrigin,
-          subject: account.subject,
-          cloudProjectId,
-          localProjectId: target.id,
-          linkMode: 'user-linked',
-          customLocalName: true,
-          ...(existing?.lastSyncedCloudName
-            ? { lastSyncedCloudName: existing.lastSyncedCloudName }
-            : {}),
-          repositories: updatedRepositories
-        }
-        persisted.projects[key] = nextBinding
-        await persistence.write(persisted)
-        return buildSyncState(input.store, cloudProjectId, nextBinding)
+      return await linkExistingLocalProjectBinding({
+        persistence,
+        store: input.store,
+        account: await requireAccount(),
+        cloudProjectId,
+        localProjectId
       })
     },
 
@@ -227,7 +191,11 @@ export function createWorkspaceLocalProjectSync(input: {
           localRepoId: repo.id,
           localMemberId: attached.memberId,
           createdBySync: preservedCreatedBySync || attached.createdBySync,
-          explicitlyUnbound: false
+          explicitlyUnbound: false,
+          confirmedByUser: true,
+          ...(repoBinding.localRepoId === repo.id && repoBinding.hooksTrusted !== undefined
+            ? { hooksTrusted: repoBinding.hooksTrusted }
+            : { hooksTrusted: false })
         }
         await persistence.write(persisted)
         return buildSyncState(input.store, cloudProjectId, binding)
@@ -268,10 +236,34 @@ export function createWorkspaceLocalProjectSync(input: {
           localRepoId: null,
           localMemberId: null,
           createdBySync: false,
-          explicitlyUnbound: true
+          explicitlyUnbound: true,
+          confirmedByUser: false,
+          hooksTrusted: false
         }
         await persistence.write(persisted)
         return buildSyncState(input.store, cloudProjectId, binding)
+      })
+    },
+
+    async confirmRepository({ cloudProjectId, cloudRepositoryId }) {
+      return await updateBoundRepositoryFlag({
+        persistence,
+        store: input.store,
+        account: await requireAccount(),
+        cloudProjectId,
+        cloudRepositoryId,
+        patch: { confirmedByUser: true }
+      })
+    },
+
+    async trustRepositoryHooks({ cloudProjectId, cloudRepositoryId, trusted }) {
+      return await updateBoundRepositoryFlag({
+        persistence,
+        store: input.store,
+        account: await requireAccount(),
+        cloudProjectId,
+        cloudRepositoryId,
+        patch: { hooksTrusted: trusted }
       })
     },
 
@@ -286,28 +278,8 @@ export function createWorkspaceLocalProjectSync(input: {
 
     reenableHost: ({ cloudProjectId }) => reenableDesktopWorkspaceExecutionHost(cloudProjectId),
 
-    async getReadyRepositories(scope) {
-      return persistence.serialized(async () => {
-        const persisted = await persistence.read()
-        const binding = persisted.projects[projectScopeKey(scope)]
-        if (!binding || !input.store.getProject(binding.localProjectId)) {
-          return []
-        }
-        const evaluated = await Promise.all(
-          Object.values(binding.repositories).map((entry) =>
-            evaluateRepoBinding(input.store, entry)
-          )
-        )
-        return evaluated
-          .filter(
-            (entry): entry is typeof entry & { localPath: string } =>
-              entry.status === 'ready' && entry.localPath !== null
-          )
-          .map((entry) => ({
-            cloudRepositoryId: entry.cloudRepositoryId,
-            localPath: entry.localPath
-          }))
-      })
-    }
+    resolveDispatchTarget: async () => null,
+
+    getReadyRepositories: (scope) => readConfirmedReadyRepositories(persistence, input.store, scope)
   }
 }

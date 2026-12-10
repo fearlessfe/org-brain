@@ -22,6 +22,20 @@ export type WorkerSetupStageArgs = {
   effects: WorkerEffect[]
 }
 
+export function assertWorkerSetupAndReadinessStage(
+  args: WorkerSetupStageArgs,
+  retained: boolean,
+  onSetupFailedStage: () => void
+): void {
+  if (persistGatedSetupSpawnFailure(args)) {
+    onSetupFailedStage()
+    throw new Error('Setup terminal failed to start before the gated agent launch.')
+  }
+  if (!retained) {
+    persistWorkerReadinessStage(args)
+  }
+}
+
 export function persistWorkerReadinessStage(args: WorkerSetupStageArgs): void {
   args.db.recordWorkerStage({
     dispatchId: args.dispatchId,

@@ -16,6 +16,7 @@ import {
 } from '../../shared/project-assistant-ipc'
 import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
 import { registerLocalSyncIpcHandler } from './local-sync-ipc-handler'
+import { localDispatchIpcOperations } from './local-dispatch-ipc-operations'
 import { memberIpcOperations } from './member-ipc-operations'
 import { userRequestIpcOperations } from './user-request-ipc-operations'
 import { planWorkIpcOperations } from './plan-work-ipc-operations'
@@ -64,14 +65,6 @@ export function registerProjectAssistantIpc(input: {
           client.bridge.createProject(parseInput(OperationSchemas.createProject.input, raw)),
         updateProject: (raw) =>
           client.bridge.updateProject(parseInput(OperationSchemas.updateProject.input, raw)),
-        listProjectRepositories: (raw) =>
-          client.bridge.listProjectRepositories(
-            parseInput(OperationSchemas.listProjectRepositories.input, raw)
-          ),
-        updateProjectRepositoryItems: (raw) =>
-          client.bridge.updateProjectRepositoryItems(
-            parseInput(OperationSchemas.updateProjectRepositoryItems.input, raw)
-          ),
         listConversations: (raw) =>
           client.bridge.listConversations(
             parseInput(OperationSchemas.listConversations.input, raw)
@@ -112,6 +105,7 @@ export function registerProjectAssistantIpc(input: {
         listPlanVersions: (raw) =>
           client.bridge.listPlanVersions(parseInput(OperationSchemas.listPlanVersions.input, raw)),
         ...planWorkIpcOperations(client),
+        ...localDispatchIpcOperations(client),
         getPlanVersion: (raw) =>
           client.bridge.getPlanVersion(parseInput(OperationSchemas.getPlanVersion.input, raw)),
         getSnapshot: (raw) =>

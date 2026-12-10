@@ -11,8 +11,20 @@ import {
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
-import { isMultiMemberExecutionEnabled } from '../backend-runtime-configuration.js'
+import {
+  isLocalDispatchV2Enabled,
+  isMultiMemberExecutionEnabled
+} from '../backend-runtime-configuration.js'
 import { fail, parseCommand } from '../project-domain/domain-error.js'
+import {
+  lookupOwnedExecutionHost,
+  resolveLocalExecutionGrantHost
+} from '../project-domain/local-dispatch-guards.js'
+import {
+  StoredLocalExecutionGrantSchema,
+  type StoredLocalExecutionGrant
+} from '../project-domain/local-dispatch-proposal.js'
+import { revokeTurnLocalDispatches } from '../project-domain/local-dispatch-turn-revocation.js'
 import { appendUserMessage } from '../project-domain/messages.js'
 import { withOperationReceipt } from '../project-domain/operation-receipts.js'
 import { requireConversation } from '../project-domain/project-access.js'
@@ -73,6 +85,30 @@ export async function submitTurn(
         conversationId: input.conversationId,
         write: true
       })
+      if (input.roomCli && input.localExecutionGrant) {
+        fail('invalid-input')
+      }
+      let storedLocalExecutionGrant: StoredLocalExecutionGrant | null = null
+      if (input.localExecutionGrant) {
+        if (!isLocalDispatchV2Enabled()) fail('unsupported-capability')
+        if (input.mode.kind !== 'chat') fail('invalid-input')
+        if (
+          !(hooks.multiMemberExecutionEnabled ?? isMultiMemberExecutionEnabled()) &&
+          project.owner !== identity.subject
+        ) {
+          fail('forbidden')
+        }
+        const hostCheck = await resolveLocalExecutionGrantHost(client, {
+          projectId: project.id,
+          hostId: input.localExecutionGrant.hostId,
+          subject: identity.subject
+        })
+        storedLocalExecutionGrant = StoredLocalExecutionGrantSchema.parse(
+          hostCheck.ok
+            ? input.localExecutionGrant
+            : { ...input.localExecutionGrant, fallbackReason: hostCheck.fallbackReason }
+        )
+      }
       if (input.roomCli) {
         if (
           !(hooks.multiMemberExecutionEnabled ?? isMultiMemberExecutionEnabled()) &&
@@ -92,18 +128,13 @@ export async function submitTurn(
         )
           fail('invalid-input')
         if (input.roomCli.hostId) {
-          const host = (
-            await client.query<{ subject: string; revoked: boolean; live: boolean }>(
-              `SELECT subject, revoked, (expires_at > clock_timestamp()) AS live
-               FROM project_assistant.execution_hosts
-               WHERE id = $1 AND project_id = $2`,
-              [input.roomCli.hostId, project.id]
-            )
-          ).rows[0]
-          if (!host) fail('not-found')
-          if (host.subject !== identity.subject) fail('forbidden')
+          const host = await lookupOwnedExecutionHost(client, {
+            projectId: project.id,
+            hostId: input.roomCli.hostId,
+            subject: identity.subject
+          })
+          if (!host || !host.live) fail('not-found')
           if (host.revoked) fail('host-revoked')
-          if (!host.live) fail('not-found')
         }
       }
       await hooks.validatePlanMode?.({ client, identity, projectId: project.id, mode: input.mode })
@@ -113,8 +144,8 @@ export async function submitTurn(
         attemptId = AttemptIdSchema.parse(randomUUID())
       const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
       await client.query(
-        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions,pi_chat,room_cli)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        `INSERT INTO project_assistant.turns(id,project_id,conversation_id,requested_by,request_id,input_fingerprint,mode,current_attempt_id,secret_interactions,user_interactions,pi_chat,room_cli,local_execution_grant)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)`,
         [
           turnId,
           project.id,
@@ -127,7 +158,8 @@ export async function submitTurn(
           input.secretInteractions === 1 && input.mode.kind === 'chat',
           input.userInteractions === 1 && input.mode.kind === 'chat',
           piChat,
-          input.roomCli ?? null
+          input.roomCli ?? null,
+          storedLocalExecutionGrant ? JSON.stringify(storedLocalExecutionGrant) : null
         ]
       )
       await client.query(
@@ -187,11 +219,17 @@ export async function attemptCommand(
         fail('forbidden')
       if (record.turn.attempt.id !== input.expectedAttemptId) fail('attempt-conflict')
       if (operation === 'cancelTurn') {
-        if (isActive(record.turn.attempt.state))
+        if (isActive(record.turn.attempt.state)) {
           await setGenerationState(client, record, {
             kind: 'cancelled',
             checkpoint: record.checkpoint
           })
+          await revokeTurnLocalDispatches(client, {
+            projectId: record.projectId,
+            turnId: record.turn.id,
+            actorSubject: identity.subject
+          })
+        }
       } else {
         if (isActive(record.turn.attempt.state) || record.turn.attempt.state.kind === 'completed')
           fail('attempt-conflict')
@@ -210,6 +248,12 @@ export async function attemptCommand(
           'UPDATE project_assistant.turns SET current_attempt_id=$2,active=true WHERE id=$1',
           [input.turnId, id]
         )
+        await revokeTurnLocalDispatches(client, {
+          projectId: record.projectId,
+          turnId: record.turn.id,
+          actorSubject: identity.subject,
+          excludeAttemptId: id
+        })
         const next = await readGeneration(client, input.turnId)
         await appendTurnEvent({
           client,

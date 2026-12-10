@@ -9,20 +9,23 @@ export function createOfficialModelPort(
     officialConfig: OfficialMemoryConfiguration
     visibleRecall: (data: unknown) => Promise<unknown>
     binding: () => TencentBinding | undefined
+    isolateLocalDispatchRouting?: boolean
   }
 ): ModelPort {
-  const readTools = (signal: AbortSignal) => {
-    const binding = options.binding()
-    if (!binding) throw new Error('Tencent memory identity required')
-    return createTencentReadTools({
-      config: options.officialConfig,
-      binding,
-      visibleRecall: options.visibleRecall,
-      signal,
-      transport: options.transport
-    })
-  }
-  const auxiliary = createMastraModelPort({ ...options, readTools })
+  const readTools = options.isolateLocalDispatchRouting
+    ? undefined
+    : (signal: AbortSignal) => {
+        const binding = options.binding()
+        if (!binding) throw new Error('Tencent memory identity required')
+        return createTencentReadTools({
+          config: options.officialConfig,
+          binding,
+          visibleRecall: options.visibleRecall,
+          signal,
+          transport: options.transport
+        })
+      }
+  const auxiliary = createMastraModelPort({ ...options, ...(readTools ? { readTools } : {}) })
   return {
     extract: auxiliary.extract,
     countTokens: auxiliary.countTokens,
@@ -54,7 +57,11 @@ export function createOfficialModelPort(
           }
         )
       }
-      return createMastraModelPort({ ...options, transport, readTools }).stream(request)
+      return createMastraModelPort({
+        ...options,
+        transport,
+        ...(readTools ? { readTools } : {})
+      }).stream(request)
     }
   }
 }

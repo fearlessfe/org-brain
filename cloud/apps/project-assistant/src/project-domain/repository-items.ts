@@ -75,3 +75,42 @@ export function normalizeRepositoryItems(
 
   return parseCommand(WorkspaceRepositoryItemsSchema, normalized)
 }
+
+/** Reconciles a flat URL array into structured repository_items while preserving metadata for unchanged keys. */
+export function reconcileRepositoryUrlsIntoItems(
+  urls: readonly string[],
+  existingItems: readonly WorkspaceRepositoryItem[]
+): WorkspaceRepositoryItem[] {
+  const existingByKey = new Map(
+    existingItems.map((item) => [canonicalCloneKey(item.repositoryUrl), item])
+  )
+  const seenKeys = new Set<string>()
+  const reconciled: WorkspaceRepositoryItem[] = []
+  for (const url of urls) {
+    let key: string
+    try {
+      key = canonicalCloneKey(url)
+    } catch {
+      fail('invalid-input')
+    }
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const matched = existingByKey.get(key)
+    if (matched) {
+      reconciled.push({
+        ...matched,
+        repositoryUrl: url,
+        canonicalCloneKey: key
+      })
+    } else {
+      reconciled.push({
+        repositoryId: randomUUID(),
+        repositoryUrl: url,
+        canonicalCloneKey: key,
+        name: deriveRepositoryName(url),
+        description: ''
+      })
+    }
+  }
+  return parseCommand(WorkspaceRepositoryItemsSchema, reconciled)
+}

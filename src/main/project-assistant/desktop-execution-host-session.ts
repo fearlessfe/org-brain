@@ -1,6 +1,11 @@
 import type { Result } from '@orca-cloud/project-assistant-contract'
-import type { DesktopExecutionHostStatus } from '../../shared/project-assistant-local-sync'
 import type {
+  DesktopExecutionHostStatus,
+  LocalDispatchResolvedTarget
+} from '../../shared/project-assistant-local-sync'
+import type {
+  PairingWorkspaceDispatchTargetParams,
+  PairingWorkspaceDispatchTargetResult,
   PairingWorkspaceExecutionHostParams,
   PairingWorkspaceExecutionHostResult
 } from '../../shared/remote-runtime/pairing/workspace-execution-host-contract'
@@ -41,10 +46,12 @@ export async function readDesktopHostStatus(input: {
   ensureHostAsync: () => Promise<{ hostId: string } | null>
   ensureHostBackground: () => void
   getReadyRepositories: (scope: WorkspaceProjectScope) => Promise<ReadyWorkspaceRepository[]>
+  dispatchProtocolV2?: boolean
 }): Promise<DesktopExecutionHostStatus> {
   if (input.disposed || input.session.kind !== 'signed-in') {
     return { ...SIGNED_OUT_HOST_STATUS }
   }
+  const v2Enabled = Boolean(input.dispatchProtocolV2)
   const [readyRepos, tombstone] = await Promise.all([
     input.getReadyRepositories({
       apiOrigin: input.normalizedApiOrigin,
@@ -67,7 +74,7 @@ export async function readDesktopHostStatus(input: {
       status: 'registering',
       hostId: null,
       readyRepositoryIds,
-      dispatchProtocolV2: false,
+      dispatchProtocolV2: v2Enabled,
       lastHeartbeatAt: null,
       error: null
     }
@@ -77,7 +84,7 @@ export async function readDesktopHostStatus(input: {
     ...(entry.revoked ? { revoked: true } : {}),
     hostId: entry.hostId,
     readyRepositoryIds,
-    dispatchProtocolV2: false,
+    dispatchProtocolV2: v2Enabled,
     lastHeartbeatAt: entry.lastHeartbeatAt,
     error: entry.error
   }
@@ -92,6 +99,7 @@ export async function resolveDesktopPairingHostResult(input: {
   getEntryError: (projectId: string) => string | null | undefined
   getTools: () => Promise<ProbedExecutionTools>
   getReadyRepositories: (scope: WorkspaceProjectScope) => Promise<ReadyWorkspaceRepository[]>
+  dispatchProtocolV2?: boolean
 }): Promise<PairingWorkspaceExecutionHostResult> {
   const session = await input.getSession()
   if (input.isDisposed() || session.kind !== 'signed-in') {
@@ -130,12 +138,36 @@ export async function resolveDesktopPairingHostResult(input: {
     hostId: ensured.hostId,
     capabilities: {
       hostKind: 'desktop',
-      dispatchProtocolV2: false,
+      dispatchProtocolV2: Boolean(input.dispatchProtocolV2),
       agents: boundedReadyIds.length > 0 ? tools.agents : [],
       readyRepositoryIds: boundedReadyIds
     },
     readyRepositoryIds: boundedReadyIds
   }
+}
+
+export async function resolveDesktopPairingDispatchTargetResult(input: {
+  params: PairingWorkspaceDispatchTargetParams
+  normalizedApiOrigin: string
+  getSession: () => Promise<PublicSession>
+  isDisposed: () => boolean
+  resolveTarget: (
+    cloudProjectId: string,
+    dispatchId: string
+  ) => Promise<LocalDispatchResolvedTarget | null>
+}): Promise<PairingWorkspaceDispatchTargetResult> {
+  const session = await input.getSession()
+  if (input.isDisposed() || session.kind !== 'signed-in') {
+    return { status: 'desktop-signed-out' }
+  }
+  if (
+    normalizeApiOrigin(input.params.apiOrigin) !== input.normalizedApiOrigin ||
+    session.subject !== input.params.expectedSubject
+  ) {
+    return { status: 'subject-mismatch' }
+  }
+  const target = await input.resolveTarget(input.params.projectId, input.params.dispatchId)
+  return { status: 'ready', target }
 }
 
 export async function initializeProjectHostEntry(input: {

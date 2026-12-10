@@ -206,7 +206,7 @@ describe('project-worker explicit capabilities and active revocation shutdown', 
         const caps = isRecord(captured.body.capabilities) ? captured.body.capabilities : undefined
         if (pollCount === 1) {
           expect(caps?.hostKind).toBe('cli')
-          expect(caps?.dispatchProtocolV2).toBe(false)
+          expect(caps?.dispatchProtocolV2).toBe(true)
           return jsonResponse(400, {
             error: {
               code: 'invalid-input',
@@ -231,10 +231,10 @@ describe('project-worker explicit capabilities and active revocation shutdown', 
     )
     const registered = await resolveWorkerConnection(regFile, false)
     expect(registered.hostKind).toBe('cli')
-    expect(registered.dispatchProtocolV2).toBe(false)
+    expect(registered.dispatchProtocolV2).toBe(true)
     const onDisk = parseJsonRecord(await readFile(regFile, 'utf8'))
     expect(onDisk.hostKind).toBe('cli')
-    expect(onDisk.dispatchProtocolV2).toBe(false)
+    expect(onDisk.dispatchProtocolV2).toBe(true)
 
     const { cwd, supervisorPath } = await setupWorkerSandbox(TEST_ENDPOINT, hostId)
     const done = runProjectWorker(cwd, false, {

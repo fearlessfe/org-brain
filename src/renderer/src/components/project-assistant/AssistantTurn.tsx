@@ -1,17 +1,23 @@
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import { isActiveTurn, type TurnView } from '@/store/project-assistant/assistant-state'
+import {
+  isActiveTurn,
+  type AssistantState,
+  type TurnView
+} from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError } from './AssistantFeedback'
 import { AssistantResponse } from './AssistantResponse'
 export function AssistantTurn({
   store,
+  state: assistantState,
   view,
   busy,
   readOnly
 }: {
   store: ProjectAssistantStore
+  state?: AssistantState
   view: TurnView
   busy: boolean
   readOnly: boolean
@@ -36,7 +42,14 @@ export function AssistantTurn({
           </p>
           {Boolean(view.text || view.parts?.length) && (
             <div className="min-w-0 break-words">
-              <AssistantResponse text={view.text} parts={view.parts} growing={active} />
+              <AssistantResponse
+                text={view.text}
+                parts={view.parts}
+                growing={active}
+                store={store}
+                state={assistantState}
+                readOnly={readOnly}
+              />
             </div>
           )}
         </>

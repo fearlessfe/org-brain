@@ -52,7 +52,12 @@ export function createProjectExecution(options: {
           [hostId, input.projectId, identity.subject, input.label, hostDigest(token)]
         )
         await recordProjectChange({ client, projectId: input.projectId, kind: 'plan' })
-        return { hostId, token, endpoint: API_PREFIX + '/execution-host' }
+        return {
+          hostId,
+          projectId: input.projectId,
+          token,
+          endpoint: API_PREFIX + '/execution-host'
+        }
       }),
     revokeExecutionHost: ({ identity, input: raw }: Input<'revokeExecutionHost'>) =>
       tx(async (client) => {

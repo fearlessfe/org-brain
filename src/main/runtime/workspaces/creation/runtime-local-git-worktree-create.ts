@@ -132,12 +132,14 @@ export async function createRuntimeLocalGitWorktree(args: {
   }
   const addOptions: AddWorktreeOptions = {
     ...preparedWorktreeOptions,
+    ...(args.request.detach ? { detach: true } : {}),
     ...(args.checkoutExistingBranch ? { checkoutExistingBranch: true } : {}),
     ...(args.request.branchIntent === 'open-existing-v2' && !args.checkoutExistingBranch
       ? { trackRemoteBranch: true }
       : {})
   }
   const shouldRetireGeneratedName =
+    !args.request.detach &&
     args.request.nameWasGenerated === true &&
     Boolean(args.effectiveSanitizedName) &&
     isGeneratedWorktreeCreateName(args.effectiveSanitizedName!)
@@ -147,8 +149,9 @@ export async function createRuntimeLocalGitWorktree(args: {
     // The mutation's trailing invalidation drops scans started before the new worktree appeared.
     addResult = await runOrcaWorktreeMutation(args.repo.id, () =>
       args.timing.time('git_worktree_add', async () => {
-        // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
+        // Exact and detached modes skip prepared checkouts because prepared checkouts carry a branch.
         if (
+          args.request.detach ||
           sparseDirectories.length > 0 ||
           args.checkoutExistingBranch ||
           args.request.branchIntent === 'open-existing-v2' ||

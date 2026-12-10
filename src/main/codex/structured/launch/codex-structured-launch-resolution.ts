@@ -3,6 +3,10 @@ import { codexPooledRunOf } from '../../app-server/shared-servers/codex-shared-s
 import { pinProviderRelayFront } from '../../../provider-relay/provider-relay-front-pins'
 import { agentOwnMcpServerNames } from '../../../mcp-servers/agent-own-mcp-server-names'
 import { withSessionMcpToolsEnv } from '../../../mcp-servers/session-mcp-tools'
+import {
+  codexWorkerContextThreadConfig,
+  withWorkerContextToken
+} from '../../../mcp-servers/worker-context-mcp'
 import { pathEnvRelativeTo } from '../../../../shared/shell/command-resolution/node-cli-command-resolution'
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
 import {
@@ -198,13 +202,18 @@ export function codexStructuredLaunchPart(
     if (offered.front !== null && !tools.usesRelay) {
       pinProviderRelayFront(record.sessionId, null)
     }
-    const threadConfig = basis.readOnly
+    const context = basis.workerContext ?? null
+    const baseThreadConfig = basis.readOnly
       ? codexReadOnlyThreadConfig(basis.readOnly)
       : tools.servers.length > 0
         ? await import('../../../bots/bot-tools-codex').then(
             async ({ codexBotToolsThreadConfig, readCodexStdioToolNames }) =>
               codexBotToolsThreadConfig(tools, await readCodexStdioToolNames(codexHome))
           )
+        : null
+    const threadConfig =
+      baseThreadConfig || context
+        ? { ...baseThreadConfig, ...(context ? codexWorkerContextThreadConfig(context) : {}) }
         : null
     // Codex saves a thread at its first turn; one that exchanged a turn lost its history, not nothing.
     // Turns written since this thread's creation fence ran on it, even before Codex echoed the send.
@@ -253,12 +262,15 @@ export function codexStructuredLaunchPart(
         ...(basis.readOnly && threadConfig ? { readOnly: basis.readOnly } : {}),
         ...(basis.toolFree ? { ephemeral: true as const } : {})
       },
-      env: withNativeChatVisualsEnv(
-        withSessionMcpToolsEnv(
-          { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
-          tools
+      env: withWorkerContextToken(
+        withNativeChatVisualsEnv(
+          withSessionMcpToolsEnv(
+            { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
+            tools
+          ),
+          visuals
         ),
-        visuals
+        context
       ),
       commandEnv: tools.commandEnv,
       // Clear inherited scratch paths that may belong to another chat.

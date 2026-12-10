@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -196,13 +196,55 @@ describe('workspace local project sync', () => {
     const cleared = store.getProject(created.id)!.members!.find((m) => m.repoId === 'repo-1')!
     expect(cleared.defaultBaseBranch).toBeUndefined()
     expect(cleared.description).toBeUndefined()
+    // Auto-matched cloud-managed repositories stay pending-confirmation until explicitly confirmed by the member.
     expect(
       await sync.getReadyRepositories({
         apiOrigin: ORIGIN_PROD,
         subject: SUBJECT_A,
         cloudProjectId: PROJECT_ID
       })
-    ).toEqual([{ cloudRepositoryId: REPO_CLOUD_ID_1, localPath: repo1.path }])
+    ).toEqual([])
+    const confirmedState = await sync.confirmRepository({
+      cloudProjectId: PROJECT_ID,
+      cloudRepositoryId: REPO_CLOUD_ID_1
+    })
+    expect(confirmedState.repositories[0]?.status).toBe('ready')
+    expect(
+      await sync.getReadyRepositories({
+        apiOrigin: ORIGIN_PROD,
+        subject: SUBJECT_A,
+        cloudProjectId: PROJECT_ID
+      })
+    ).toEqual([
+      {
+        cloudRepositoryId: REPO_CLOUD_ID_1,
+        localRepoId: 'repo-1',
+        localPath: repo1.path,
+        hooksTrusted: false,
+        linkMode: 'cloud-managed'
+      }
+    ])
+
+    await sync.trustRepositoryHooks({
+      cloudProjectId: PROJECT_ID,
+      cloudRepositoryId: REPO_CLOUD_ID_1,
+      trusted: true
+    })
+    expect(
+      await sync.getReadyRepositories({
+        apiOrigin: ORIGIN_PROD,
+        subject: SUBJECT_A,
+        cloudProjectId: PROJECT_ID
+      })
+    ).toEqual([
+      {
+        cloudRepositoryId: REPO_CLOUD_ID_1,
+        localRepoId: 'repo-1',
+        localPath: repo1.path,
+        hooksTrusted: true,
+        linkMode: 'cloud-managed'
+      }
+    ])
   })
 
   it('previews trust transfer details and requires explicit confirmation to link an existing local project', async () => {
@@ -242,7 +284,8 @@ describe('workspace local project sync', () => {
       localProjectId: 'existing-proj',
       displayName: 'My Local Project',
       extraMemberNames: ['service', 'local-docs'],
-      secretNames: ['DB_PASSWORD', 'API_BASE'],
+      envVarNames: ['API_BASE'],
+      secretNames: ['DB_PASSWORD'],
       mcpServerNames: ['postgres'],
       hookRepos: ['service']
     })
@@ -359,7 +402,15 @@ describe('workspace local project sync', () => {
         subject: SUBJECT_A,
         cloudProjectId: PROJECT_ID
       })
-    ).toEqual([{ cloudRepositoryId: REPO_CLOUD_ID_2, localPath: folderRepo.path }])
+    ).toEqual([
+      {
+        cloudRepositoryId: REPO_CLOUD_ID_2,
+        localRepoId: 'folder-1',
+        localPath: folderRepo.path,
+        hooksTrusted: false,
+        linkMode: 'cloud-managed'
+      }
+    ])
 
     const afterUnbind = await sync1.unbindRepository({
       cloudProjectId: PROJECT_ID,
@@ -381,5 +432,85 @@ describe('workspace local project sync', () => {
     await expect(
       sync2.syncProject({ cloudProjectId: PROJECT_ID, cloudProjectName: 'X', items: [] })
     ).rejects.toThrow(/sign in/i)
+  })
+
+  it('treats a legacy cloud-managed binding persisted without confirmedByUser as pending until confirmed', async () => {
+    const repo1 = makeRepo('repo-1', 'app')
+    const store = createInMemoryStoreAdapter({
+      repos: [repo1],
+      remoteUrls: { 'repo-1': 'https://github.com/acme/app.git' }
+    })
+    const account = { apiOrigin: ORIGIN_PROD, subject: SUBJECT_A }
+    const sync = createWorkspaceLocalProjectSync({
+      userDataPath: tempDir,
+      store,
+      getActiveAccount: async () => account
+    })
+    await sync.syncProject({
+      cloudProjectId: PROJECT_ID,
+      cloudProjectName: 'Cloud Project',
+      items: [
+        {
+          repositoryId: REPO_CLOUD_ID_1,
+          repositoryUrl: 'https://github.com/acme/app',
+          canonicalCloneKey: 'github.com/acme/app',
+          name: 'App',
+          description: ''
+        }
+      ]
+    })
+
+    // Bindings persisted before confirmedByUser existed carry no flag; simulate that upgrade state.
+    const persistedPath = path.join(tempDir, 'project-assistant', 'local-project-sync.json')
+    const legacy: {
+      projects: Record<string, { repositories: Record<string, { confirmedByUser?: boolean }> }>
+    } = JSON.parse(await readFile(persistedPath, 'utf8'))
+    for (const binding of Object.values(legacy.projects)) {
+      for (const repoBinding of Object.values(binding.repositories)) {
+        delete repoBinding.confirmedByUser
+      }
+    }
+    await writeFile(persistedPath, JSON.stringify(legacy, null, 2))
+
+    const reloaded = createWorkspaceLocalProjectSync({
+      userDataPath: tempDir,
+      store,
+      getActiveAccount: async () => account
+    })
+    const state = await reloaded.getState({ cloudProjectId: PROJECT_ID })
+    expect(state.repositories.find((r) => r.cloudRepositoryId === REPO_CLOUD_ID_1)?.status).toBe(
+      'pending-confirmation'
+    )
+    expect(
+      await reloaded.getReadyRepositories({
+        apiOrigin: ORIGIN_PROD,
+        subject: SUBJECT_A,
+        cloudProjectId: PROJECT_ID
+      })
+    ).toEqual([])
+
+    await reloaded.confirmRepository({
+      cloudProjectId: PROJECT_ID,
+      cloudRepositoryId: REPO_CLOUD_ID_1
+    })
+    const confirmed = await reloaded.getState({ cloudProjectId: PROJECT_ID })
+    expect(
+      confirmed.repositories.find((r) => r.cloudRepositoryId === REPO_CLOUD_ID_1)?.status
+    ).toBe('ready')
+    expect(
+      await reloaded.getReadyRepositories({
+        apiOrigin: ORIGIN_PROD,
+        subject: SUBJECT_A,
+        cloudProjectId: PROJECT_ID
+      })
+    ).toEqual([
+      {
+        cloudRepositoryId: REPO_CLOUD_ID_1,
+        localRepoId: 'repo-1',
+        localPath: repo1.path,
+        hooksTrusted: false,
+        linkMode: 'cloud-managed'
+      }
+    ])
   })
 })

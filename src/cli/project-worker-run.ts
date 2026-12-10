@@ -8,13 +8,21 @@ import {
   processGroupExists
 } from '@orca/process-host/process-tree-termination'
 import { z } from 'zod'
-import type { jobSchema } from './project-worker-journal'
-import { fsError, journalTime, readJournal, writeJournal } from './project-worker-journal'
+import type { jobSchema, workerConnection } from './project-worker-journal'
+import {
+  fsError,
+  journalDirectory,
+  journalTime,
+  readJournal,
+  receiptSchema,
+  writeJournal
+} from './project-worker-journal'
 import { DEFAULT_TERMINATION_GRACE_MS, terminateChildProcessTree } from './project-worker-process'
 import {
   markRunProcessJournalStopped,
   writeRunProcessJournalSync
 } from './project-worker-process-journal'
+import { postWorkerControl } from './project-worker-transport'
 
 // The host service permits reassignment after 30 seconds without an observation.
 const observationLeaseMs = 30_000
@@ -152,4 +160,94 @@ export async function supervisorExited(directory: string) {
   }
   // Legacy journals have no PID; only a reboot proves that their writer has gone.
   return false
+}
+
+export async function processLegacyWorkerJobStep(input: {
+  cwd: string
+  root: string
+  connection: z.infer<typeof workerConnection>
+  effectiveJob: z.infer<typeof jobSchema>
+  activeRuns: Map<string, ActiveWorkerRun>
+  startRun: typeof startWorkerRun
+  fetchImpl: typeof fetch
+  signal: AbortSignal
+  terminationGraceMs?: number
+  handleRevocationLists: (
+    revokedIds: readonly string[],
+    fallbackReason: string,
+    payload?: unknown,
+    fallbackCode?: string
+  ) => Promise<void>
+}): Promise<void> {
+  const { activeRuns, connection, cwd, effectiveJob, fetchImpl, root, signal, startRun } = input
+  const directory = join(root, connection.hostId, effectiveJob.runId)
+  await journalDirectory(directory)
+  const receipt = await readJournal(join(directory, 'result.json'), receiptSchema)
+  if (receipt) {
+    const res = await postWorkerControl(
+      connection,
+      { ...receipt, runId: effectiveJob.runId },
+      signal,
+      fetchImpl
+    )
+    await input.handleRevocationLists(
+      res.revokedRunIds,
+      'Run revoked before completion.',
+      res.payload
+    )
+    return
+  }
+  if (
+    !activeRuns.has(effectiveJob.runId) &&
+    (await journalTime(join(directory, 'started.json'))) === null
+  ) {
+    try {
+      activeRuns.set(
+        effectiveJob.runId,
+        startRun(cwd, directory, effectiveJob, connection.endpoint, {
+          hostId: connection.hostId,
+          terminationGraceMs: input.terminationGraceMs
+        })
+      )
+    } catch {
+      await writeJournal(
+        join(directory, 'result.json'),
+        { kind: 'fail', evidence: 'The execution host could not start the task supervisor.' },
+        false
+      )
+    }
+    return
+  }
+  const active = activeRuns.get(effectiveJob.runId)
+  const heartbeat = await journalTime(join(directory, 'heartbeat'))
+  const verdict = heartbeat !== null && Date.now() - heartbeat < 12000 ? 'live' : 'unverifiable'
+  if (!active && verdict === 'unverifiable' && (await supervisorExited(directory))) {
+    await writeJournal(
+      join(directory, 'result.json'),
+      {
+        kind: 'fail',
+        evidence:
+          'The execution host restarted or its supervisor exited before recording a delivery.'
+      },
+      false
+    )
+    return
+  }
+  if (heartbeat !== null || !active) {
+    const obs = await postWorkerControl(
+      connection,
+      { kind: 'observe', runId: effectiveJob.runId, verdict },
+      signal,
+      fetchImpl
+    )
+    if (obs.revokedRunIds.length > 0) {
+      await input.handleRevocationLists(
+        obs.revokedRunIds,
+        'Run revoked during observation.',
+        obs.payload
+      )
+    } else if (verdict === 'live') {
+      active?.renew()
+    }
+  }
 }

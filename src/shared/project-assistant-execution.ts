@@ -7,8 +7,16 @@ export async function listExecutionHosts(bridge: ProjectAssistantBridge, project
   let result = await bridge.listExecutionHosts({
     projectId,
     includeCapabilities: true,
-    includeRework: true
+    includeRework: true,
+    includeProtocolCapabilities: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.listExecutionHosts({
+      projectId,
+      includeCapabilities: true,
+      includeRework: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.listExecutionHosts({ projectId, includeCapabilities: true })
   }

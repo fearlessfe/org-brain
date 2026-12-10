@@ -2,6 +2,7 @@ import type { ChunkType } from '@mastra/core/stream'
 import {
   AskUserDetailsSchema,
   AskUserResultSchema,
+  LocalDispatchToolResultSchema,
   type ResponseActivity
 } from '@orca-cloud/project-assistant-contract'
 
@@ -18,12 +19,19 @@ export function modelResponseActivity(chunk: ChunkType, step: number): ResponseA
     name === 'ask_user' && chunk.type === 'tool-result'
       ? AskUserResultSchema.safeParse(chunk.payload.result)
       : null
+  const localDispatchResult =
+    name === 'propose_local_dispatch' && chunk.type === 'tool-result'
+      ? LocalDispatchToolResultSchema.safeParse(chunk.payload.result)
+      : null
   return {
     kind: 'tool',
     id: chunk.payload.toolCallId,
     name,
     ...(question?.success ? { question: question.data } : {}),
     ...(answer?.success ? { answer: answer.data } : {}),
+    ...(localDispatchResult?.success
+      ? { localDispatch: { dispatchId: localDispatchResult.data.dispatchId } }
+      : {}),
     category: /^(skill|use_skill)$/i.test(name)
       ? 'skill'
       : /^(agent|task|spawn_agent|subagent)$/i.test(name)

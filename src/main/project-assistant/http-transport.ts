@@ -4,6 +4,7 @@ import { AssistantClientError, clientError, parseApiError } from './client-proto
 import type { WorkspaceConnection } from './client-config'
 import {
   DISCUSSION_MEMORY_CAPABILITY,
+  LOCAL_DISPATCH_HEADER,
   RESPONSE_PARTS_HEADER,
   USER_REQUESTS_HEADER,
   MEMORY_SOURCES_HEADER
@@ -34,7 +35,8 @@ export function createHttpTransport(config: WorkspaceConnection, request: typeof
             ? {
                 [MEMORY_SOURCES_HEADER]: DISCUSSION_MEMORY_CAPABILITY,
                 [RESPONSE_PARTS_HEADER]: '1',
-                [USER_REQUESTS_HEADER]: '1'
+                [USER_REQUESTS_HEADER]: '1',
+                [LOCAL_DISPATCH_HEADER]: '1'
               }
             : {}),
           ...(input.kind === 'auth' ? { apikey: config.anonKey } : {}),

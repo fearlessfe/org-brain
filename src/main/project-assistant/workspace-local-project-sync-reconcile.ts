@@ -203,6 +203,8 @@ export async function reconcileCloudProjectSync(input: {
     let localMemberId = existing?.localMemberId ?? null
     let createdBySync = existing?.createdBySync ?? false
     const explicitlyUnbound = existing?.explicitlyUnbound ?? false
+    let confirmedByUser = existing?.confirmedByUser
+    const hooksTrusted = existing?.hooksTrusted
 
     if (localRepoId) {
       const repo = store.getRepo(localRepoId)
@@ -217,6 +219,7 @@ export async function reconcileCloudProjectSync(input: {
       if (matched) {
         claimedRepoIds.add(matched.id)
         localRepoId = matched.id
+        confirmedByUser = binding.linkMode === 'user-linked'
         const attached = ensureMemberForRepo(
           nextMembers,
           matched,
@@ -241,7 +244,9 @@ export async function reconcileCloudProjectSync(input: {
       ...(item.defaultBranch !== undefined ? { defaultBranch: item.defaultBranch } : {}),
       description: item.description,
       ...(createdBySync ? { createdBySync: true } : {}),
-      ...(explicitlyUnbound ? { explicitlyUnbound: true } : {})
+      ...(explicitlyUnbound ? { explicitlyUnbound: true } : {}),
+      ...(confirmedByUser !== undefined ? { confirmedByUser } : {}),
+      ...(hooksTrusted !== undefined ? { hooksTrusted } : {})
     }
   }
 

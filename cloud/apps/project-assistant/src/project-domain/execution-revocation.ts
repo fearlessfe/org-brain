@@ -1,7 +1,25 @@
 import type { ApiError } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 
-export function mapRevocationReason(reason: string | null | undefined): ApiError['code'] {
+export type RevocationErrorCode =
+  | 'forbidden'
+  | 'host-revoked'
+  | 'room-access-revoked'
+  | 'project-archived'
+  | 'run-revoked'
+
+export type DispatchRevocationCode = RevocationErrorCode | 'cancelled'
+
+export const REVOCATION_ERROR_CODES: ReadonlySet<ApiError['code']> = new Set<ApiError['code']>([
+  'host-revoked',
+  'room-access-revoked',
+  'run-revoked',
+  'forbidden',
+  'project-archived',
+  'cancelled'
+])
+
+export function mapRevocationReason(reason: string | null | undefined): RevocationErrorCode {
   switch (reason) {
     case 'host-revoked':
       return 'host-revoked'
@@ -16,6 +34,20 @@ export function mapRevocationReason(reason: string | null | undefined): ApiError
     default:
       return 'run-revoked'
   }
+}
+
+export function mapDispatchRevocationCode(input: {
+  status?: string | null
+  revocationReason?: string | null
+}): DispatchRevocationCode {
+  if (
+    input.status === 'cancelling' ||
+    input.status === 'cancelled' ||
+    input.revocationReason === 'run-cancelled'
+  ) {
+    return 'cancelled'
+  }
+  return mapRevocationReason(input.revocationReason)
 }
 
 export function revokeErrorFromLiveState(state: {
@@ -51,17 +83,7 @@ export async function acknowledgeRevokedRunStop(
      RETURNING id`,
     [runId, hostId, evidence]
   )
-  if (run.rowCount) return 'execution-run' as const
-  const stage = await client.query(
-    `UPDATE project_assistant.room_cli_stages
-     SET revocation_stopped_at = COALESCE(revocation_stopped_at, clock_timestamp()),
-         phase = CASE WHEN phase IN ('queued', 'claimed', 'running') THEN 'revoked' ELSE phase END,
-         digest = NULL
-     WHERE id = $1 AND host_id = $2 AND revoked_at IS NOT NULL
-     RETURNING id`,
-    [runId, hostId]
-  )
-  return stage.rowCount ? ('room-cli-stage' as const) : null
+  return run.rowCount ? ('execution-run' as const) : null
 }
 
 /**
@@ -89,24 +111,9 @@ export async function convergeTimedOutRevokedRuns(
      RETURNING id`,
     [hostId, planId]
   )
-  const timedOutStages =
-    planId === null
-      ? await client.query<{ id: string }>(
-          `UPDATE project_assistant.room_cli_stages
-           SET phase = CASE WHEN phase = 'retired' THEN 'retired' ELSE 'revoked' END,
-               digest = NULL
-           WHERE ($1::uuid IS NULL OR host_id = $1)
-             AND revoked_at IS NOT NULL
-             AND revocation_stopped_at IS NULL
-             AND revoked_at <= clock_timestamp() - interval '30 seconds'
-             AND (phase IN ('queued', 'claimed', 'running') OR digest IS NOT NULL)
-           RETURNING id`,
-          [hostId]
-        )
-      : null
   return {
     convergedExecutionRunCount: timedOutRuns.rowCount ?? 0,
-    convergedStageCount: timedOutStages?.rowCount ?? 0
+    convergedStageCount: 0
   }
 }
 
@@ -135,23 +142,9 @@ export async function collectHostRevokedRuns(
      RETURNING id, revocation_reason`,
     [hostId, active]
   )
-  const stageRows = await client.query<{ id: string; revocation_reason: string | null }>(
-    `UPDATE project_assistant.room_cli_stages
-     SET revocation_delivered_at = COALESCE(revocation_delivered_at, clock_timestamp())
-     WHERE host_id = $1
-       AND revoked_at IS NOT NULL
-       AND revocation_reason IS NOT NULL
-       AND revocation_stopped_at IS NULL
-       AND (
-         revoked_at > clock_timestamp() - interval '30 seconds'
-         OR ($2::uuid[] IS NOT NULL AND id = ANY($2::uuid[]))
-       )
-     RETURNING id, revocation_reason`,
-    [hostId, active]
-  )
   return {
     convergedRunCount: converged.convergedExecutionRunCount,
-    revokedRuns: [...runRows.rows, ...stageRows.rows].map((row) => ({
+    revokedRuns: runRows.rows.map((row) => ({
       runId: row.id,
       code: mapRevocationReason(row.revocation_reason)
     }))

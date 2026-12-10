@@ -33,6 +33,7 @@ import { startPRWatchRuntime } from '../lifecycle/pr-watch-runtime'
 import { workerDockFailureSink } from '../../orchestration/dock/worker-dock-provider-failures'
 import { workerDockSourceOfSession } from '../../orchestration/dock/worker-dock-source'
 import { isReadOnlyStructuredWorkerSession } from '../../orchestration/workers/launch/read-only-structured-worker-session'
+import { workerContextForSession } from '../../orchestration/workers/launch/worker-context-mcp'
 import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
@@ -205,6 +206,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       logger,
       ...context.structuredAgentCatalogDependencies(),
       ...botHostDeps,
+      workerContextSession: (sessionId) =>
+        workerContextForSession(sessionId, context.getExistingOrchestrationDb()),
       claudeCliFlags: claudeCliFlagSupport,
       usageLimitAutoContinue: context.usageLimitAutoContinueHostDeps(),
       idleSweep: { idleMs: () => nativeChatIdleStopMs(context.requireStore().getSettings()) },

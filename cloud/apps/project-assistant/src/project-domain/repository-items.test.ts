@@ -5,7 +5,10 @@ import type {
 } from '@orca-cloud/project-assistant-contract'
 import { describe, expect, it } from 'vitest'
 import { DomainError } from './domain-error.js'
-import { normalizeRepositoryItems } from './repository-items.js'
+import {
+  normalizeRepositoryItems,
+  reconcileRepositoryUrlsIntoItems
+} from './repository-items.js'
 
 const uuidV4Pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -135,22 +138,62 @@ describe('normalizeRepositoryItems', () => {
       )
     )
 
-    expectInvalidInput(() =>
-      normalizeRepositoryItems(
+      expectInvalidInput(() =>
+        normalizeRepositoryItems(
+          [
+            {
+              repositoryId: sharedId,
+              repositoryUrl: 'https://github.com/acme/web.git',
+              description: ''
+            },
+            {
+              repositoryId: sharedId,
+              repositoryUrl: 'https://github.com/acme/api.git',
+              description: ''
+            }
+          ],
+          existing
+        )
+      )
+    })
+
+    it('reconciles flat URL arrays into repository_items preserving existing IDs and metadata while deduplicating canonical keys', () => {
+      const mobileId = randomUUID()
+      const existing: WorkspaceRepositoryItem[] = [
+        {
+          repositoryId: mobileId,
+          repositoryUrl: 'https://github.com/acme/mobile.git',
+          canonicalCloneKey: 'github.com/acme/mobile',
+          name: 'Mobile Client',
+          description: 'Primary app',
+          defaultBranch: 'main',
+          roleHint: 'mobile'
+        }
+      ]
+      const reconciled = reconcileRepositoryUrlsIntoItems(
         [
-          {
-            repositoryId: sharedId,
-            repositoryUrl: 'https://github.com/acme/web.git',
-            description: ''
-          },
-          {
-            repositoryId: sharedId,
-            repositoryUrl: 'https://github.com/acme/api.git',
-            description: ''
-          }
+          'ssh://git@github.com/acme/mobile.git',
+          'https://github.com/Acme/Mobile',
+          'https://git.example.org/Team/Docs.git'
         ],
         existing
       )
-    )
+      expect(reconciled).toHaveLength(2)
+      expect(reconciled[0]).toEqual({
+        repositoryId: mobileId,
+        repositoryUrl: 'ssh://git@github.com/acme/mobile.git',
+        canonicalCloneKey: 'github.com/acme/mobile',
+        name: 'Mobile Client',
+        description: 'Primary app',
+        defaultBranch: 'main',
+        roleHint: 'mobile'
+      })
+      expect(reconciled[1]).toMatchObject({
+        repositoryId: expect.stringMatching(uuidV4Pattern),
+        repositoryUrl: 'https://git.example.org/Team/Docs.git',
+        canonicalCloneKey: 'git.example.org/Team/Docs',
+        name: 'Docs',
+        description: ''
+      })
+    })
   })
-})

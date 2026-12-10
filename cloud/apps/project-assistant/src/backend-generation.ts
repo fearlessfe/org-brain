@@ -18,6 +18,7 @@ import {
   ConversationSchema,
   type ImageId,
   type ImageMediaType,
+  type LocalExecutionGrant,
   type MemoryRecall,
   type Message
 } from '@orca-cloud/project-assistant-contract'
@@ -49,6 +50,10 @@ import {
 } from './project-domain/domain-rows.js'
 import { requireProject } from './project-domain/project-access.js'
 import { listProjectRepositories } from './project-domain/projects.js'
+import { createLocalDispatchFromTool } from './project-domain/local-dispatches.js'
+import { parseStoredLocalExecutionGrant } from './project-domain/local-dispatch-proposal.js'
+import type { LocalDispatchToolSession } from './project-domain/local-dispatch-model-tool.js'
+import { recordProjectChange } from './project-notifications/project-changes.js'
 import { DomainError, domainResult, fail } from './project-domain/domain-error.js'
 import type { BackendConfig } from './config.js'
 import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/credential-domain.js'
@@ -56,7 +61,6 @@ import type { CloudSecrets, CloudSecretToolSession } from './cloud-secrets/crede
 type EnabledBackend = Extract<BackendConfig, { kind: 'enabled' }>
 export function createBackendGeneration(options: {
   pool: Pool
-  waitForReceipt: (id: string, signal: AbortSignal) => Promise<void>
   domain: GenerationDomain
   config: EnabledBackend
   transport?: typeof fetch
@@ -88,14 +92,20 @@ export function createBackendGeneration(options: {
         const enabled = await client.query<{
           secret_interactions: boolean
           user_interactions: boolean
+          local_execution_grant: unknown
         }>(
-          'SELECT secret_interactions,user_interactions FROM project_assistant.turns WHERE id=$1',
+          'SELECT secret_interactions,user_interactions,local_execution_grant FROM project_assistant.turns WHERE id=$1',
           [input.turnId]
+        )
+        const { grant: localExecutionGrant, fallbackReason } = parseStoredLocalExecutionGrant(
+          enabled.rows[0]?.local_execution_grant
         )
         return {
           conversation: ConversationSchema.parse(conversation),
           piChat: record.piChat,
           roomCli: record.roomCli,
+          localExecutionGrant,
+          localExecutionFallbackReason: fallbackReason,
           userInteractions:
             enabled.rows[0]?.user_interactions === true && record.turn.mode.kind === 'chat',
           workspaceAgentChat:
@@ -113,7 +123,13 @@ export function createBackendGeneration(options: {
       let activeClaim: GenerationClaim | undefined
       let secretSession: CloudSecretToolSession | undefined
       let askUserSession: ReturnType<UserRequests['forClaim']> | undefined
+      let localDispatchSession: LocalDispatchToolSession | undefined
+      let actualUsesSharedRoomContext = false
       let memoryBinding: TencentBinding | undefined
+      const activeLocalGrant: LocalExecutionGrant | null = binding.localExecutionGrant
+      const isolateLocalRouting = Boolean(
+        activeLocalGrant && activeLocalGrant.includeSharedRoomContext !== true
+      )
       const messageImages = new Map<ImageId, { mediaType: ImageMediaType; data: string }>()
       const cacheMessageImages = async (client: PoolClient, messages: readonly Message[]) => {
         const ids = messages.flatMap((message) => message.images?.map((image) => image.id) ?? [])
@@ -149,12 +165,14 @@ export function createBackendGeneration(options: {
           }
         },
         secretSession: () => secretSession,
-        askUserSession: () => askUserSession
+        askUserSession: () => askUserSession,
+        localDispatchSession: () => localDispatchSession
       }
       const panelUrl = memoryPanelUrl(official.config)
       const model = createOfficialModelPort({
         ...modelOptions,
         officialConfig: official.config,
+        isolateLocalDispatchRouting: isolateLocalRouting,
         ...(panelUrl && binding.workspaceAgentChat
           ? {
               repositoryTools: (signal: AbortSignal) => {
@@ -236,16 +254,27 @@ export function createBackendGeneration(options: {
           stream: (request) => {
             if (binding.roomCli) {
               if (!activeClaim) fail('attempt-conflict')
-              return streamRoomCli(
-                options.pool,
-                activeClaim,
-                binding.roomCli,
-                request.snapshot,
-                request.signal,
-                options.waitForReceipt
-              )
+              return streamRoomCli(options.pool, activeClaim, binding.roomCli, request.snapshot)
             }
-            if (!binding.piChat) return model.stream(request)
+            if (!binding.piChat) {
+              const innerStream = model.stream(request)
+              if (!binding.localExecutionFallbackReason) return innerStream
+              const fallbackNotice =
+                binding.localExecutionFallbackReason === 'host-revoked'
+                  ? '> Note: Your selected execution host was revoked; continuing in cloud-only chat without switching hosts.\n\n'
+                  : '> Note: Your selected execution host is currently unavailable; continuing in cloud-only chat without switching hosts.\n\n'
+              return (async function* () {
+                let emittedNotice = false
+                for await (const ev of innerStream) {
+                  if (!emittedNotice && ev.kind === 'delta') {
+                    emittedNotice = true
+                    yield { kind: 'delta' as const, text: fallbackNotice + ev.text }
+                  } else {
+                    yield ev
+                  }
+                }
+              })()
+            }
             if (!activeClaim || !options.config.piChatDirectory) fail('unsupported-capability')
             return streamClaimedPiChat({
               pool: options.pool,
@@ -275,6 +304,26 @@ export function createBackendGeneration(options: {
               })
             secretSession = binding.secretInteractions
               ? options.secrets?.forClaim(claim)
+              : undefined
+            localDispatchSession = activeLocalGrant
+              ? {
+                  mode: activeLocalGrant.mode,
+                  propose: (toolCallId, rawProposal) =>
+                    domainTransaction(options.pool, (client) =>
+                      createLocalDispatchFromTool(client, {
+                        projectId: claim.projectId,
+                        conversationId: conversation.id,
+                        turnId: claim.turnId,
+                        generationAttemptId: claim.attemptId,
+                        toolCallId,
+                        identity: claim.identity,
+                        grant: activeLocalGrant,
+                        rawProposal,
+                        usesSharedRoomContext: actualUsesSharedRoomContext,
+                        recordChange: recordProjectChange
+                      })
+                    )
+                }
               : undefined
             if (binding.piChat && claim.generation > 1) {
               const original = await domainTransaction(options.pool, async (client) => {
@@ -312,28 +361,31 @@ export function createBackendGeneration(options: {
                   identity: claim.identity,
                   projectId: claim.projectId
                 })
-                const continuation = (await longConversationEnabled({
-                  client,
-                  identity: claim.identity,
-                  conversationId: conversation.id
-                }))
-                  ? await readConversationContinuation({
+                const continuation = isolateLocalRouting
+                  ? null
+                  : (await longConversationEnabled({
+                      client,
+                      identity: claim.identity,
+                      conversationId: conversation.id
+                    }))
+                    ? await readConversationContinuation({
+                        client,
+                        identity: claim.identity,
+                        conversationId: conversation.id,
+                        beforeSequence: currentMessage.sequence
+                      })
+                    : null
+                const history = isolateLocalRouting
+                  ? []
+                  : (continuation?.history ??
+                    (await readCompletedTurns({
                       client,
                       identity: claim.identity,
                       conversationId: conversation.id,
-                      beforeSequence: currentMessage.sequence
-                    })
-                  : null
-                const history =
-                  continuation?.history ??
-                  (await readCompletedTurns({
-                    client,
-                    identity: claim.identity,
-                    conversationId: conversation.id,
-                    contextVersion: context.version,
-                    beforeSequence: currentMessage.sequence,
-                    limit: 100
-                  }))
+                      contextVersion: context.version,
+                      beforeSequence: currentMessage.sequence,
+                      limit: 100
+                    })))
                 const plan =
                   record.turn.mode.kind === 'revise-plan'
                     ? await readPlanVersion({
@@ -410,6 +462,15 @@ export function createBackendGeneration(options: {
               signal
             })
             source = restored.source
+            actualUsesSharedRoomContext = Boolean(
+              activeLocalGrant &&
+                !isolateLocalRouting &&
+                (Boolean(source.continuation?.checkpoint) ||
+                  source.history.some(
+                    (msg) =>
+                      msg.author.kind !== 'user' || msg.author.subject !== claim.identity.subject
+                  ))
+            )
             const result = restored.result
             if (result.kind === 'error')
               throw new DomainError(

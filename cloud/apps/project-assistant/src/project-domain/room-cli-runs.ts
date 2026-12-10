@@ -1,295 +1,156 @@
-import { createHmac } from 'node:crypto'
 import {
-  SnapshotIdSchema,
+  HostCapabilitiesSchema,
+  WorkspaceRepositoryItemsSchema,
+  type LocalExecutionPreferredAgent,
   type RoomCliIntent,
   type Snapshot
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool, PoolClient } from 'pg'
-import type { ModelStreamEvent } from '../ports/model.js'
 import type { GenerationClaim } from '../ports/generation.js'
+import type { ModelStreamEvent } from '../ports/model.js'
 import { requireClaim } from '../generation/generation-claims.js'
 import { domainTransaction } from '../postgres/domain-transaction.js'
-import { getContextSnapshot } from '../project-context/context-snapshot-store.js'
-import { hostDigest } from './execution-access.js'
-import { mapRevocationReason, revokeErrorFromLiveState } from './execution-revocation.js'
+import { recordProjectChange } from '../project-notifications/project-changes.js'
 import { DomainError, fail } from './domain-error.js'
+import { createLocalDispatchFromTool } from './local-dispatches.js'
 
-export { createRoomCliContext } from './room-cli-context.js'
-
-const liveStage = `FROM project_assistant.room_cli_stages r
- JOIN project_assistant.context_snapshots s ON s.id=r.snapshot_id
- JOIN project_assistant.generation_attempts a ON a.id=s.attempt_id
- JOIN project_assistant.turns t ON t.current_attempt_id=a.id AND t.id=r.turn_id AND t.active
- JOIN project_assistant.execution_hosts h ON h.id=r.host_id AND h.project_id=t.project_id
- JOIN project_assistant.projects p ON p.id=h.project_id
- JOIN project_assistant.visible_room_members m
-   ON m.project_id=t.project_id AND m.conversation_id=t.conversation_id AND m.subject=t.requested_by
- WHERE h.subject=t.requested_by AND a.room_cli_authorizer=h.subject AND p.status='active'
- AND NOT h.revoked AND h.expires_at>clock_timestamp() AND a.lease_expires_at>clock_timestamp()`
-
-export async function pollRoomCli(
-  client: PoolClient,
-  host: string,
-  token: string,
-  runningOnly: boolean
-) {
-  const row = (
-    await client.query<{ id: string; phase: string }>(
-      `SELECT r.id,r.phase ${liveStage} AND r.host_id=$1 AND
-     (r.phase IN ('claimed','running') OR (r.phase='queued' AND NOT $2))
-     ORDER BY (r.phase='queued'),a.created_at,r.stage_index LIMIT 1 FOR UPDATE OF r`,
-      [host, runningOnly]
-    )
-  ).rows[0]
-  if (!row) return null
-  const contextToken = createHmac('sha256', token)
-    .update('orca-room-stage-v2:' + row.id)
-    .digest('hex')
-  if (row.phase === 'queued')
-    await client.query(
-      "UPDATE project_assistant.room_cli_stages SET phase='claimed',digest=$2 WHERE id=$1",
-      [row.id, hostDigest(contextToken)]
-    )
-  return { runId: row.id, room: true, roomProtocol: 2, contextToken }
-}
-
-type StageReceipt = {
-  kind: 'observe' | 'room-result' | 'fail' | 'complete'
-  runId: string
-  answer?: string
-  evidence?: string
-}
-
-export async function settleRoomCli(client: PoolClient, host: string, action: StageReceipt) {
-  const row = (
-    await client.query<{
-      phase: string
-      answer: string | null
-      revocation_reason: string | null
-      turn_active: boolean
-      attempt_current: boolean
-      lease_live: boolean
-      project_archived: boolean
-      host_revoked: boolean
-      host_authorized: boolean
-      member_active: boolean
-      room_visible: boolean
-    }>(
-      `SELECT r.phase, r.answer, r.revocation_reason,
-              t.active AS turn_active,
-              (t.current_attempt_id = a.id) AS attempt_current,
-              (a.lease_expires_at > clock_timestamp()) AS lease_live,
-              (p.status = 'archived') AS project_archived,
-              h.revoked AS host_revoked,
-              (h.subject = t.requested_by AND a.room_cli_authorizer = h.subject) AS host_authorized,
-              (pm.status = 'active') AS member_active,
-              (m.id IS NOT NULL) AS room_visible
-       FROM project_assistant.room_cli_stages r
-       JOIN project_assistant.context_snapshots s ON s.id = r.snapshot_id
-       JOIN project_assistant.generation_attempts a ON a.id = s.attempt_id
-       JOIN project_assistant.turns t ON t.id = r.turn_id
-       JOIN project_assistant.execution_hosts h ON h.id = r.host_id
-       JOIN project_assistant.projects p ON p.id = t.project_id
-       LEFT JOIN project_assistant.project_members pm
-         ON pm.project_id = t.project_id AND pm.subject = t.requested_by
-       LEFT JOIN project_assistant.visible_room_members m
-         ON m.project_id = t.project_id AND m.conversation_id = t.conversation_id AND m.subject = t.requested_by
-       WHERE r.host_id = $1 AND r.id = $2
-       FOR UPDATE OF r`,
-      [host, action.runId]
-    )
-  ).rows[0]
-  if (!row) return false
-  if (action.kind === 'complete') fail('invalid-input')
-  const answer = action.answer ?? action.evidence
-  const terminal = action.kind === 'room-result' ? 'complete' : 'failed'
-  if (row.phase === 'complete' || row.phase === 'failed') {
-    if (action.kind !== 'observe' && row.phase === terminal && row.answer === answer) return true
-    fail('version-conflict')
+function mapRoomCliAgent(agent: string): LocalExecutionPreferredAgent {
+  if (agent === 'codex' || agent === 'kimi' || agent === 'claude' || agent === 'pi') {
+    return agent
   }
-  if (row.phase === 'revoked' || row.phase === 'retired')
-    fail(mapRevocationReason(row.revocation_reason))
-  const liveError = revokeErrorFromLiveState({
-    memberActive: row.member_active,
-    hostRevoked: row.host_revoked,
-    projectArchived: row.project_archived,
-    roomVisible: row.room_visible,
-    turnActive: row.turn_active
-  })
-  if (liveError) fail(liveError)
-  if (!row.host_authorized) fail('forbidden')
-  if (
-    !row.attempt_current ||
-    !row.lease_live ||
-    (row.phase !== 'claimed' && row.phase !== 'running')
-  )
-    fail('version-conflict')
-  if (action.kind === 'observe') return true
-  if (terminal === 'complete' && row.phase !== 'running') fail('version-conflict')
-  await client.query(
-    'UPDATE project_assistant.room_cli_stages SET phase=$2,answer=$3,digest=NULL WHERE id=$1',
-    [action.runId, terminal, answer]
-  )
-  await client.query("SELECT pg_notify('orca_room_stage', $1)", [action.runId])
-  return true
+  return 'auto'
 }
 
-function stageFailure(message: string, retryable: boolean): ModelStreamEvent {
-  return {
-    kind: 'error',
-    error: { code: 'model-failed', message: message.slice(0, 512), retryable }
-  }
-}
-
-type StageRow = {
-  id: string
-  phase: string
-  answer: string | null
-  revocationReason: string | null
-  label: string
-  online: boolean
-  started: boolean
-}
-const stageColumns = `r.id,r.phase,r.answer,r.revocation_reason AS "revocationReason",r.started,h.label,
-  (NOT h.revoked AND h.expires_at>clock_timestamp() AND h.room_stage_seen>clock_timestamp()-interval '45 seconds'
-   AND h.room_stage_agents IS NOT NULL) IS TRUE AS online`
-
-async function prepareStage(
+/**
+ * Phase 3b compatibility adapter: routes explicit `@codex` / `@kimi` room CLI commands onto
+ * asynchronous `local_agent_dispatches` (retiring the blocking `room_cli_stages` table).
+ */
+async function createCompatLocalDispatchForRoomCli(
   client: PoolClient,
   claim: GenerationClaim,
   intent: RoomCliIntent,
-  snapshot: Snapshot,
-  index: number
+  snapshot: Snapshot
 ) {
   const { record } = await requireClaim(client, claim)
-  if (record.turn.requestedBy !== claim.identity.subject || record.snapshotId !== snapshot.id)
+  if (record.turn.requestedBy !== claim.identity.subject || record.snapshotId !== snapshot.id) {
     fail('not-found')
-  const prior = (
-    await client.query<StageRow & { snapshot_id: string }>(
-      `SELECT ${stageColumns},r.snapshot_id
-    FROM project_assistant.room_cli_stages r JOIN project_assistant.execution_hosts h ON h.id=r.host_id
-    JOIN project_assistant.context_snapshots s ON s.id=r.snapshot_id
-    JOIN project_assistant.generation_attempts a ON a.id=s.attempt_id
-    WHERE r.turn_id=$1 AND r.stage_index=$2 ORDER BY a.number DESC LIMIT 1`,
-      [claim.turnId, index]
-    )
-  ).rows[0]
-  if (prior?.snapshot_id === snapshot.id) return prior
-  if (prior?.phase === 'complete') {
-    await getContextSnapshot({
-      client,
-      identity: claim.identity,
-      input: { snapshotId: SnapshotIdSchema.parse(prior.snapshot_id) }
-    })
-    return prior
   }
-  if (prior?.started)
-    throw new DomainError({
-      code: 'attempt-conflict',
-      retryable: false,
-      message:
-        'This stage already started on the host. Check its local changes and submit a new request for any remaining work.'
-    })
-  const hosts = await client.query<{ id: string; label: string }>(
-    `SELECT h.id,h.label FROM project_assistant.execution_hosts h
-    WHERE h.project_id=$1 AND h.subject=$2 AND NOT h.revoked AND h.expires_at>clock_timestamp()
-    AND h.room_stage_seen>clock_timestamp()-interval '30 seconds' AND h.room_stage_agents @> $3::text[]
-    AND ($6::uuid IS NULL OR h.id=$6) AND ($4::text IS NULL OR h.label=$4) AND (NOT EXISTS(SELECT 1 FROM project_assistant.room_cli_stages WHERE turn_id=$5)
-      OR h.id IN (SELECT host_id FROM project_assistant.room_cli_stages WHERE turn_id=$5))`,
-    [
-      claim.projectId,
-      claim.identity.subject,
-      intent.stages.slice(index).map((s) => s.agent),
-      intent.host ?? null,
-      claim.turnId,
-      intent.hostId ?? null
-    ]
+  const hosts = await client.query<{ id: string; label: string; capabilities: unknown }>(
+    `SELECT h.id, h.label, h.capabilities
+     FROM project_assistant.execution_hosts h
+     WHERE h.project_id = $1
+       AND h.subject = $2
+       AND NOT h.revoked
+       AND h.expires_at > clock_timestamp()
+       AND ($3::uuid IS NULL OR h.id = $3)
+       AND ($4::text IS NULL OR h.label = $4)
+     ORDER BY h.last_seen DESC NULLS LAST, h.created_at DESC`,
+    [claim.projectId, claim.identity.subject, intent.hostId ?? null, intent.host ?? null]
   )
-  const host = hosts.rows[0]
-  if (!host || hosts.rows.length !== 1)
+  const v2Hosts = hosts.rows.filter((row) => {
+    const parsed = HostCapabilitiesSchema.safeParse(row.capabilities)
+    return parsed.success && parsed.data.dispatchProtocolV2 === true
+  })
+  if (v2Hosts.length === 0) {
     throw new DomainError({
       code: 'unsupported-capability',
       retryable: true,
-      message: host
-        ? 'Multiple hosts match. Specify @host and the paired host name.'
-        : 'The paired host is unavailable or lacks the requested CLI stage protocol or agents.'
+      message:
+        'No execution host with v2 local dispatch support is available for this project. Open Orca Desktop or upgrade the remote Orca CLI worker.'
     })
-  const result = await client.query<{ id: string }>(
-    `INSERT INTO project_assistant.room_cli_stages(turn_id,snapshot_id,host_id,stage_index)
-    VALUES($1,$2,$3,$4) RETURNING id`,
-    [claim.turnId, snapshot.id, host.id, index]
-  )
-  const inserted = result.rows[0]
-  if (!inserted) fail('service-unavailable')
-  return {
-    id: inserted.id,
-    phase: 'queued',
-    answer: null,
-    revocationReason: null,
-    started: false,
-    online: true,
-    label: host.label
   }
+  if (v2Hosts.length > 1 && !intent.hostId && !intent.host) {
+    throw new DomainError({
+      code: 'unsupported-capability',
+      retryable: true,
+      message: 'Multiple execution hosts match. Specify @host or select a host in the composer.'
+    })
+  }
+  const targetHost = v2Hosts[0]!
+  const hostCaps = HostCapabilitiesSchema.parse(targetHost.capabilities)
+
+  const projectRow = (
+    await client.query<{ repository_items: unknown }>(
+      'SELECT repository_items FROM project_assistant.projects WHERE id = $1',
+      [claim.projectId]
+    )
+  ).rows[0]
+  if (!projectRow) fail('not-found')
+  const items = WorkspaceRepositoryItemsSchema.parse(projectRow.repository_items ?? [])
+  const readySet = new Set(hostCaps.readyRepositoryIds ?? [])
+  const readyItems = items.filter((item) => readySet.has(item.repositoryId))
+  const targetRepo =
+    items.length === 1 ? items[0] : readyItems.length === 1 ? readyItems[0] : undefined
+  if (!targetRepo) {
+    throw new DomainError({
+      code: 'unsupported-capability',
+      retryable: false,
+      message:
+        items.length === 0
+          ? 'Configure at least one project repository before dispatching a local agent task.'
+          : 'Multiple repositories exist in this project. Use the composer local-execution mode so the assistant can route to a specific repository.'
+    })
+  }
+
+  const primaryStage = intent.stages[0]
+  const combinedPrompt = intent.stages
+    .map((stage, idx) =>
+      intent.stages.length > 1
+        ? `Stage ${idx + 1} (${stage.agent}): ${stage.instruction}`
+        : stage.instruction
+    )
+    .join('\n\n')
+  const taskTitle = combinedPrompt.split('\n')[0]?.trim().slice(0, 140) || 'Local CLI task'
+
+  const receipt = await createLocalDispatchFromTool(client, {
+    projectId: claim.projectId,
+    conversationId: record.turn.conversationId,
+    turnId: claim.turnId,
+    generationAttemptId: claim.attemptId,
+    toolCallId: `room-cli-compat:${claim.attemptId}`,
+    identity: claim.identity,
+    grant: {
+      hostId: targetHost.id,
+      preferredAgent: mapRoomCliAgent(primaryStage?.agent ?? 'auto'),
+      mode: 'propose-modify',
+      includeSharedRoomContext: false
+    },
+    rawProposal: {
+      action: 'modify',
+      repositoryIds: [targetRepo.repositoryId],
+      taskTitle,
+      taskPrompt: combinedPrompt,
+      compoundModifyAfterInspect: false
+    },
+    usesSharedRoomContext: false,
+    recordChange: recordProjectChange
+  })
+
+  return { hostLabel: targetHost.label, repoName: targetRepo.name, receipt }
 }
 
 export async function* streamRoomCli(
   pool: Pool,
   claim: GenerationClaim,
   intent: RoomCliIntent,
-  snapshot: Snapshot,
-  signal: AbortSignal,
-  waitForReceipt: (id: string, signal: AbortSignal) => Promise<void>
+  snapshot: Snapshot
 ): AsyncGenerator<ModelStreamEvent> {
-  for (const [index, stage] of intent.stages.entries()) {
-    let row: StageRow
-    try {
-      row = await domainTransaction(pool, (client) =>
-        prepareStage(client, claim, intent, snapshot, index)
-      )
-    } catch (error) {
-      if (!(error instanceof DomainError)) throw error
-      yield { kind: 'error', error: error.detail }
-      return
-    }
-    if (index === 0)
-      yield {
-        kind: 'delta',
-        text: row.label + ' · ' + intent.stages.map((s) => s.agent).join(' → ') + '\n\n'
-      }
-    while (row.phase !== 'complete') {
-      if (signal.aborted) return
-      if (row.phase === 'revoked') {
-        yield {
-          kind: 'error',
-          error: {
-            code: mapRevocationReason(row.revocationReason),
-            message: (row.answer ?? 'Execution revoked').slice(0, 512),
-            retryable: false
-          }
-        }
-        return
-      }
-      if (row.phase === 'failed' || row.phase === 'retired' || !row.online) {
-        yield stageFailure(
-          row.answer ?? 'The execution host disconnected or the stage was retired.',
-          !row.started
-        )
-        return
-      }
-      await waitForReceipt(row.id, signal)
-      if (signal.aborted) return
-      const latest = await pool.query<StageRow>(
-        `SELECT ${stageColumns} FROM project_assistant.room_cli_stages r
-        JOIN project_assistant.execution_hosts h ON h.id=r.host_id WHERE r.id=$1`,
-        [row.id]
-      )
-      if (!latest.rows[0]) fail('not-found')
-      row = latest.rows[0]
-    }
-    yield {
-      kind: 'delta',
-      text: (index ? '\n\n' : '') + '### ' + stage.agent + '\n\n' + row.answer
-    }
+  let adapted: Awaited<ReturnType<typeof createCompatLocalDispatchForRoomCli>>
+  try {
+    adapted = await domainTransaction(pool, (client) =>
+      createCompatLocalDispatchForRoomCli(client, claim, intent, snapshot)
+    )
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error
+    yield { kind: 'error', error: error.detail }
+    return
+  }
+
+  yield {
+    kind: 'delta',
+    text:
+      `Created local dispatch proposal for **${adapted.repoName}** on **${adapted.hostLabel}** ` +
+      `(status: \`${adapted.receipt.status}\`). Confirm the dispatch card below to run it asynchronously in an isolated local worktree.`
   }
   yield { kind: 'finished', reason: 'complete', usage: { inputTokens: 0, outputTokens: 0 } }
 }

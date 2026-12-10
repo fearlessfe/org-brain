@@ -2,6 +2,7 @@
 // commands are answered, never by asking the model. Anything not listed is refused.
 import type { ConnectorActionArgs } from '../../shared/connector-action-contract'
 import { CLI_BOOLEAN_FLAGS, CLI_GLOBAL_VALUE_FLAGS } from '../../shared/cli/cli-argument-boundary'
+import { WORKER_CONTEXT_TOOL_NAMES } from '../mcp-servers/worker-context-mcp'
 import {
   BOT_CLI_PREFIX,
   chainParts,
@@ -282,8 +283,17 @@ export function lookAroundShellDecision(
 
 /** Claude's PreToolUse answer: an explicit allow, so a read never waits on a prompt nobody sees;
  *  a refusal names what was refused, so the model doesn't retry variants of it. */
-export function lookAroundToolDecision(toolName: string, input: unknown): LookAroundToolDecision {
+export function lookAroundToolDecision(
+  toolName: string,
+  input: unknown,
+  mode: ReadOnlySessionMode = 'look-around'
+): LookAroundToolDecision {
   if (READ_TOOLS.has(toolName)) {
+    return { decision: 'allow' }
+  }
+  // A read-only worker's dispatch context reads: only its own launch mounts that server
+  // (strictMcpConfig leaves no other orca_task), so the names cannot widen any other session.
+  if (mode === 'read-only-worker' && WORKER_CONTEXT_TOOL_NAMES.includes(toolName)) {
     return { decision: 'allow' }
   }
   const shell = SHELL_TOOLS.get(toolName)

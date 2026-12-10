@@ -20,13 +20,17 @@ export function buildCliCapabilitiesPayload(input: {
   base: { agents: string[]; checkedAt: string }
   rework: boolean
   includeProtocolCapabilities: boolean
+  readyRepositoryIds?: readonly string[]
 }): Record<string, unknown> {
   return {
     ...input.base,
     ...(input.rework && { rework: true }),
     ...(input.includeProtocolCapabilities && {
       hostKind: 'cli' as const,
-      dispatchProtocolV2: false
+      dispatchProtocolV2: true,
+      ...(input.readyRepositoryIds && input.readyRepositoryIds.length > 0
+        ? { readyRepositoryIds: [...input.readyRepositoryIds].slice(0, 100) }
+        : {})
     })
   }
 }

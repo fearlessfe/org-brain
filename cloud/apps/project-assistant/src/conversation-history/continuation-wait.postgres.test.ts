@@ -37,9 +37,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       }).backend
       if (config.kind !== 'enabled') throw new Error('No config')
       return createBackendGeneration({
-        waitForReceipt: async () => {
-          throw new Error('Unexpected CLI stage')
-        },
         pool: db.applicationPool,
         domain: db.generation,
         config: {

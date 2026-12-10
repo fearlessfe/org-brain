@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LocalDispatchPartRefSchema } from './execution.js'
 import { AskUserDetailsSchema, AskUserResultSchema } from './user-requests.js'
 
 export const RESPONSE_PARTS_HEADER = 'X-Orca-Response-Parts'
@@ -21,7 +22,8 @@ export const ResponsePartSchema = z.discriminatedUnion('kind', [
       category: z.enum(['tool', 'skill', 'subagent']),
       state: z.enum(['running', 'completed', 'failed']),
       question: AskUserDetailsSchema.optional(),
-      answer: AskUserResultSchema.optional()
+      answer: AskUserResultSchema.optional(),
+      localDispatch: LocalDispatchPartRefSchema.optional()
     })
     .strict()
 ])

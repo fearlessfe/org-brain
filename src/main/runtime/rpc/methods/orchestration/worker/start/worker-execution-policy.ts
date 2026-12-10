@@ -1,9 +1,14 @@
+import { access } from 'node:fs/promises'
+import path from 'node:path'
 import type { TuiAgent } from '../../../../../../../shared/agent-launch/catalog/tui-agent'
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
+import type { OrcaRuntimeService } from '../../../../../orca-runtime'
 import type { OrchestrationDb } from '../../../../../orchestration/db/orchestration-db'
 import { assertExternalDispatchKeyUnused } from '../../../../../orchestration/db/worker-dispatch/external-dispatch-key'
 import { OrchestrationError } from '../../../../../orchestration/orchestration-error'
 import { lookAroundSupported } from '../../../../../../../shared/bots/bot-look-around'
+import { parseWorkspaceKey } from '../../../../../../../shared/workspace/identity/workspace-scope'
+import { runTaskFolderGit } from '../../../../../workspaces/task-folder/task-folder-git'
 
 export type WorkerExecutionPolicy = 'read-only' | 'workspace-write'
 
@@ -200,10 +205,95 @@ export function assertReadOnlyPreflightMode(
   }
 }
 
+export async function assertReadOnlyExistingWorkspaceAllowed(args: {
+  runtime: Pick<OrcaRuntimeService, 'showManagedWorktree'>
+  params: {
+    executionPolicy?: WorkerExecutionPolicy
+    allowExistingWorktreeReadOnly?: boolean
+    externalDispatchKey?: string
+  }
+  createsWorktree: boolean
+  resolvedWorktree: { id: string; repoId: string } | undefined
+}): Promise<void> {
+  if (
+    !isReadOnlyExecutionPolicy(args.params.executionPolicy) ||
+    args.createsWorktree ||
+    args.params.allowExistingWorktreeReadOnly === true ||
+    !args.resolvedWorktree
+  ) {
+    return
+  }
+  if (args.params.externalDispatchKey !== undefined) {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "External read-only dispatches must run in a clean temporary '--worktree new-detached' checkout unless allowExistingWorktreeReadOnly is explicitly enabled. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+  const parsedWorkspace = parseWorkspaceKey(args.resolvedWorktree.id)
+  if (parsedWorkspace?.type === 'folder') {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "executionPolicy 'read-only' on a non-Git folder workspace requires allowExistingWorktreeReadOnly: true. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+  let worktreePath: string | undefined
+  try {
+    const managed = await args.runtime.showManagedWorktree(`id:${args.resolvedWorktree.id}`)
+    worktreePath = managed?.path
+  } catch {
+    worktreePath = undefined
+  }
+  if (!worktreePath) {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "executionPolicy 'read-only' could not verify the existing workspace path; pass '--worktree new-detached' or allowExistingWorktreeReadOnly: true. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+  const hasGit = await access(path.join(worktreePath, '.git')).then(
+    () => true,
+    () => false
+  )
+  if (!hasGit) {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "executionPolicy 'read-only' requires a verifiable Git worktree or allowExistingWorktreeReadOnly: true. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+  let porcelain: string
+  try {
+    porcelain = (await runTaskFolderGit(worktreePath, ['status', '--porcelain=v1', '-uall'])).trim()
+  } catch {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "executionPolicy 'read-only' could not verify Git working tree cleanliness; pass '--worktree new-detached' or allowExistingWorktreeReadOnly: true. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+  if (porcelain.length > 0) {
+    throw new OrchestrationError(
+      'invalid_argument',
+      "executionPolicy 'read-only' refuses to run in a dirty existing worktree unless allowExistingWorktreeReadOnly is true; pass '--worktree new-detached' to inspect a clean HEAD snapshot. No effects were applied.",
+      { effectsApplied: false, executionPolicy: 'read-only' }
+    )
+  }
+}
+
 export const localReadOnlyPolicy = {
   assertPreconditions: assertLocalWorkerStartPreconditions,
   applyParams: applyReadOnlyWorkerParams,
-  assertPreflightMode: assertReadOnlyPreflightMode
+  assertPreflightMode: assertReadOnlyPreflightMode,
+  assertExistingWorkspaceAllowed: assertReadOnlyExistingWorkspaceAllowed,
+  isHeadlessExternalCreate: (
+    params: { externalDispatchKey?: string; repo?: string },
+    requestedWorktree: string | undefined
+  ): boolean =>
+    params.externalDispatchKey !== undefined &&
+    (requestedWorktree === 'new-top-level' || requestedWorktree === 'new-detached') &&
+    Boolean(params.repo)
 }
 
 export function assertNoDuplicateExternalDispatchKey(

@@ -36,6 +36,7 @@ export type RuntimeManagedWorktreeCreateArgs = {
   memberBaseBranches?: Record<string, string>
   compareBaseRef?: string
   branchNameOverride?: string
+  detach?: boolean
   branchIntent?: CreateWorktreeArgs['branchIntent']
   linkedIssue?: number | null
   linkedPR?: number | null

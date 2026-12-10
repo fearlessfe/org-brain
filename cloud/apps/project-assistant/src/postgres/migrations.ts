@@ -247,5 +247,29 @@ export const migrations: readonly Migration[] = [
     name: 'member-execution-hosts',
     checksum: '6071714a64a983a395bcd28e500f291f2cd86fbef03ed59a5fd074538770a4c2',
     sql: readFileSync(new URL('./sql/040-member-execution-hosts.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 41,
+    name: 'local-agent-dispatches',
+    checksum: '6889e1fe1a3dbd2071b4dd7f85ab3b86d99eb0b341ba94006072f3f0c59047cc',
+    sql: readFileSync(new URL('./sql/041-local-agent-dispatches.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 42,
+    name: 'retire-legacy-room-cli-and-repositories',
+    checksum: 'a1dc85b47932e1d789b21aa500fc5e08a6d7c42ddf1bfaa1869ab7f6d53ba1e9',
+    sql: readFileSync(
+      new URL('./sql/042-retire-legacy-room-cli-and-repositories.sql', import.meta.url),
+      'utf8'
+    )
+  },
+  {
+    version: 43,
+    name: 'local-dispatch-audit-immutable',
+    checksum: '0d65c43cdb35504cf5b68515c519794721642f64f1b56453650d7f846076107f',
+    sql: readFileSync(
+      new URL('./sql/043-local-dispatch-audit-immutable.sql', import.meta.url),
+      'utf8'
+    )
   }
 ]

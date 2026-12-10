@@ -51,3 +51,51 @@ export const PairingWorkspaceExecutionHostResultSchema = lazyZodSchema(() =>
 export type PairingWorkspaceExecutionHostResult = z.infer<
   typeof PairingWorkspaceExecutionHostResultSchema
 >
+
+export const PAIRING_WORKSPACE_DISPATCH_TARGET_METHOD = 'pairing.workspaceDispatchTarget'
+
+export const PairingWorkspaceDispatchTargetParamsSchema = lazyZodSchema(() =>
+  z
+    .object({
+      apiOrigin: z.string().url().max(512),
+      projectId: z.string().uuid(),
+      dispatchId: z.string().uuid(),
+      expectedSubject: z.string().min(1).max(256)
+    })
+    .strict()
+)
+
+export type PairingWorkspaceDispatchTargetParams = z.infer<
+  typeof PairingWorkspaceDispatchTargetParamsSchema
+>
+
+export const PairingWorkspaceDispatchTargetSchema = lazyZodSchema(() =>
+  z
+    .object({
+      dispatchId: z.string().uuid(),
+      worktreeId: z.string().min(1).max(512),
+      sessionId: z.string().min(1).max(256).nullable(),
+      branchName: z.string().max(256).nullable(),
+      worktreeName: z.string().min(1).max(256),
+      action: z.enum(['inspect', 'modify'])
+    })
+    .strict()
+)
+
+export const PairingWorkspaceDispatchTargetResultSchema = lazyZodSchema(() =>
+  z.discriminatedUnion('status', [
+    z.object({ status: z.literal('desktop-signed-out') }).strict(),
+    z.object({ status: z.literal('subject-mismatch') }).strict(),
+    z.object({ status: z.literal('unavailable'), reason: z.string().max(256).optional() }).strict(),
+    z
+      .object({
+        status: z.literal('ready'),
+        target: PairingWorkspaceDispatchTargetSchema.nullable()
+      })
+      .strict()
+  ])
+)
+
+export type PairingWorkspaceDispatchTargetResult = z.infer<
+  typeof PairingWorkspaceDispatchTargetResultSchema
+>

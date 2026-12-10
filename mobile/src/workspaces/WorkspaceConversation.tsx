@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
+import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_MESSAGE_IMAGES,
@@ -19,7 +19,12 @@ import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useKeyboardOcclusion } from '../platform/keyboard/keyboard-occlusion'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
-import { WorkspaceMessageImages } from './WorkspaceMessageImages'
+import {
+  WorkspaceConversationTranscript,
+  WorkspaceDraftImageGrid,
+  WorkspaceLocalExecutionBar,
+  useWorkspaceLocalDispatches
+} from './WorkspaceLocalExecutionBar'
 import {
   WorkspaceImagePermissionError,
   WorkspaceImageTooLargeError,
@@ -113,6 +118,7 @@ export function WorkspaceConversation({
     if (turn.data && !isActiveTurn(turn.data)) {
       void cache.invalidateQueries({ queryKey: ['messages', conversationId] })
       void cache.invalidateQueries({ queryKey: ['plans', room.projectId] })
+      void cache.invalidateQueries({ queryKey: ['local-dispatches', conversationId] })
     }
   }, [cache, conversationId, turn.data, room.projectId])
   const [text, setText] = useState('')
@@ -121,6 +127,17 @@ export function WorkspaceConversation({
   const [imageError, setImageError] = useState<string | null>(null)
   const [plan, setPlan] = useState(false)
   const [title, setTitle] = useState('')
+  const localDispatches = useWorkspaceLocalDispatches({
+    bridge,
+    projectId: room.projectId,
+    conversationId,
+    pairedHostId,
+    subject,
+    apiOrigin,
+    plan,
+    capabilitiesData: capabilities.data
+  })
+  const { dispatches } = localDispatches
   const keyboardHeight = useKeyboardOcclusion()
   const canQueue = !plan && turn.data?.mode.kind === 'chat' && queueEnabled
   const action = useWorkspaceAction()
@@ -136,8 +153,7 @@ export function WorkspaceConversation({
     if (pickingImages || action.busy) {
       return
     }
-    const remaining = MAX_MESSAGE_IMAGES - images.length
-    if (remaining <= 0) {
+    if (MAX_MESSAGE_IMAGES - images.length <= 0) {
       setImageError(
         t('projectAssistant.imageLimitReached', 'Up to {{max}} images per message.', {
           max: MAX_MESSAGE_IMAGES
@@ -148,23 +164,21 @@ export function WorkspaceConversation({
     setPickingImages(true)
     setImageError(null)
     try {
-      const picked = await pickWorkspaceImages(remaining)
+      const picked = await pickWorkspaceImages(MAX_MESSAGE_IMAGES - images.length)
       if (picked.length > 0) {
         setImages((current) => [...current, ...picked].slice(0, MAX_MESSAGE_IMAGES))
       }
     } catch (error) {
-      if (error instanceof WorkspaceImagePermissionError) {
-        setImageError(t('projectAssistant.imagePermissionDenied', 'Photo permission denied.'))
-      } else if (error instanceof WorkspaceImageTooLargeError) {
-        setImageError(t('projectAssistant.imageTooLarge', 'Image is too large to send.'))
-      } else {
-        setImageError(
-          t(
-            'projectAssistant.imageAttachFailed',
-            'Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.'
-          )
-        )
-      }
+      const message =
+        error instanceof WorkspaceImagePermissionError
+          ? t('projectAssistant.imagePermissionDenied', 'Photo permission denied.')
+          : error instanceof WorkspaceImageTooLargeError
+            ? t('projectAssistant.imageTooLarge', 'Image is too large to send.')
+            : t(
+                'projectAssistant.imageAttachFailed',
+                'Could not attach image. Choose a smaller PNG, JPEG, GIF or WebP image.'
+              )
+      setImageError(message)
     } finally {
       setPickingImages(false)
     }
@@ -182,8 +196,9 @@ export function WorkspaceConversation({
       hasImages: images.length > 0,
       capabilities
     })
+  const localExecBlocked = !roomCli && localDispatches.localExecutionBlocked
   const send = async () => {
-    if (executionBlocked) {
+    if (executionBlocked || localExecBlocked) {
       return
     }
     if (images.length > 0 && capabilities.data && !supportsMessageImages(capabilities.data)) {
@@ -193,12 +208,14 @@ export function WorkspaceConversation({
       return
     }
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
+    const localExecutionGrant = !roomCli ? localDispatches.localExecutionGrant : undefined
     const input = {
       text: text.trim(),
       ...(attached.length ? { images: attached } : {}),
       conversationId,
       mode,
-      ...(roomCli && { roomCli })
+      ...(roomCli && { roomCli }),
+      ...(localExecutionGrant && { localExecutionGrant })
     }
     if (
       await action.run(input, async (requestId) => {
@@ -243,22 +260,17 @@ export function WorkspaceConversation({
             }}
           />
         )}
-        {!page.error &&
-          messages.map((m) => (
-            <View key={m.id} style={m.author.kind === 'user' ? styles.user : styles.group}>
-              {m.author.kind === 'user' && m.author.subject !== subject && (
-                <Text style={styles.meta}>{m.author.subject}</Text>
-              )}
-              {m.images && m.images.length > 0 && (
-                <WorkspaceMessageImages bridge={bridge} images={m.images} />
-              )}
-              {m.text.length > 0 && (
-                <Text selectable style={styles.body}>
-                  {m.text}
-                </Text>
-              )}
-            </View>
-          ))}
+        {!page.error && (
+          <WorkspaceConversationTranscript
+            bridge={bridge}
+            messages={messages}
+            dispatches={dispatches}
+            subject={subject}
+            pairedHostId={pairedHostId}
+            apiOrigin={apiOrigin}
+            writable={writable}
+          />
+        )}
         {running && (
           <Text style={styles.body}>
             {event?.attemptId === attempt && event?.event.kind === 'checkpoint'
@@ -284,30 +296,21 @@ export function WorkspaceConversation({
               maxLength={200}
             />
           )}
-          {images.length > 0 && (
-            <View style={styles.imageGrid}>
-              {images.map((image) => (
-                <View key={image.id} style={styles.draftImageTile}>
-                  <Image
-                    source={{ uri: image.previewUri }}
-                    style={styles.draftImage}
-                    resizeMode="cover"
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('projectAssistant.removeImage', 'Remove image')}
-                    disabled={action.busy}
-                    onPress={() => {
-                      setImages((current) => current.filter((item) => item.id !== image.id))
-                      setImageError(null)
-                    }}
-                    style={styles.draftImageRemove}
-                  >
-                    <Text style={styles.draftImageRemoveText}>✕</Text>
-                  </Pressable>
-                </View>
-              ))}
-            </View>
+          <WorkspaceDraftImageGrid
+            images={images}
+            busy={action.busy}
+            onRemove={(imageId) => {
+              setImages((current) => current.filter((item) => item.id !== imageId))
+              setImageError(null)
+            }}
+          />
+          {!plan && localDispatches.supported && (
+            <WorkspaceLocalExecutionBar
+              mode={localDispatches.localExecMode}
+              setMode={localDispatches.setLocalExecMode}
+              busy={action.busy}
+              problem={localDispatches.localExecutionProblem}
+            />
           )}
           <TextField
             multiline
@@ -358,6 +361,7 @@ export function WorkspaceConversation({
                 label={t('projectAssistant.send', 'Send')}
                 disabled={
                   executionBlocked ||
+                  localExecBlocked ||
                   !hasDraft ||
                   action.busy ||
                   pickingImages ||

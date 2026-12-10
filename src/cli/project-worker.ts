@@ -1,22 +1,19 @@
 import { realpath } from 'node:fs/promises'
-import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { lock } from 'proper-lockfile'
 import type { z } from 'zod'
 import { workerRegistrationFile } from '../shared/project-worker-registration'
 import {
-  journalDirectory,
-  journalTime,
-  type jobSchema,
   prepareWorkerDirectory,
-  readJournal,
-  receiptSchema,
   type workerConnection,
-  workerDirectory,
-  writeJournal
+  workerDirectory
 } from './project-worker-journal'
 import { reconcileHostProcessJournalsOnStartup } from './project-worker-process-journal'
-import { type ActiveWorkerRun, startWorkerRun, supervisorExited } from './project-worker-run'
+import {
+  type ActiveWorkerRun,
+  processLegacyWorkerJobStep,
+  startWorkerRun
+} from './project-worker-run'
 import {
   createRevocationStopper,
   shutdownRevokedWorkerHost,
@@ -36,10 +33,11 @@ import {
   resolveWorkerConnection,
   RunRevoked
 } from './project-worker-transport'
+import { createCliV2DispatchSession, type CliV2DispatchOptions } from './project-worker-v2'
 
 export { postWorkerControl }
 
-export type ProjectWorkerOptions = {
+export type ProjectWorkerOptions = CliV2DispatchOptions & {
   pollIntervalMs?: number
   retryIntervalMs?: number
   terminationGraceMs?: number
@@ -49,7 +47,6 @@ export type ProjectWorkerOptions = {
 }
 
 type WorkerConnection = z.infer<typeof workerConnection>
-type WorkerJob = z.infer<typeof jobSchema>
 
 export async function runProjectWorker(
   cwd: string,
@@ -118,82 +115,29 @@ async function listenForJobs(
     terminationGraceMs: graceMs,
     fetchImpl
   }
-  const shutdownHost = (error: HostRevoked) =>
-    shutdownRevokedWorkerHost({ ...stopContext, error, stop })
+  const v2 = await createCliV2DispatchSession({
+    root,
+    cwd,
+    hostId: activeConnection.hostId,
+    projectId: activeConnection.projectId,
+    endpoint: activeConnection.endpoint,
+    token: activeConnection.token,
+    workerId: activeConnection.workerId,
+    fetchImpl,
+    terminationGraceMs: graceMs,
+    options
+  })
+  const shutdownHost = async (error: HostRevoked) => {
+    await v2.controller
+      .stopAll(error.message, { sendStopAck: true, code: error.code })
+      .catch(() => {})
+    await shutdownRevokedWorkerHost({ ...stopContext, error, stop })
+  }
   const handleRevocationLists = createRevocationStopper({
     ...stopContext,
     revokedRuns,
     signal: stop.signal
   })
-
-  async function processJobStep(effectiveJob: WorkerJob) {
-    const directory = join(root, activeConnection.hostId, effectiveJob.runId)
-    await journalDirectory(directory)
-    const receipt = await readJournal(join(directory, 'result.json'), receiptSchema)
-    if (receipt) {
-      const res = await postWorkerControl(
-        activeConnection,
-        { ...receipt, runId: effectiveJob.runId },
-        stop.signal,
-        fetchImpl
-      )
-      await handleRevocationLists(res.revokedRunIds, 'Run revoked before completion.', res.payload)
-      return
-    }
-    if (
-      !activeRuns.has(effectiveJob.runId) &&
-      (await journalTime(join(directory, 'started.json'))) === null
-    ) {
-      try {
-        activeRuns.set(
-          effectiveJob.runId,
-          startRun(cwd, directory, effectiveJob, activeConnection.endpoint, {
-            hostId: activeConnection.hostId,
-            terminationGraceMs: options?.terminationGraceMs
-          })
-        )
-      } catch {
-        await writeJournal(
-          join(directory, 'result.json'),
-          { kind: 'fail', evidence: 'The execution host could not start the task supervisor.' },
-          false
-        )
-      }
-      return
-    }
-    const active = activeRuns.get(effectiveJob.runId)
-    const heartbeat = await journalTime(join(directory, 'heartbeat'))
-    const verdict = heartbeat !== null && Date.now() - heartbeat < 12000 ? 'live' : 'unverifiable'
-    if (!active && verdict === 'unverifiable' && (await supervisorExited(directory))) {
-      await writeJournal(
-        join(directory, 'result.json'),
-        {
-          kind: 'fail',
-          evidence:
-            'The execution host restarted or its supervisor exited before recording a delivery.'
-        },
-        false
-      )
-      return
-    }
-    if (heartbeat !== null || !active) {
-      const obs = await postWorkerControl(
-        activeConnection,
-        { kind: 'observe', runId: effectiveJob.runId, verdict },
-        stop.signal,
-        fetchImpl
-      )
-      if (obs.revokedRunIds.length > 0) {
-        await handleRevocationLists(
-          obs.revokedRunIds,
-          'Run revoked during observation.',
-          obs.payload
-        )
-      } else if (verdict === 'live') {
-        active?.renew()
-      }
-    }
-  }
 
   const interrupt = () => stop.abort()
   process.once('SIGINT', interrupt)
@@ -209,7 +153,7 @@ async function listenForJobs(
         const reportedRunIds = [...new Set([...activeRuns.keys(), ...unstoppedOrphanRuns])]
         const pollResult = await postWorkerControl(
           activeConnection,
-          buildWorkerPollBody(capState, reportedRunIds),
+          buildWorkerPollBody(capState, reportedRunIds, v2.readyRepositoryIds),
           stop.signal,
           fetchImpl
         )
@@ -235,7 +179,42 @@ async function listenForJobs(
         }
         await pruneOrCheckActiveRuns(activeRuns, effectiveJob?.runId)
         if (effectiveJob) {
-          await processJobStep(effectiveJob)
+          await processLegacyWorkerJobStep({
+            cwd,
+            root,
+            connection: activeConnection,
+            effectiveJob,
+            activeRuns,
+            startRun,
+            fetchImpl,
+            signal: stop.signal,
+            terminationGraceMs: graceMs,
+            handleRevocationLists
+          })
+        }
+        if (capState.includeProtocolCapabilities && !capState.legacy) {
+          const v2Agents = (capState.capabilities?.agents ?? []).filter(
+            (agent) => agent === 'codex' || agent === 'claude' || agent === 'kimi'
+          )
+          const v2Outcome = await v2.controller.runCycle({
+            agents: v2Agents,
+            readyRepositories: v2.readyRepositories,
+            signal: stop.signal
+          })
+          if (v2Outcome.kind === 'host-revoked') {
+            await shutdownHost(
+              new HostRevoked(v2Outcome.code, v2Outcome.message, v2Outcome.explicitRevocation)
+            )
+            break
+          }
+          if (v2Outcome.kind === 'retry-error') {
+            if (contact) {
+              process.stderr.write(
+                'Waiting to reconcile local dispatches with the project service.\n'
+              )
+            }
+            contact = false
+          }
         }
       } catch (error) {
         if (stop.signal.aborted) {
@@ -286,6 +265,8 @@ async function listenForJobs(
   } finally {
     process.off('SIGINT', interrupt)
     process.off('SIGTERM', interrupt)
+    await v2.controller.stopAll('Execution host stopped.').catch(() => {})
+    v2.controller.dispose()
     const { failure } = await stopAllActiveWorkerRuns({
       root,
       hostId: activeConnection.hostId,

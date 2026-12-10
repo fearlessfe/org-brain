@@ -74,7 +74,7 @@ export async function resolveWorkerConnection(registrationFile: string, replace:
     )
     await writeJournal(
       registrationFile,
-      { ...host, workerId: randomUUID(), hostKind: 'cli' as const, dispatchProtocolV2: false },
+      { ...host, workerId: randomUUID(), hostKind: 'cli' as const, dispatchProtocolV2: true },
       replace,
       { credential: true }
     )
@@ -208,7 +208,8 @@ export async function refreshWorkerCapabilities(
 
 export function buildWorkerPollBody(
   state: WorkerCapabilityState,
-  activeRunIds: readonly string[] = []
+  activeRunIds: readonly string[] = [],
+  readyRepositoryIds: readonly string[] = []
 ) {
   // Listing live runs (even none) lets the service redeliver lost aborts and confirm stops;
   // gated like the protocol capabilities so an old service's strict 400 still falls back.
@@ -228,7 +229,8 @@ export function buildWorkerPollBody(
       buildCliCapabilitiesPayload({
         base: state.capabilities,
         rework: state.rework,
-        includeProtocolCapabilities: state.includeProtocolCapabilities
+        includeProtocolCapabilities: state.includeProtocolCapabilities,
+        readyRepositoryIds
       })
   }
 }

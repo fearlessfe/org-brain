@@ -6,6 +6,15 @@ import { createConversation, listConversations } from './conversations.js'
 import { domainResult } from './domain-error.js'
 import { getMessage, getMessageImage, listMessages } from './messages.js'
 import {
+  cancelLocalDispatch,
+  confirmLocalDispatch,
+  getLocalDispatch,
+  listConversationLocalDispatches,
+  proposeFollowUpModifyDispatch,
+  retryLocalDispatch,
+  shareLocalDispatchResult
+} from './local-dispatches.js'
+import {
   acceptProjectInvitation,
   createProjectInvitation,
   listProjectInvitations,
@@ -213,7 +222,60 @@ export function createProjectDomain(options: {
     }: {
       identity: Identity
       input: OperationInput<'listMessages'>
-    }) => execute((client) => listMessages(client, identity, input))
+    }) => execute((client) => listMessages(client, identity, input)),
+    listConversationLocalDispatches: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'listConversationLocalDispatches'>
+    }) => execute((client) => listConversationLocalDispatches(client, identity, input)),
+    getLocalDispatch: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'getLocalDispatch'>
+    }) => execute((client) => getLocalDispatch(client, identity, input)),
+    confirmLocalDispatch: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'confirmLocalDispatch'>
+    }) => execute((client) => confirmLocalDispatch(client, identity, input, options.recordChange)),
+    cancelLocalDispatch: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'cancelLocalDispatch'>
+    }) => execute((client) => cancelLocalDispatch(client, identity, input, options.recordChange)),
+    retryLocalDispatch: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'retryLocalDispatch'>
+    }) => execute((client) => retryLocalDispatch(client, identity, input, options.recordChange)),
+    shareLocalDispatchResult: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'shareLocalDispatchResult'>
+    }) =>
+      execute((client) => shareLocalDispatchResult(client, identity, input, options.recordChange)),
+    proposeFollowUpModifyDispatch: ({
+      identity,
+      input
+    }: {
+      identity: Identity
+      input: OperationInput<'proposeFollowUpModifyDispatch'>
+    }) =>
+      execute((client) =>
+        proposeFollowUpModifyDispatch(client, identity, input, options.recordChange)
+      )
   }
 }
 export type ProjectDomain = ReturnType<typeof createProjectDomain>

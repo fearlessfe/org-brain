@@ -82,7 +82,10 @@ import { PairingCreateOfferParamsSchema } from '../remote-runtime/pairing/pairin
 import { PairingRevokeDeviceParamsSchema } from '../remote-runtime/pairing/pairing-device-admin-contract'
 import { PairingGetDirectEndpointsParamsSchema } from '../remote-runtime/pairing/pairing-direct-endpoints-contract'
 import { ExchangePairingTicketParamsSchema } from '../remote-runtime/pairing/ticket-exchange-contract'
-import { PairingWorkspaceExecutionHostParamsSchema } from '../remote-runtime/pairing/workspace-execution-host-contract'
+import {
+  PairingWorkspaceDispatchTargetParamsSchema,
+  PairingWorkspaceExecutionHostParamsSchema
+} from '../remote-runtime/pairing/workspace-execution-host-contract'
 import {
   PairingGetEndpointsParamsSchema,
   PairingProvisionRelayParamsSchema
@@ -2241,6 +2244,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'pairing.provisionRelay': PairingProvisionRelayParamsSchema,
   'pairing.registerDeviceKey': RegisterDeviceKeyParamsSchema,
   'pairing.revokeDevice': PairingRevokeDeviceParamsSchema,
+  'pairing.workspaceDispatchTarget': PairingWorkspaceDispatchTargetParamsSchema,
   'pairing.workspaceExecutionHost': PairingWorkspaceExecutionHostParamsSchema,
   'plugins.catalogAdd': PluginCatalogAddParams,
   'plugins.catalogList': null,

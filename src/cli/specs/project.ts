@@ -5,10 +5,11 @@ export const PROJECT_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['project', 'worker'],
     summary: 'Accept approved project tasks in the current folder and return agent reports',
-    usage: 'orca project worker [--force]',
-    allowedFlags: ['force'],
+    usage: 'orca project worker [--force] [--repo <uuid>=<path>] [--repo-map <file>]',
+    allowedFlags: ['force', 'repo', 'repo-map'],
     notes: [
       'Paste a host connection on first use. Run again in the same folder to reconnect. Use --force to pair a new host connection.',
+      'Use --repo <cloudRepositoryId>=<localPath> or --repo-map <json-file> (or ORCA_PROJECT_WORKER_REPOS) to enable v2 asynchronous local dispatches on remote headless hosts.',
       'To enable Pi, install resources/project-worker-pi on the host and set ORCA_PROJECT_PI_HOME and ORCA_PROJECT_PI_MODEL.'
     ],
     examples: ['orca project worker']

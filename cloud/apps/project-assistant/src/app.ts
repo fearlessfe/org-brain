@@ -39,12 +39,12 @@ export function createApp(backend?: ProjectAssistantBackend) {
   )
   if (backend) {
     app.route('/', executionContextMcp(backend.executionContext))
-    app.route('/', executionContextMcp(backend.roomCliContext, '/room-cli/mcp'))
+    app.route('/', executionContextMcp(backend.localDispatchContext, '/room-cli/mcp'))
     app.post(API_PREFIX + '/room-cli/start', async (c) => {
       c.header('Cache-Control', 'no-store')
       const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('authorization') ?? '')?.[1]
       if (!token) return c.body(null, 401)
-      const result = await backend.roomCliContext.start(token)
+      const result = await backend.localDispatchContext.start(token)
       if (result.kind === 'error')
         return c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
       return c.json(result.value)

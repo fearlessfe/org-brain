@@ -25,6 +25,7 @@ import {
   readRetainedWorkerReleaseState,
   settleProvenExitedWorkerTerminal
 } from './release/worker-release-proven-exit'
+import { cleanupEphemeralDetachedWorkerWorktree } from './release/ephemeral-detached-worktree-cleanup'
 
 export const ORCHESTRATION_WORKER_RELEASE_METHODS = [
   defineOrchestrationMethod({
@@ -55,6 +56,7 @@ export const ORCHESTRATION_WORKER_RELEASE_METHODS = [
       const requested = db.requestWorkerTerminalRelease(params.dispatch)
       if (requested.disposition === 'released') {
         await closeWorkerBoundTerminals(runtime, db, params.dispatch)
+        await cleanupEphemeralDetachedWorkerWorktree(runtime, db, params.dispatch)
         runtime.notifyMessageArrived(`dispatch:${params.dispatch}`, 'status')
         return {
           dispatchId: params.dispatch,
@@ -67,6 +69,8 @@ export const ORCHESTRATION_WORKER_RELEASE_METHODS = [
         if (!requested.resource) {
           await closeWorkerBoundTerminals(runtime, db, params.dispatch)
         }
+        // A cheap, idempotent retry of a cleanup an earlier release may have missed.
+        await cleanupEphemeralDetachedWorkerWorktree(runtime, db, params.dispatch)
         return {
           dispatchId: params.dispatch,
           state: 'already_released',
@@ -105,6 +109,7 @@ export const ORCHESTRATION_WORKER_RELEASE_METHODS = [
         })
         if (exited) {
           await closeWorkerBoundTerminals(runtime, db, exited.origin_dispatch_id)
+          await cleanupEphemeralDetachedWorkerWorktree(runtime, db, params.dispatch)
           return {
             dispatchId: params.dispatch,
             state: 'released',

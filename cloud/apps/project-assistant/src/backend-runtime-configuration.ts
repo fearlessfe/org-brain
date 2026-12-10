@@ -27,6 +27,11 @@ export function isMultiMemberExecutionEnabled(env: NodeJS.ProcessEnv = process.e
   return value !== 'false' && value !== '0'
 }
 
+export function isLocalDispatchV2Enabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.PROJECT_ASSISTANT_LOCAL_DISPATCH_V2_ENABLED?.trim().toLowerCase()
+  return value !== 'false' && value !== '0'
+}
+
 export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
   if (Object.keys(env).some((key) => key.startsWith('PROJECT_ASSISTANT_MEMORY_'))) {
     throw new Error(
@@ -98,6 +103,7 @@ export function loadRuntimeComponents(env: NodeJS.ProcessEnv) {
       realtime,
       limits,
       multiMemberExecutionEnabled: isMultiMemberExecutionEnabled(env),
+      localDispatchV2Enabled: isLocalDispatchV2Enabled(env),
       ...result,
       ...(piChatDirectory && { piChatDirectory })
     }

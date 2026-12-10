@@ -11,6 +11,7 @@ import { AssistantMessageImages } from './AssistantMessageImages'
 import { AssistantResponse } from './AssistantResponse'
 import { AssistantTurn } from './AssistantTurn'
 import { AssistantUserRequest } from './AssistantUserRequest'
+import { LocalDispatchCard } from './LocalDispatchCard'
 import { useAssistantTranscriptScroll } from './use-assistant-transcript-scroll'
 
 export function AssistantChat({
@@ -136,13 +137,54 @@ export function AssistantChat({
                               </>
                             ) : (
                               <div className="w-full min-w-0 break-words">
-                                <AssistantResponse text={message.text} parts={message.parts} />
+                                <AssistantResponse
+                                  text={message.text}
+                                  parts={message.parts}
+                                  store={store}
+                                  state={state}
+                                  readOnly={readOnly}
+                                />
                               </div>
                             )}
                           </article>
                         )
                       })}
                     </div>
+                    {state.localDispatches.kind === 'ready' &&
+                      (() => {
+                        const inlineIds = new Set<string>()
+                        for (const msg of page.items) {
+                          for (const part of msg.parts ?? []) {
+                            if (part.kind === 'tool' && part.localDispatch?.dispatchId) {
+                              inlineIds.add(part.localDispatch.dispatchId)
+                            }
+                          }
+                        }
+                        for (const part of state.turn?.parts ?? []) {
+                          if (part.kind === 'tool' && part.localDispatch?.dispatchId) {
+                            inlineIds.add(part.localDispatch.dispatchId)
+                          }
+                        }
+                        const standalone = state.localDispatches.value.items.filter(
+                          (item) => !inlineIds.has(item.id)
+                        )
+                        if (standalone.length === 0) {
+                          return null
+                        }
+                        return (
+                          <div className="mt-6 space-y-3">
+                            {standalone.map((dispatch) => (
+                              <LocalDispatchCard
+                                key={dispatch.id}
+                                dispatch={dispatch}
+                                store={store}
+                                state={state}
+                                readOnly={readOnly}
+                              />
+                            ))}
+                          </div>
+                        )
+                      })()}
                     {state.messageHistory === 'legacy' && page.nextCursor && (
                       <Button
                         variant="outline"
@@ -159,7 +201,13 @@ export function AssistantChat({
                 )}
               </AssistantResource>
               {state.turn && (
-                <AssistantTurn store={store} view={state.turn} busy={busy} readOnly={readOnly} />
+                <AssistantTurn
+                  store={store}
+                  state={state}
+                  view={state.turn}
+                  busy={busy}
+                  readOnly={readOnly}
+                />
               )}
             </div>
           </div>

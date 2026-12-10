@@ -13,6 +13,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import type { AssistantCatalog } from './assistant-catalog'
+import { resolveSubmitLocalExecutionGrant } from './assistant-local-dispatches'
 import { isActiveTurn, safely } from './assistant-state'
 
 const turnError = (code: ApiError['code'], message: string) =>
@@ -28,6 +29,7 @@ export function createAssistantTurns(
   let restoration = 0
   const refreshTurnResults = (errorCode?: ApiError['code']) => {
     void catalog.loadMessages()
+    void catalog.loadLocalDispatches()
     void catalog.loadPlans()
     void catalog.loadProposals()
     void catalog.loadMemoryStatus()
@@ -192,12 +194,18 @@ export function createAssistantTurns(
         const capability = get().secretCapability
         const userCapability = get().userRequestCapability
         const enabled = cloudChat && capability?.kind === 'ready' && capability.value.input
+        const localExecutionGrant = resolveSubmitLocalExecutionGrant(
+          input,
+          Boolean(cli?.success),
+          get()
+        )
         return bridge.submitTurn({
           conversationId: input.conversationId,
           requestId: input.requestId,
           text: input.text,
           ...(input.images?.length ? { images: input.images } : {}),
           ...(cli?.success ? { roomCli: cli.data } : {}),
+          ...(localExecutionGrant ? { localExecutionGrant } : {}),
           mode: input.mode,
           ...(enabled ? { secretInteractions: 1 } : {}),
           ...(input.mode.kind === 'chat' &&
@@ -213,6 +221,7 @@ export function createAssistantTurns(
           void watchTurn(turn)
         }
         void catalog.loadMessages()
+        void catalog.loadLocalDispatches()
       },
       'conversation'
     )

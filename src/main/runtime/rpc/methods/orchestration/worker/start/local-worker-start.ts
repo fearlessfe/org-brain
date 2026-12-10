@@ -22,11 +22,8 @@ import { resolveExistingWorkerWorkspace } from './placement/folder-worktree-plac
 import { resolveWorkerWorktreeCreationTarget } from './placement/worker-worktree-creation'
 import type { WorkerStartInput } from './worker-start-input'
 import type { CoordinatorChatPermission } from './worker-chat-permission'
-import {
-  persistGatedSetupSpawnFailure,
-  persistWorkerReadinessStage
-} from './readiness/worker-setup-gate'
-import { failWorkerStartWithReceipt } from './worker-start-receipt'
+import { assertWorkerSetupAndReadinessStage } from './readiness/worker-setup-gate'
+import { failWorkerStartWithReceipt, recordLocalWorkerStartOutcome } from './worker-start-receipt'
 import {
   assertExplicitWorkerUsable,
   explicitWorkerWorkspace
@@ -34,20 +31,14 @@ import {
 import { resolveDispatchAssigneeParty } from '../../../../../orchestration/addressing/orchestration-party'
 import { chatAssigneeOf } from '../../chat-assignee-admission'
 import { recordCreatedWorkerTerminalCustody } from './placement/created-worker-terminal-custody'
-import {
-  closeFailedSetupOnceRetryReady,
-  releaseRetriedWorkerTerminal
-} from '../release/retried-worker-terminal-release'
+import { releaseRetriedWorkerTerminal } from '../release/retried-worker-terminal-release'
 import { createWorkerTerminalBinder } from './placement/worker-placement-topology'
 import { joinWorkerStartWarnings } from './launch/worker-launch-preferences'
 import { buildWorkerReadinessState } from './readiness/carried-worker-readiness'
 import { deliverAndSettleWorkerStartReadiness } from './readiness/worker-start-readiness-settlement'
 import { handOverWhenReady, wakeReusedSleptAgent } from './readiness/placed-worker-readiness'
 import type { WorkerStartMutation } from './worker-start-mutation'
-import {
-  prepareWorkerStartCard,
-  recordWorkerStartOutcome
-} from '../../../../../orchestration/workers/launch/worker-start-card'
+import { prepareWorkerStartCard } from '../../../../../orchestration/workers/launch/worker-start-card'
 import { rebindReusedStructuredWorker } from '../../structured-workers/orchestration-structured-worker-session'
 import { placedWorkerParty, type WorkerFollowUp } from '../follow-up/worker-follow-up-placement'
 import { localReadOnlyPolicy } from './worker-execution-policy'
@@ -83,13 +74,19 @@ export async function startLocalWorker(args: {
   const chat = terminal ? chatAssigneeOf(terminal) : null
   const requestedWorktree =
     params.worktree ?? (await explicitWorkerWorkspace(runtime, db, terminal))
-  const createsWorktree = requestedWorktree === 'new-child' || requestedWorktree === 'new-top-level'
+  const createsWorktree = ['new-child', 'new-top-level', 'new-detached'].includes(
+    requestedWorktree ?? ''
+  )
   const creationTargetFor = (callerWorktreeId: string) =>
     resolveWorkerWorktreeCreationTarget({ runtime, requestedWorktree, callerWorktreeId, ...params })
-  const coordinatorWorktreeId = await refuseUnmatchedWorkerSelector(
-    { flag: '--from', value: params.from },
-    () => resolveDispatchCallerWorktreeId(runtime, params.from, callerSession)
+  const coordinatorWorktreeId = localReadOnlyPolicy.isHeadlessExternalCreate(
+    params,
+    requestedWorktree
   )
+    ? ''
+    : await refuseUnmatchedWorkerSelector({ flag: '--from', value: params.from }, () =>
+        resolveDispatchCallerWorktreeId(runtime, params.from, callerSession)
+      )
   const existingWorktree =
     requestedWorktree === 'current' ? `id:${coordinatorWorktreeId}` : requestedWorktree
   const targetLabel = workerStartTargetLabel({ ...args.params, createsWorktree, requestedWorktree })
@@ -109,10 +106,15 @@ export async function startLocalWorker(args: {
   const creationTarget = createsWorktree
     ? await creationTargetFor(coordinatorWorktreeId)
     : undefined
-  let resolvedWorktree: { id: string; repoId: string } | undefined =
-    await refuseUnmatchedWorkerSelector(targetLabel, () =>
-      resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
-    )
+  let resolvedWorktree = await refuseUnmatchedWorkerSelector(targetLabel, () =>
+    resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
+  )
+  await localReadOnlyPolicy.assertExistingWorkspaceAllowed({
+    runtime,
+    params: effectiveParams,
+    createsWorktree,
+    resolvedWorktree
+  })
   if (terminal) {
     await assertExplicitWorkerUsable({
       runtime,
@@ -170,18 +172,23 @@ export async function startLocalWorker(args: {
       mode,
       warning: joinWorkerStartWarnings(retryLaunchWarning, placed?.warning)
     })
-  const recordOutcome = (outcome: unknown): void => {
-    closeFailedSetupOnceRetryReady(runtime, db, params.retryOf, outcome)
-    recordWorkerStartOutcome(recordStart, outcome, {
-      reusedTerminal: Boolean(params.terminal),
-      dispatchId: started.dispatch.id,
-      taskId: task.id,
-      workerAddress: terminalHandle,
-      task: task.spec,
-      agent: agent ?? null,
-      followUp: args.followUp && { of: args.followUp.of, reopened: Boolean(placed?.reopened) }
+  const recordOutcome = (outcome: unknown): void =>
+    recordLocalWorkerStartOutcome({
+      runtime,
+      db,
+      retryOf: params.retryOf,
+      recordStart,
+      outcome,
+      details: {
+        reusedTerminal: Boolean(params.terminal),
+        dispatchId: started.dispatch.id,
+        taskId: task.id,
+        workerAddress: terminalHandle,
+        task: task.spec,
+        agent: agent ?? null,
+        followUp: args.followUp && { of: args.followUp.of, reopened: Boolean(placed?.reopened) }
+      }
     })
-  }
   try {
     placed = await placeWorkerAgent({
       runtime,
@@ -216,18 +223,11 @@ export async function startLocalWorker(args: {
       effects
     }
     recordCreatedWorkerTerminalCustody(runtime, setupStage, created && !structuredSession)
-    if (persistGatedSetupSpawnFailure(setupStage)) {
+    assertWorkerSetupAndReadinessStage(setupStage, Boolean(retained), () => {
       failedStage = 'setup_start'
-      throw new Error('Setup terminal failed to start before the gated agent launch.')
-    }
-    if (!retained) {
-      persistWorkerReadinessStage(setupStage)
-    }
-
-    const launchedAt = Date.now()
+    })
+    const [launchedAt, timeoutMs] = [Date.now(), params.timeoutMs ?? 60_000]
     failedStage = 'agent_readiness'
-    // A structured worker's setup gate and its preamble's wait share one deadline: the timeout.
-    const timeoutMs = params.timeoutMs ?? 60_000
     const readinessDeadline = Date.now() + timeoutMs
     const { requestId, readiness, carriedDelivery } = buildWorkerReadinessState({
       runtime,
@@ -238,7 +238,6 @@ export async function startLocalWorker(args: {
       requestId: orchestrationMutation?.requestId ?? started.dispatch.id
     })
     const sleptIncarnation = await wakeReusedSleptAgent(runtime, placed, workerChat, timeoutMs)
-    // Fixed now: the hand-over may run later, from the background wait.
     const [placement, handle] = [placed, terminalHandle]
     const warning = joinWorkerStartWarnings(retryLaunchWarning, placement.warning)
     const awaitingReceipt = { runId: run.id, taskId: task.id, launch: placed.launch, mode, warning }

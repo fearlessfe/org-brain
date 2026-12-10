@@ -222,6 +222,7 @@ export function LocalProjectTrustPreview({
       t('projectAssistant.linkPreviewExtraMembers', 'Additional local folders & repositories'),
       preview.extraMemberNames
     ],
+    [t('projectAssistant.linkPreviewEnvVars', 'Environment variables'), preview.envVarNames],
     [t('projectAssistant.linkPreviewSecrets', 'Secrets & connectors'), preview.secretNames],
     [t('projectAssistant.linkPreviewMcpServers', 'MCP servers'), preview.mcpServerNames],
     [t('projectAssistant.linkPreviewHooks', 'Repositories with hooks'), preview.hookRepos]

@@ -18,6 +18,7 @@ import {
 
 export const hostConnection = z.object({
   hostId: z.string().uuid(),
+  projectId: z.string().uuid().optional(),
   endpoint: z.string().url(),
   token: z.string().regex(/^[a-f0-9]{64}$/)
 })

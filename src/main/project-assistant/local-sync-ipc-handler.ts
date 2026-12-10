@@ -24,10 +24,16 @@ function invokeLocalSync(
       return localSync.bindRepository(s.bindRepository.input.parse(raw))
     case 'unbindRepository':
       return localSync.unbindRepository(s.unbindRepository.input.parse(raw))
+    case 'confirmRepository':
+      return localSync.confirmRepository(s.confirmRepository.input.parse(raw))
+    case 'trustRepositoryHooks':
+      return localSync.trustRepositoryHooks(s.trustRepositoryHooks.input.parse(raw))
     case 'getHostStatus':
       return localSync.getHostStatus(s.getHostStatus.input.parse(raw))
     case 'reenableHost':
       return localSync.reenableHost(s.reenableHost.input.parse(raw))
+    case 'resolveDispatchTarget':
+      return localSync.resolveDispatchTarget(s.resolveDispatchTarget.input.parse(raw))
     default:
       throw new Error('Unknown project assistant local sync operation')
   }

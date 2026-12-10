@@ -17,11 +17,7 @@ import {
   SubscriptionEventSchema,
   isTerminalTurnEvent
 } from '../../shared/project-assistant-ipc'
-import {
-  LocalSyncOperationSchemas,
-  type LocalSyncBridge,
-  type LocalSyncOperation
-} from '../../shared/project-assistant-local-sync'
+export { createProjectAssistantLocalSyncBridge } from './project-assistant-local-sync-bridge'
 
 type Parser<T> = { parse(value: unknown): T }
 const invalidResponse = {
@@ -227,6 +223,19 @@ export function createProjectAssistantBridge(
     dispatchPlanExecution: op('dispatchPlanExecution', s.dispatchPlanExecution),
     setPlanCheckout: op('setPlanCheckout', s.setPlanCheckout),
     getPlanExecution: op('getPlanExecution', s.getPlanExecution),
+    listConversationLocalDispatches: op(
+      'listConversationLocalDispatches',
+      s.listConversationLocalDispatches
+    ),
+    getLocalDispatch: op('getLocalDispatch', s.getLocalDispatch),
+    confirmLocalDispatch: op('confirmLocalDispatch', s.confirmLocalDispatch),
+    cancelLocalDispatch: op('cancelLocalDispatch', s.cancelLocalDispatch),
+    retryLocalDispatch: op('retryLocalDispatch', s.retryLocalDispatch),
+    shareLocalDispatchResult: op('shareLocalDispatchResult', s.shareLocalDispatchResult),
+    proposeFollowUpModifyDispatch: op(
+      'proposeFollowUpModifyDispatch',
+      s.proposeFollowUpModifyDispatch
+    ),
     getPlanWork: op('getPlanWork', s.getPlanWork),
     updatePlanWork: op('updatePlanWork', s.updatePlanWork),
     getPlanVersion: op('getPlanVersion', s.getPlanVersion),
@@ -258,31 +267,5 @@ export function createProjectAssistantBridge(
         ipc.removeListener(channels.session, receive)
       }
     }
-  }
-}
-
-export function createProjectAssistantLocalSyncBridge(
-  ipc: Pick<ProjectAssistantPreloadTransport, 'invoke'>
-): LocalSyncBridge {
-  function invoke<T>(
-    name: LocalSyncOperation,
-    schema: { input: Parser<unknown>; output: Parser<T> }
-  ) {
-    return async (raw: unknown): Promise<T> => {
-      const input = schema.input.parse(raw)
-      const response = await ipc.invoke(PROJECT_ASSISTANT_IPC.localSync, name, input)
-      return schema.output.parse(response)
-    }
-  }
-  const s = LocalSyncOperationSchemas
-  return {
-    getState: invoke('getState', s.getState),
-    syncProject: invoke('syncProject', s.syncProject),
-    previewExistingProjectLink: invoke('previewExistingProjectLink', s.previewExistingProjectLink),
-    linkExistingProject: invoke('linkExistingProject', s.linkExistingProject),
-    bindRepository: invoke('bindRepository', s.bindRepository),
-    unbindRepository: invoke('unbindRepository', s.unbindRepository),
-    getHostStatus: invoke('getHostStatus', s.getHostStatus),
-    reenableHost: invoke('reenableHost', s.reenableHost)
   }
 }

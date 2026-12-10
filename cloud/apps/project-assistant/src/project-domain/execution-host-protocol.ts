@@ -1,4 +1,3 @@
-import { pollRoomCli, settleRoomCli } from './room-cli-runs.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import {
@@ -24,6 +23,12 @@ import {
   collectHostRevokedRuns,
   mapRevocationReason
 } from './execution-revocation.js'
+import {
+  LocalDispatchHostActionSchema,
+  acknowledgeRevokedLocalDispatchStop,
+  handleLocalDispatchHostAction,
+  isLocalDispatchHostActionKind
+} from './local-dispatch-host-protocol.js'
 
 const id = z.string().uuid()
 const worker = z.object({ workerId: id }).strict()
@@ -97,9 +102,17 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
   return async (token: string, body: unknown) =>
     domainResult(() =>
       domainTransaction(options.pool, async (client) => {
-        const command = hostAction.safeParse(body)
-        if (!command.success) fail('invalid-input')
-        const action = command.data
+        const isV2DispatchAction = isLocalDispatchHostActionKind(body)
+        const v2Parsed = isV2DispatchAction ? LocalDispatchHostActionSchema.safeParse(body) : null
+        const v1Parsed = !isV2DispatchAction ? hostAction.safeParse(body) : null
+        if ((v2Parsed && !v2Parsed.success) || (v1Parsed && !v1Parsed.success)) {
+          fail('invalid-input')
+        }
+        const workerId = v2Parsed?.success
+          ? v2Parsed.data.workerId
+          : v1Parsed?.success
+            ? v1Parsed.data.workerId
+            : fail('invalid-input')
         const digest = hostDigest(token)
         const h = (
           await client.query<{
@@ -108,8 +121,9 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             subject: string
             revoked: boolean
             live: boolean
+            capabilities: unknown
           }>(
-            `SELECT id, project_id, subject, revoked, (expires_at > clock_timestamp()) AS live
+            `SELECT id, project_id, subject, revoked, (expires_at > clock_timestamp()) AS live, capabilities
              FROM project_assistant.execution_hosts WHERE digest = $1`,
             [digest]
           )
@@ -127,13 +141,31 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           )
         ).rows[0]
         if (!scope) fail('not-found')
+        if (v2Parsed?.success && v2Parsed.data.kind === 'ack-dispatch-stop') {
+          const stopped = await acknowledgeRevokedLocalDispatchStop(
+            client,
+            h.id,
+            projectId,
+            v2Parsed.data.dispatchId,
+            v2Parsed.data.evidence
+          )
+          if (stopped) {
+            if (!h.revoked && scope.member_status === 'active' && scope.status !== 'archived') {
+              await client.query(
+                'UPDATE project_assistant.execution_hosts SET last_seen = clock_timestamp() WHERE id = $1 AND NOT revoked',
+                [h.id]
+              )
+            }
+            return { ack: true }
+          }
+        }
         // Restricted stop-ack channel: accept `{ kind: 'fail' }` for already-revoked runs of this host even after revocation/archival.
-        if (action.kind === 'fail') {
+        if (v1Parsed?.success && v1Parsed.data.kind === 'fail') {
           const stopped = await acknowledgeRevokedRunStop(
             client,
             h.id,
-            action.runId,
-            action.evidence
+            v1Parsed.data.runId,
+            v1Parsed.data.evidence
           )
           if (stopped) {
             if (!h.revoked && scope.member_status === 'active' && scope.status !== 'archived') {
@@ -155,21 +187,40 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           issuer: options.issuer,
           subject: h.subject
         })
+        const isPollLike =
+          (v1Parsed?.success && v1Parsed.data.kind === 'poll') ||
+          (v2Parsed?.success && v2Parsed.data.kind === 'poll-dispatches')
+        const reportedCapabilities = v1Parsed?.success
+          ? v1Parsed.data.kind === 'poll'
+            ? (v1Parsed.data.capabilities ?? null)
+            : null
+          : v2Parsed?.success && v2Parsed.data.kind === 'poll-dispatches'
+            ? (v2Parsed.data.capabilities ?? null)
+            : null
+        const reportedRoomAgents =
+          v1Parsed?.success && v1Parsed.data.kind === 'poll'
+            ? (v1Parsed.data.roomStageAgents ?? null)
+            : null
         const bind = await client.query(
           `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
       room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END,
-      room_stage_agents=CASE WHEN $3 THEN $5::text[] ELSE room_stage_agents END,
+      room_stage_agents=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN $5::text[] ELSE room_stage_agents END,
       capabilities=CASE WHEN $3 AND $4::jsonb IS NOT NULL THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
-          [
-            digest,
-            action.workerId,
-            action.kind === 'poll',
-            action.kind === 'poll' ? (action.capabilities ?? null) : null,
-            action.kind === 'poll' ? (action.roomStageAgents ?? null) : null
-          ]
+          [digest, workerId, isPollLike, reportedCapabilities, reportedRoomAgents]
         )
         if (!bind.rowCount) fail('not-found')
+        if (v2Parsed?.success) {
+          return handleLocalDispatchHostAction(client, {
+            token,
+            hostId: h.id,
+            hostSubject: h.subject,
+            projectId,
+            hostCapabilities: reportedCapabilities ?? h.capabilities,
+            action: v2Parsed.data
+          })
+        }
+        const action = v1Parsed!.data
         if (action.kind === 'poll') {
           const { revokedRuns, convergedRunCount } = await collectHostRevokedRuns(
             client,
@@ -181,9 +232,6 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             revokedRuns.length > 0
               ? { abortRunIds: revokedRuns.map((item) => item.runId), revokedRuns }
               : {}
-          const activeRoom =
-            action.roomStageAgents && (await pollRoomCli(client, h.id, token, true))
-          if (activeRoom) return { job: activeRoom, ...revocationSignal }
           // A stale attempt never occupies the head of this host's queue.
           const rows = await client.query(
             `SELECT r.* FROM project_assistant.execution_runs r JOIN project_assistant.plan_work w ON w.plan_id=r.plan_id
@@ -194,10 +242,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             [h.id]
           )
           if (!rows.rows[0]) {
-            const nextRoom = action.roomStageAgents
-              ? await pollRoomCli(client, h.id, token, false)
-              : null
-            return { job: nextRoom, ...revocationSignal }
+            return { job: null, ...revocationSignal }
           }
           const r = runRow.parse(rows.rows[0])
           if (
@@ -250,8 +295,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             ...revocationSignal
           }
         }
-        if (await settleRoomCli(client, h.id, action)) return { ack: true }
-        if ('answer' in action) fail('not-found')
+        if ('answer' in action) fail('unsupported-capability')
         const row = (
           await client.query(
             'SELECT * FROM project_assistant.execution_runs WHERE id=$1 AND host_id=$2',

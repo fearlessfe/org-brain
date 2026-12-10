@@ -35,6 +35,12 @@ export type TurnView = {
 }
 export type AssistantTab = 'repositories' | 'chat' | 'context' | 'proposals' | 'plans'
 export type DeliveryCheckDraft = { criterion: string; passed: boolean; note: string }
+export type LocalExecutionComposerConfig = {
+  enabled: boolean
+  mode: 'inspect-only' | 'propose-modify'
+  preferredAgent: 'auto' | 'codex' | 'claude' | 'kimi' | 'pi'
+  hostId: string | null
+}
 export type AssistantState = {
   capabilities?: Resource<
     Extract<Awaited<ReturnType<ProjectAssistantBridge['getCapabilities']>>, { kind: 'ok' }>['value']
@@ -74,6 +80,8 @@ export type AssistantState = {
   reviewMessages: Resource<OperationOutput<'listMessages'> & { roomId: ConversationId }>
   contributionHistory: Resource<OperationOutput<'listContributionHistory'> & { reviewId: string }>
   executionHosts: Resource<OperationOutput<'listExecutionHosts'>>
+  localExecution: LocalExecutionComposerConfig
+  localDispatches: Resource<OperationOutput<'listConversationLocalDispatches'>>
   projectMembers: Resource<OperationOutput<'listProjectMembers'>>
   projectInvitations: Resource<OperationOutput<'listProjectInvitations'>>
   roomMembers: Resource<OperationOutput<'listProjectRoomMembers'>>
@@ -108,6 +116,13 @@ export function projectScopedInitialState() {
     reviewMessages: { kind: 'idle' as const },
     contributionHistory: { kind: 'idle' as const },
     executionHosts: { kind: 'idle' as const },
+    localExecution: {
+      enabled: false,
+      mode: 'inspect-only' as const,
+      preferredAgent: 'auto' as const,
+      hostId: null
+    },
+    localDispatches: { kind: 'idle' as const },
     projectMembers: { kind: 'idle' as const },
     projectInvitations: { kind: 'idle' as const },
     roomMembers: { kind: 'idle' as const },

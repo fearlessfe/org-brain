@@ -2,6 +2,7 @@ import { clientResponseParts } from './client-response-parts.js'
 import {
   API_PREFIX,
   ERROR_HTTP_STATUS,
+  LOCAL_DISPATCH_HEADER,
   MEMBER_LABELS_HEADER,
   OperationSchemas,
   RESPONSE_PARTS_HEADER,
@@ -43,7 +44,13 @@ export function createProjectDomainRoutes(options: {
           items: page.items.map(({ parts, ...message }) => ({
             ...message,
             ...(c.req.header(RESPONSE_PARTS_HEADER) === '1' && parts
-              ? { parts: clientResponseParts(parts, c.req.header(USER_REQUESTS_HEADER)) }
+              ? {
+                  parts: clientResponseParts(
+                    parts,
+                    c.req.header(USER_REQUESTS_HEADER),
+                    c.req.header(LOCAL_DISPATCH_HEADER)
+                  )
+                }
               : {})
           }))
         })
@@ -74,9 +81,13 @@ export function createProjectDomainRoutes(options: {
       request.headers.get(MEMBER_LABELS_HEADER) !== '1'
     )
       return result
+    const canViewMemberEmails =
+      result.value.owner === args.identity.subject ||
+      result.value.myRole === 'owner' ||
+      result.value.myRole === 'maintainer'
     const memberLabels = await options.directory.memberLabels(
       result.value.members.map((member) => member.subject),
-      result.value.owner === args.identity.subject,
+      canViewMemberEmails,
       request.signal
     )
     return { kind: 'ok', value: { ...result.value, memberLabels } }
@@ -126,11 +137,14 @@ export function createProjectDomainRoutes(options: {
         identity: args.identity,
         input: { projectId: args.input.projectId }
       })
-      const isOwner =
-        membersResult.kind === 'ok' && membersResult.value.owner === args.identity.subject
+      const canViewMemberEmails =
+        membersResult.kind === 'ok' &&
+        (membersResult.value.owner === args.identity.subject ||
+          membersResult.value.myRole === 'owner' ||
+          membersResult.value.myRole === 'maintainer')
       const memberLabels = await options.directory.memberLabels(
         result.value.members,
-        isOwner,
+        canViewMemberEmails,
         request.signal
       )
       return { kind: 'ok', value: { ...result.value, memberLabels } }
@@ -157,6 +171,41 @@ export function createProjectDomainRoutes(options: {
     'getMessageImage',
     OperationSchemas.getMessageImage.input,
     options.domain.getMessageImage
+  )
+  route(
+    'listConversationLocalDispatches',
+    OperationSchemas.listConversationLocalDispatches.input,
+    options.domain.listConversationLocalDispatches
+  )
+  route(
+    'getLocalDispatch',
+    OperationSchemas.getLocalDispatch.input,
+    options.domain.getLocalDispatch
+  )
+  route(
+    'confirmLocalDispatch',
+    OperationSchemas.confirmLocalDispatch.input,
+    options.domain.confirmLocalDispatch
+  )
+  route(
+    'cancelLocalDispatch',
+    OperationSchemas.cancelLocalDispatch.input,
+    options.domain.cancelLocalDispatch
+  )
+  route(
+    'retryLocalDispatch',
+    OperationSchemas.retryLocalDispatch.input,
+    options.domain.retryLocalDispatch
+  )
+  route(
+    'shareLocalDispatchResult',
+    OperationSchemas.shareLocalDispatchResult.input,
+    options.domain.shareLocalDispatchResult
+  )
+  route(
+    'proposeFollowUpModifyDispatch',
+    OperationSchemas.proposeFollowUpModifyDispatch.input,
+    options.domain.proposeFollowUpModifyDispatch
   )
   return app
 }

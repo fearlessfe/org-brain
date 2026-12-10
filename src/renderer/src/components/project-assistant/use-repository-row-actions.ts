@@ -147,6 +147,9 @@ export function useRepositoryRowActions({
   const selectedRepo = boundRepo ?? autoRepo
   const ambiguous = !activeRepoId && matches.length > 1
   const isMismatch = binding?.status === 'remote-mismatch'
+  const isPendingConfirmation = binding?.status === 'pending-confirmation'
+  const hasHooks = Boolean(binding?.hasHooks)
+  const hooksTrusted = Boolean(binding?.hooksTrusted)
   const isBoundReadyWithoutCatalog = Boolean(
     binding?.status === 'ready' && binding.localRepoId && !boundRepo
   )
@@ -214,6 +217,18 @@ export function useRepositoryRowActions({
     }
   }
 
+  async function syncMutation(
+    fn: (sync: LocalSyncBridge, repoId: string) => Promise<ProjectLocalSyncState>
+  ) {
+    if (!localSync || !cloudRepositoryId) {
+      return
+    }
+    const nextState = await fn(localSync, cloudRepositoryId)
+    if (alive.current) {
+      onSyncStateUpdated(nextState)
+    }
+  }
+
   function openOrCloneDirectory() {
     void perform(async () => {
       if (isBoundReadyWithoutCatalog && binding?.localRepoId) {
@@ -276,11 +291,26 @@ export function useRepositoryRowActions({
     boundRepo,
     selectedRepo,
     isMismatch,
+    isPendingConfirmation,
+    hasHooks,
+    hooksTrusted,
     isMissing,
     canReset,
     primaryLabel,
     perform,
     openOrCloneDirectory,
+    confirmRepository: () =>
+      void perform(() =>
+        syncMutation((sync, repoId) =>
+          sync.confirmRepository({ cloudProjectId, cloudRepositoryId: repoId })
+        )
+      ),
+    setHooksTrusted: (trusted: boolean) =>
+      void perform(() =>
+        syncMutation((sync, repoId) =>
+          sync.trustRepositoryHooks({ cloudProjectId, cloudRepositoryId: repoId, trusted })
+        )
+      ),
     selectRepo: (repo: Repo) => void perform(() => bindRepo(repo)),
     browseDirectory,
     resetDirectory: () => void perform(resetBinding)

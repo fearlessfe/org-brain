@@ -12,17 +12,26 @@ import {
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useTranslate } from '@/i18n/use-translate'
+import type { AssistantState } from '@/store/project-assistant/assistant-state'
+import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { AssistantQuestionHistory } from './AssistantQuestionHistory'
+import { LocalDispatchCard } from './LocalDispatchCard'
 
 export function AssistantResponse({
   text,
   parts,
-  growing = false
+  growing = false,
+  store,
+  state,
+  readOnly = false
 }: {
   text: string
   parts?: ResponsePart[]
   growing?: boolean
+  store?: ProjectAssistantStore
+  state?: AssistantState
+  readOnly?: boolean
 }) {
   const t = useTranslate()
   if (!parts?.length) {
@@ -54,6 +63,25 @@ export function AssistantResponse({
         }
         if (part.question) {
           return <AssistantQuestionHistory key={`question-${part.id}`} part={part} />
+        }
+        if (part.localDispatch && store && state) {
+          const found =
+            state.localDispatches.kind === 'ready'
+              ? state.localDispatches.value.items.find(
+                  (item) => item.id === part.localDispatch?.dispatchId
+                )
+              : undefined
+          if (found) {
+            return (
+              <LocalDispatchCard
+                key={`local-dispatch-${found.id}`}
+                dispatch={found}
+                store={store}
+                state={state}
+                readOnly={readOnly}
+              />
+            )
+          }
         }
         const Icon =
           part.category === 'skill' ? Package : part.category === 'subagent' ? Users : Wrench

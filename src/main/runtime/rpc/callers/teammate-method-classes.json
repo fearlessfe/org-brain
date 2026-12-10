@@ -1141,6 +1141,7 @@
     "pairing.listDevices",
     "pairing.projectWorkerIds",
     "pairing.revokeDevice",
+    "pairing.workspaceDispatchTarget",
     "pairing.workspaceExecutionHost",
     "plugins.catalogAdd",
     "plugins.catalogList",

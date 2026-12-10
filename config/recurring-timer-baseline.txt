@@ -96,5 +96,6 @@
 1 src/renderer/src/runtime/agent-orchestration/worker-auto-close.ts
 1 src/renderer/src/runtime/hosts/wsl/wsl-refused-read-watch.ts
 1 src/shared/agent-hook-listener/presence/tmux-agent-hook-owner.ts
+1 src/shared/project-assistant-host/local-dispatch-entry-ops.ts # why: 10 s claim-lease heartbeat while a dispatch worker starts, cleared when the start settles
 1 src/shared/remote-runtime/control/remote-runtime-shared-control-app-heartbeat.ts
 1 src/shared/remote-runtime/remote-runtime-socket-liveness.ts

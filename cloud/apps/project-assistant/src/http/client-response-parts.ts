@@ -2,12 +2,25 @@ import type { ResponsePart } from '@orca-cloud/project-assistant-contract'
 
 export function clientResponseParts(
   parts: ResponsePart[] | undefined,
-  userRequests: string | undefined
+  userRequests: string | undefined,
+  localDispatches?: string | undefined
 ) {
-  if (userRequests === '1') return parts
+  const allowUserRequests = userRequests === '1'
+  const allowLocalDispatches = localDispatches === '1'
+  if (allowUserRequests && allowLocalDispatches) return parts
   return parts?.map((part) => {
     if (part.kind !== 'tool') return part
-    const { question: _question, answer: _answer, ...activity } = part
-    return activity
+    const {
+      question,
+      answer,
+      localDispatch,
+      ...activity
+    } = part
+    return {
+      ...activity,
+      ...(allowUserRequests && question !== undefined ? { question } : {}),
+      ...(allowUserRequests && answer !== undefined ? { answer } : {}),
+      ...(allowLocalDispatches && localDispatch !== undefined ? { localDispatch } : {})
+    }
   })
 }

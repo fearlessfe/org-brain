@@ -3,12 +3,16 @@ import { setTimeout as delay } from 'node:timers/promises'
 import {
   API_PREFIX,
   ERROR_HTTP_STATUS,
+  LOCAL_DISPATCH_HEADER,
   OperationSchemas,
   RESPONSE_PARTS_HEADER,
+  REVOCATION_ERRORS_HEADER,
   USER_REQUESTS_HEADER,
   SseEventIdSchema,
   TurnIdSchema,
   formatSseEventId,
+  type ApiError,
+  type GenerationState,
   type Identity,
   type Result
 } from '@orca-cloud/project-assistant-contract'
@@ -20,6 +24,32 @@ import type { IdentityVerifier } from '../identity/supabase-identity.js'
 import type { GenerationDomain } from '../generation/generation-domain.js'
 
 type Environment = { Variables: { identity: Identity } }
+
+const NEW_REVOCATION_CODES = new Set<ApiError['code']>([
+  'host-revoked',
+  'room-access-revoked',
+  'run-revoked',
+  'invitation-exhausted',
+  'invitation-expired'
+])
+
+function clientGenerationState(
+  state: GenerationState,
+  allowRevocationCodes: boolean
+): GenerationState {
+  if (
+    allowRevocationCodes ||
+    state.kind !== 'failed' ||
+    !NEW_REVOCATION_CODES.has(state.error.code)
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    error: { ...state.error, code: 'forbidden' }
+  }
+}
+
 export function createTurnRoutes(options: {
   domain: Pick<GenerationDomain, 'submitTurn' | 'getTurn' | 'cancelTurn' | 'retryTurn' | 'readEvents'>
   authBoundary: MiddlewareHandler<Environment>
@@ -49,7 +79,27 @@ export function createTurnRoutes(options: {
     })
   }
   route('submitTurn', OperationSchemas.submitTurn.input, options.domain.submitTurn)
-  route('getTurn', OperationSchemas.getTurn.input, options.domain.getTurn)
+  app.post(`${API_PREFIX}/operations/getTurn`, options.authBoundary, async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined)
+    const parsed = OperationSchemas.getTurn.input.safeParse(body)
+    if (!parsed.success)
+      return c.json(
+        { error: { code: 'invalid-input', message: 'Invalid request', retryable: false } },
+        400
+      )
+    const result = await options.domain.getTurn({ identity: c.get('identity'), input: parsed.data })
+    if (result.kind !== 'ok') return c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
+    const allowRevocationCodes = c.req.header(REVOCATION_ERRORS_HEADER) === '1'
+    const turn = result.value
+    return c.json(
+      allowRevocationCodes
+        ? turn
+        : {
+            ...turn,
+            attempt: { ...turn.attempt, state: clientGenerationState(turn.attempt.state, false) }
+          }
+    )
+  })
   route('cancelTurn', OperationSchemas.cancelTurn.input, options.domain.cancelTurn)
   route('retryTurn', OperationSchemas.retryTurn.input, options.domain.retryTurn)
   app.get(`${API_PREFIX}/turns/:turnId/events`, async (c) => {
@@ -98,6 +148,7 @@ export function createTurnRoutes(options: {
             )
               break
           }
+          const allowRevocationCodes = c.req.header(REVOCATION_ERRORS_HEADER) === '1'
           for (const event of batch.value.events) {
             const payload = event.event
             const published =
@@ -107,18 +158,27 @@ export function createTurnRoutes(options: {
                     event: {
                       kind: payload.kind,
                       text: payload.text,
-                      state: payload.state,
+                      state: clientGenerationState(payload.state, allowRevocationCodes),
                       ...(c.req.header(RESPONSE_PARTS_HEADER) === '1' && payload.parts
                         ? {
                             parts: clientResponseParts(
                               payload.parts,
-                              c.req.header(USER_REQUESTS_HEADER)
+                              c.req.header(USER_REQUESTS_HEADER),
+                              c.req.header(LOCAL_DISPATCH_HEADER)
                             )
                           }
                         : {})
                     }
                   }
-                : event
+                : payload.kind === 'state' && !allowRevocationCodes
+                  ? {
+                      ...event,
+                      event: {
+                        kind: payload.kind,
+                        state: clientGenerationState(payload.state, false)
+                      }
+                    }
+                  : event
             await stream.writeSSE({
               id: formatSseEventId({ turnId: event.turnId, sequence: event.sequence }),
               data: JSON.stringify(published)

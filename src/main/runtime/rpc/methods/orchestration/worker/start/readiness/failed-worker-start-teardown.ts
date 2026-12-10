@@ -1,20 +1,24 @@
 import { closeStructuredAgentSessionChild } from '../../../../../../agent-session/lifecycle/structured-agent-session-close'
+import type { OrchestrationDb } from '../../../../../../orchestration/db/orchestration-db'
 import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
 import type { OrcaRuntimeService } from '../../../../../../orca-runtime'
 import {
   discardStructuredWorkerSession,
   releaseStructuredWorkerSession
 } from '../../../structured-workers/orchestration-structured-worker-session'
+import { cleanupEphemeralDetachedWorkerWorktree } from '../../release/ephemeral-detached-worktree-cleanup'
 import type { createStructuredWorkerSessionForWorktree } from '../placement/worker-placement-topology'
 
 /** Keep refused tasks reachable with their worker custody until retry or release; other partial starts retire their surface. */
 export async function tearDownFailedWorkerStart(args: {
   runtime: OrcaRuntimeService
+  db?: OrchestrationDb
   structuredSession: Awaited<ReturnType<typeof createStructuredWorkerSessionForWorktree>> | null
   dispatchId: string
   error: unknown
 }): Promise<void> {
   const { runtime, structuredSession } = args
+  const db = args.db ?? runtime.getOrchestrationDb?.()
   if (structuredSession) {
     if (
       args.error instanceof OrchestrationError &&
@@ -31,9 +35,15 @@ export async function tearDownFailedWorkerStart(args: {
           stopped.reason
         )
       }
+      if (db) {
+        await cleanupEphemeralDetachedWorkerWorktree(runtime, db, args.dispatchId)
+      }
       return
     }
     releaseStructuredWorkerSession(structuredSession.identity.sessionId, runtime)
     await discardStructuredWorkerSession(structuredSession.identity.sessionId, runtime)
+  }
+  if (db) {
+    await cleanupEphemeralDetachedWorkerWorktree(runtime, db, args.dispatchId)
   }
 }

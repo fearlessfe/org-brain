@@ -1,3 +1,4 @@
+import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
 import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
 import type { RelayAuthContext } from '../runtime/mobile-cloud-relay/authentication/relay-auth-identity'
@@ -11,7 +12,11 @@ import {
   createDesktopExecutionHost,
   type DesktopExecutionHost
 } from '../project-assistant/desktop-execution-host'
-import { setDesktopWorkspaceExecutionHostResolver } from '../project-assistant/desktop-execution-host-registry'
+import { createDesktopLocalDispatchExecutor } from '../project-assistant/desktop-local-dispatch-executor'
+import {
+  setDesktopWorkspaceDispatchTargetResolver,
+  setDesktopWorkspaceExecutionHostResolver
+} from '../project-assistant/desktop-execution-host-registry'
 import { registerProjectAssistantIpc } from '../project-assistant/ipc-handlers'
 import { createProjectAssistantClient } from '../project-assistant/project-assistant-client'
 import {
@@ -172,10 +177,17 @@ export function registerProjectAssistantDesktop(): void {
         apiOrigin,
         serviceKey: configuration.serviceKey,
         userDataPath,
-        getReadyRepositories: (scope) => localProjectSync.getReadyRepositories(scope)
+        getReadyRepositories: (scope) => localProjectSync.getReadyRepositories(scope),
+        localDispatchExecutor: createDesktopLocalDispatchExecutor(
+          () => mainProcessState.core.runtime,
+          `${configuration.apiUrl}${API_PREFIX}/execution-context/mcp`
+        )
       })
       executionHost = host
       setDesktopWorkspaceExecutionHostResolver((params) => host.resolvePairingHost(params))
+      setDesktopWorkspaceDispatchTargetResolver((params) =>
+        host.resolvePairingDispatchTarget(params)
+      )
       // Keep hosts for already-synced projects online with the sign-in, not only while their UI is open.
       const resumeSyncedHosts = () =>
         void localProjectSync
@@ -211,7 +223,18 @@ export function registerProjectAssistantDesktop(): void {
           host.notifyRepositoriesChanged(arg.cloudProjectId)
           return state
         },
-        getHostStatus: ({ cloudProjectId }) => host.getHostStatus(cloudProjectId)
+        async confirmRepository(arg) {
+          const state = await localProjectSync.confirmRepository(arg)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        async trustRepositoryHooks(arg) {
+          const state = await localProjectSync.trustRepositoryHooks(arg)
+          host.notifyRepositoriesChanged(arg.cloudProjectId)
+          return state
+        },
+        getHostStatus: ({ cloudProjectId }) => host.getHostStatus(cloudProjectId),
+        resolveDispatchTarget: (arg) => host.resolveDispatchTarget(arg)
       }
     } catch {
       logStartupMilestone('project-assistant-unavailable', { reason: 'initialization' })
@@ -233,6 +256,7 @@ export function registerProjectAssistantDesktop(): void {
   }
   app.once('will-quit', () => {
     setDesktopWorkspaceExecutionHostResolver(null)
+    setDesktopWorkspaceDispatchTargetResolver(null)
     executionHost?.dispose()
     executionHost = null
     disposeIpc()

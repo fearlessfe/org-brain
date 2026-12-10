@@ -16,7 +16,8 @@ import {
 
 export async function evaluateRepoBinding(
   store: LocalProjectStoreAdapter,
-  repoBinding: PersistedRepoBinding
+  repoBinding: PersistedRepoBinding,
+  linkMode: PersistedProjectBinding['linkMode']
 ): Promise<CloudRepositoryBindingState> {
   if (!repoBinding.localRepoId) {
     return {
@@ -44,12 +45,18 @@ export async function evaluateRepoBinding(
     }
   }
   const remoteUrl = repo.kind === 'folder' ? null : await store.readRepoRemoteUrl(repo)
-  const status: CloudRepositorySyncStatus =
+  const hasHooks = Boolean(await store.repoHasHooks?.(repo))
+  const hooksTrusted = Boolean(repoBinding.hooksTrusted)
+  const isMismatch =
     repo.kind !== 'folder' &&
     remoteUrl !== null &&
     safeCanonicalCloneKey(remoteUrl) !== repoBinding.canonicalCloneKey
-      ? 'remote-mismatch'
-      : 'ready'
+  // Legacy bindings predate confirmedByUser: only user-linked ones count as confirmed without the flag.
+  const status: CloudRepositorySyncStatus = isMismatch
+    ? 'remote-mismatch'
+    : (repoBinding.confirmedByUser ?? linkMode === 'user-linked')
+      ? 'ready'
+      : 'pending-confirmation'
   return {
     cloudRepositoryId: repoBinding.cloudRepositoryId,
     repositoryUrl: repoBinding.repositoryUrl,
@@ -58,7 +65,9 @@ export async function evaluateRepoBinding(
     localRepoId: repo.id,
     localPath: repo.path,
     remoteUrl,
-    status
+    status,
+    hasHooks,
+    hooksTrusted
   }
 }
 
@@ -134,7 +143,9 @@ export async function buildSyncState(
   }
   const localProject = store.getProject(binding.localProjectId)
   const repositories = await Promise.all(
-    Object.values(binding.repositories).map((entry) => evaluateRepoBinding(store, entry))
+    Object.values(binding.repositories).map((entry) =>
+      evaluateRepoBinding(store, entry, binding.linkMode)
+    )
   )
   if (!localProject) {
     return {
@@ -180,15 +191,16 @@ export async function buildExistingProjectLinkPreview(
       memberNames.add(repo.displayName)
     }
   }
+  const envVarNames = new Set<string>()
+  for (const envName of Object.keys(project.config?.envVars ?? {})) {
+    if (envName.trim()) {
+      envVarNames.add(envName.trim())
+    }
+  }
   const secretNames = new Set<string>()
   for (const declaration of project.config?.secretDeclarations ?? []) {
     if (declaration.name.trim()) {
       secretNames.add(declaration.name.trim())
-    }
-  }
-  for (const envName of Object.keys(project.config?.envVars ?? {})) {
-    if (envName.trim()) {
-      secretNames.add(envName.trim())
     }
   }
   const mcpServerNames = new Set<string>()
@@ -228,6 +240,7 @@ export async function buildExistingProjectLinkPreview(
     localProjectId: project.id,
     displayName: project.displayName,
     extraMemberNames: [...memberNames].slice(0, 200),
+    envVarNames: [...envVarNames].slice(0, 200),
     secretNames: [...secretNames].slice(0, 200),
     mcpServerNames: [...mcpServerNames].slice(0, 200),
     hookRepos: [...hookRepos].slice(0, 200)

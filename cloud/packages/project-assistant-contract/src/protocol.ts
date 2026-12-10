@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const CONTRACT_VERSION = 1
 export const API_PREFIX = '/v1/project-assistant'
+export const REVOCATION_ERRORS_HEADER = 'x-orca-revocation-errors'
 export const ErrorCodeSchema = z.enum([
   'invalid-input',
   'unsupported-capability',
@@ -75,10 +76,19 @@ export const CapabilitiesSchema = z
 export const PI_ROOM_CHAT_REVISION = 'pi-room-chat-v1:'
 export const MESSAGE_IMAGES_REVISION = ':images-v1'
 export const ROOM_CLI_REVISION = ':room-cli-v2'
+export const LOCAL_DISPATCH_REVISION = ':local-dispatch-v1'
 export function supportsRoomCli(capabilities: z.infer<typeof CapabilitiesSchema>) {
   return (
     capabilities.model.kind === 'supported' &&
-    capabilities.model.revision.endsWith(ROOM_CLI_REVISION)
+    capabilities.model.revision.includes(ROOM_CLI_REVISION)
+  )
+}
+export function supportsLocalDispatch(
+  capabilities: z.infer<typeof CapabilitiesSchema> | undefined
+) {
+  return (
+    capabilities?.model.kind === 'supported' &&
+    capabilities.model.revision.includes(LOCAL_DISPATCH_REVISION)
   )
 }
 export function supportsMessageImages(

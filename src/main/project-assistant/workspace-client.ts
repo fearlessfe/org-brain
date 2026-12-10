@@ -3,6 +3,7 @@ import {
   CapabilitiesSchema,
   MEMBER_LABELS_HEADER,
   OperationSchemas,
+  REVOCATION_ERRORS_HEADER,
   type ProjectAssistantBridge,
   type Result
 } from '@orca-cloud/project-assistant-contract'
@@ -55,6 +56,9 @@ export function createWorkspaceClient(input: {
               name === 'listProjectMembers' ||
               name === 'listProjectRoomMembers') && {
               headers: { [MEMBER_LABELS_HEADER]: '1' }
+            }),
+            ...(name === 'getTurn' && {
+              headers: { [REVOCATION_ERRORS_HEADER]: '1' }
             }),
             token: session.accessToken,
             signal: ticket.signal
@@ -198,6 +202,22 @@ export function createWorkspaceClient(input: {
     ),
     setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
     getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
+    listConversationLocalDispatches: operation(
+      'listConversationLocalDispatches',
+      OperationSchemas.listConversationLocalDispatches
+    ),
+    getLocalDispatch: operation('getLocalDispatch', OperationSchemas.getLocalDispatch),
+    confirmLocalDispatch: operation('confirmLocalDispatch', OperationSchemas.confirmLocalDispatch),
+    cancelLocalDispatch: operation('cancelLocalDispatch', OperationSchemas.cancelLocalDispatch),
+    retryLocalDispatch: operation('retryLocalDispatch', OperationSchemas.retryLocalDispatch),
+    shareLocalDispatchResult: operation(
+      'shareLocalDispatchResult',
+      OperationSchemas.shareLocalDispatchResult
+    ),
+    proposeFollowUpModifyDispatch: operation(
+      'proposeFollowUpModifyDispatch',
+      OperationSchemas.proposeFollowUpModifyDispatch
+    ),
     pairExecutionHost: connection(
       'pairExecutionHost',
       OperationSchemas.pairExecutionHost,

@@ -183,22 +183,16 @@ export async function acceptProjectInvitation(options: {
             inviter?.status === 'active' &&
             (inviter.role === 'owner' || inviter.role === 'maintainer')
           ) {
-            const validRooms =
-              inviter.role === 'owner'
-                ? await client.query<{ id: string }>(
-                    'SELECT id FROM project_assistant.conversations WHERE project_id = $1 AND id = ANY($2::uuid[])',
-                    [inv.projectId, inv.conversationIds]
-                  )
-                : await client.query<{ id: string }>(
-                    `SELECT c.id
-                     FROM project_assistant.conversations c
-                     JOIN project_assistant.visible_room_members m
-                       ON m.project_id = c.project_id
-                      AND m.conversation_id = c.id
-                      AND m.subject = $3
-                     WHERE c.project_id = $1 AND c.id = ANY($2::uuid[])`,
-                    [inv.projectId, inv.conversationIds, inv.invitedBy]
-                  )
+            const validRooms = await client.query<{ id: string }>(
+              `SELECT c.id
+               FROM project_assistant.conversations c
+               JOIN project_assistant.visible_room_members m
+                 ON m.project_id = c.project_id
+                AND m.conversation_id = c.id
+                AND m.subject = $3
+               WHERE c.project_id = $1 AND c.id = ANY($2::uuid[])`,
+              [inv.projectId, inv.conversationIds, inv.invitedBy]
+            )
             for (const room of validRooms.rows) {
               grantedRooms.push(room.id)
               await client.query(

@@ -25,7 +25,7 @@ export const CloudProjectLinkModeSchema = lazyZodSchema(() =>
 export type CloudProjectLinkMode = z.infer<typeof CloudProjectLinkModeSchema>
 
 export const CloudRepositorySyncStatusSchema = lazyZodSchema(() =>
-  z.enum(['ready', 'unlinked', 'remote-mismatch', 'missing'])
+  z.enum(['ready', 'pending-confirmation', 'unlinked', 'remote-mismatch', 'missing'])
 )
 export type CloudRepositorySyncStatus = z.infer<typeof CloudRepositorySyncStatusSchema>
 
@@ -39,7 +39,9 @@ export const CloudRepositoryBindingStateSchema = lazyZodSchema(() =>
       localRepoId: z.string().min(1).max(256).nullable(),
       localPath: z.string().min(1).max(4096).nullable(),
       remoteUrl: z.string().max(2048).nullable(),
-      status: CloudRepositorySyncStatusSchema
+      status: CloudRepositorySyncStatusSchema,
+      hasHooks: z.boolean().optional(),
+      hooksTrusted: z.boolean().optional()
     })
     .strict()
 )
@@ -79,6 +81,7 @@ export const ExistingLocalProjectLinkPreviewSchema = lazyZodSchema(() =>
       localProjectId: z.string().min(1).max(256),
       displayName: z.string().min(1).max(256),
       extraMemberNames: z.array(z.string().max(256)).max(200),
+      envVarNames: z.array(z.string().max(256)).max(200),
       secretNames: z.array(z.string().max(256)).max(200),
       mcpServerNames: z.array(z.string().max(256)).max(200),
       hookRepos: z.array(z.string().max(256)).max(200)
@@ -101,6 +104,20 @@ export const DesktopExecutionHostStatusSchema = lazyZodSchema(() =>
     .strict()
 )
 export type DesktopExecutionHostStatus = z.infer<typeof DesktopExecutionHostStatusSchema>
+
+export const LocalDispatchResolvedTargetSchema = lazyZodSchema(() =>
+  z
+    .object({
+      dispatchId: z.string().uuid(),
+      worktreeId: z.string().min(1).max(512),
+      sessionId: z.string().min(1).max(256).nullable(),
+      branchName: z.string().max(256).nullable(),
+      worktreeName: z.string().min(1).max(256),
+      action: z.enum(['inspect', 'modify'])
+    })
+    .strict()
+)
+export type LocalDispatchResolvedTarget = z.infer<typeof LocalDispatchResolvedTargetSchema>
 
 export const LocalSyncOperationSchemas = {
   getState: {
@@ -158,6 +175,29 @@ export const LocalSyncOperationSchemas = {
     ),
     output: ProjectLocalSyncStateSchema
   },
+  confirmRepository: {
+    input: lazyZodSchema(() =>
+      z
+        .object({
+          cloudProjectId: z.string().uuid(),
+          cloudRepositoryId: z.string().uuid()
+        })
+        .strict()
+    ),
+    output: ProjectLocalSyncStateSchema
+  },
+  trustRepositoryHooks: {
+    input: lazyZodSchema(() =>
+      z
+        .object({
+          cloudProjectId: z.string().uuid(),
+          cloudRepositoryId: z.string().uuid(),
+          trusted: z.boolean()
+        })
+        .strict()
+    ),
+    output: ProjectLocalSyncStateSchema
+  },
   getHostStatus: {
     input: lazyZodSchema(() => z.object({ cloudProjectId: z.string().uuid() }).strict()),
     output: DesktopExecutionHostStatusSchema
@@ -165,6 +205,17 @@ export const LocalSyncOperationSchemas = {
   reenableHost: {
     input: lazyZodSchema(() => z.object({ cloudProjectId: z.string().uuid() }).strict()),
     output: DesktopExecutionHostStatusSchema
+  },
+  resolveDispatchTarget: {
+    input: lazyZodSchema(() =>
+      z
+        .object({
+          cloudProjectId: z.string().uuid(),
+          dispatchId: z.string().uuid()
+        })
+        .strict()
+    ),
+    output: lazyZodSchema(() => LocalDispatchResolvedTargetSchema.nullable())
   }
 } as const
 
@@ -193,6 +244,19 @@ export type LocalSyncBridge = {
     cloudProjectId: string
     cloudRepositoryId: string
   }): Promise<ProjectLocalSyncState>
+  confirmRepository(input: {
+    cloudProjectId: string
+    cloudRepositoryId: string
+  }): Promise<ProjectLocalSyncState>
+  trustRepositoryHooks(input: {
+    cloudProjectId: string
+    cloudRepositoryId: string
+    trusted: boolean
+  }): Promise<ProjectLocalSyncState>
   getHostStatus(input: { cloudProjectId: string }): Promise<DesktopExecutionHostStatus>
   reenableHost(input: { cloudProjectId: string }): Promise<DesktopExecutionHostStatus>
+  resolveDispatchTarget(input: {
+    cloudProjectId: string
+    dispatchId: string
+  }): Promise<LocalDispatchResolvedTarget | null>
 }

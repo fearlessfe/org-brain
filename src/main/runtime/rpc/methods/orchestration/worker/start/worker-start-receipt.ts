@@ -19,6 +19,11 @@ import type { OrchestrationWorkerLaunchReceipt } from './launch/worker-launch-pr
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import { replaceDispatchCapabilities } from '../../../../../orchestration/terminal-authority/views/worker-terminal-redaction'
 import { redactString } from '../../../../../../../shared/observability/redactor'
+import { closeFailedSetupOnceRetryReady } from '../release/retried-worker-terminal-release'
+import {
+  recordWorkerStartOutcome,
+  type prepareWorkerStartCard
+} from '../../../../../orchestration/workers/launch/worker-start-card'
 
 type WorkerStartFailureArgs = {
   runtime: OrcaRuntimeService
@@ -66,6 +71,18 @@ function settledWorkerStartReceipt(args: WorkerStartFailureArgs): unknown {
   }
 }
 
+export function recordLocalWorkerStartOutcome(args: {
+  runtime: OrcaRuntimeService
+  db: OrchestrationDb
+  retryOf: string | undefined
+  recordStart: ReturnType<typeof prepareWorkerStartCard>
+  outcome: unknown
+  details: Parameters<typeof recordWorkerStartOutcome>[2]
+}): void {
+  closeFailedSetupOnceRetryReady(args.runtime, args.db, args.retryOf, args.outcome)
+  recordWorkerStartOutcome(args.recordStart, args.outcome, args.details)
+}
+
 export async function failWorkerStartWithReceipt(args: WorkerStartFailureArgs): Promise<unknown> {
   // A report that settled the Task outranks a late startup error, and keeps its session alive.
   const settled = settledWorkerStartReceipt(args)
@@ -78,6 +95,7 @@ export async function failWorkerStartWithReceipt(args: WorkerStartFailureArgs): 
   } finally {
     await tearDownFailedWorkerStart({
       runtime: args.runtime,
+      db: args.db,
       structuredSession: args.structuredSession,
       dispatchId: args.dispatchId,
       error: args.error

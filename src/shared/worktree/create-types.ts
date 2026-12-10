@@ -109,6 +109,8 @@ export type CreateWorktreeArgs = {
   compareBaseRef?: string
   /** Existing local branches may contain slashes that the filesystem-safe worktree name cannot. */
   branchNameOverride?: string
+  /** Create a detached HEAD worktree (`git worktree add --detach`) without creating or checking out a branch. */
+  detach?: boolean
   /** V1 open-existing retains legacy tip/collision policy; V2 pins explicit reuse regardless of remote divergence.
    * create-exact makes only the unsuffixed new branch, or refuses before creating anything. */
   branchIntent?: 'open-existing' | 'open-existing-v2' | 'create-new' | 'create-exact'

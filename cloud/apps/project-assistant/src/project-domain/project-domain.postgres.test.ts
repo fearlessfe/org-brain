@@ -518,13 +518,23 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         })
       ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
 
-      // Simulate an old cloud node running UPDATE projects SET repositories = $2::text[] directly.
-      await database.pool.query(
-        'UPDATE project_assistant.projects SET repositories = $2::text[], revision = revision + 1 WHERE id = $1',
-        [
-          project.id,
-          ['ssh://git@github.com/acme/mobile.git', 'https://git.example.org/Team/Docs.git']
-        ]
+      // Legacy flat URL update reconciles into repository_items after projects.repositories column is dropped.
+      ok(
+        await domain.updateProject({
+          identity,
+          input: {
+            projectId: project.id,
+            requestId: requestId(),
+            expectedRevision: initial.revision,
+            change: {
+              kind: 'repositories',
+              repositories: [
+                'ssh://git@github.com/acme/mobile.git',
+                'https://git.example.org/Team/Docs.git'
+              ]
+            }
+          }
+        })
       )
       const afterOldNode = ok(
         await domain.listProjectRepositories({ identity, input: { projectId: project.id } })

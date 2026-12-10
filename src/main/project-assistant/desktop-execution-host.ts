@@ -1,6 +1,12 @@
 import path from 'node:path'
-import type { DesktopExecutionHostStatus } from '../../shared/project-assistant-local-sync'
+import type { LocalDispatchNativeExecutor } from '../../shared/project-assistant-host'
 import type {
+  DesktopExecutionHostStatus,
+  LocalDispatchResolvedTarget
+} from '../../shared/project-assistant-local-sync'
+import type {
+  PairingWorkspaceDispatchTargetParams,
+  PairingWorkspaceDispatchTargetResult,
   PairingWorkspaceExecutionHostParams,
   PairingWorkspaceExecutionHostResult
 } from '../../shared/remote-runtime/pairing/workspace-execution-host-contract'
@@ -18,10 +24,12 @@ import {
   fetchInitialSession,
   initializeProjectHostEntry,
   readDesktopHostStatus,
+  resolveDesktopPairingDispatchTargetResult,
   resolveDesktopPairingHostResult,
   SIGNED_OUT_HOST_STATUS
 } from './desktop-execution-host-session'
 import { createDesktopExecutionHostCredentialStore } from './desktop-execution-host-store'
+import { createEntryStopTracker, readDesktopLedgerTarget } from './desktop-execution-host-v2'
 import type { ProjectAssistantClient } from './workspace-client'
 import {
   normalizeApiOrigin,
@@ -33,9 +41,16 @@ export type DesktopExecutionHost = {
   ensureHostForProject(cloudProjectId: string): Promise<{ hostId: string } | null>
   reenableHostForProject(cloudProjectId: string): Promise<DesktopExecutionHostStatus>
   getHostStatus(cloudProjectId: string): Promise<DesktopExecutionHostStatus>
+  resolveDispatchTarget(input: {
+    cloudProjectId: string
+    dispatchId: string
+  }): Promise<LocalDispatchResolvedTarget | null>
   resolvePairingHost(
     params: PairingWorkspaceExecutionHostParams
   ): Promise<PairingWorkspaceExecutionHostResult>
+  resolvePairingDispatchTarget(
+    params: PairingWorkspaceDispatchTargetParams
+  ): Promise<PairingWorkspaceDispatchTargetResult>
   notifyRepositoriesChanged(cloudProjectId: string): void
   dispose(): void
 }
@@ -46,12 +61,14 @@ export function createDesktopExecutionHost(input: {
   serviceKey: string
   userDataPath: string
   getReadyRepositories(scope: WorkspaceProjectScope): Promise<ReadyWorkspaceRepository[]>
+  localDispatchExecutor?: LocalDispatchNativeExecutor
   onRunRevoked?: (event: DesktopRunRevokedEvent) => void
 }): DesktopExecutionHost {
   const normalizedApiOrigin = normalizeApiOrigin(input.apiOrigin)
   const baseDirectory = path.join(input.userDataPath, 'project-assistant', input.serviceKey)
   const credentialPath = path.join(baseDirectory, 'execution-hosts.json.enc')
   const runsDirectory = path.join(baseDirectory, 'worker-runs')
+  const dispatchesDirectory = path.join(baseDirectory, 'local-dispatches')
   const credentials = createDesktopExecutionHostCredentialStore({
     credentialPath,
     apiOrigin: normalizedApiOrigin,
@@ -66,49 +83,11 @@ export function createDesktopExecutionHost(input: {
   let disposed = false
   const activeHosts = new Map<string, ActiveHostEntry>()
   const inflightEnsures = new Map<string, Promise<{ hostId: string } | null>>()
-  const pendingStops = new Map<string, Promise<boolean>>()
-  const unstoppedEntries = new Map<string, ActiveHostEntry>()
-
-  function stopProjectEntry(projectId: string, entry: ActiveHostEntry): Promise<boolean> {
-    // Synchronously start stopActiveHostEntry so in-flight HTTP and child tree termination begin immediately.
-    const currentStop = stopActiveHostEntry(entry)
-    const prior = pendingStops.get(projectId)
-    const tracked = (prior ? prior.then(() => currentStop) : currentStop)
-      .then((stopped) => {
-        if (!stopped) {
-          unstoppedEntries.set(projectId, entry)
-        } else if (unstoppedEntries.get(projectId) === entry) {
-          unstoppedEntries.delete(projectId)
-        }
-        return stopped
-      })
-      .finally(() => {
-        if (pendingStops.get(projectId) === tracked) {
-          pendingStops.delete(projectId)
-        }
-      })
-    pendingStops.set(projectId, tracked)
-    return tracked
-  }
-
-  async function awaitProjectStopped(projectId: string): Promise<boolean> {
-    const pending = pendingStops.get(projectId)
-    if (pending && !(await pending)) {
-      return false
-    }
-    const unstopped = unstoppedEntries.get(projectId)
-    if (unstopped) {
-      return await stopProjectEntry(projectId, unstopped)
-    }
-    return true
-  }
+  const { stopProjectEntry, awaitProjectStopped } = createEntryStopTracker(stopActiveHostEntry)
 
   function stopAllActiveHosts(): Promise<boolean> {
     sessionGeneration += 1
-    const stops: Promise<boolean>[] = []
-    for (const [projectId, entry] of activeHosts.entries()) {
-      stops.push(stopProjectEntry(projectId, entry))
-    }
+    const stops = [...activeHosts.entries()].map(([id, entry]) => stopProjectEntry(id, entry))
     activeHosts.clear()
     inflightEnsures.clear()
     credentials.clearVolatile()
@@ -116,10 +95,10 @@ export function createDesktopExecutionHost(input: {
   }
 
   function applySession(next: PublicSession): void {
-    const previousSubject = currentSession.kind === 'signed-in' ? currentSession.subject : null
-    const nextSubject = next.kind === 'signed-in' ? next.subject : null
+    const prevSub = currentSession.kind === 'signed-in' ? currentSession.subject : null
+    const nextSub = next.kind === 'signed-in' ? next.subject : null
     sessionInitialized = true
-    if (previousSubject !== nextSubject || next.kind === 'signed-out') {
+    if (prevSub !== nextSub || next.kind === 'signed-out') {
       void stopAllActiveHosts()
     }
     currentSession = next
@@ -142,6 +121,8 @@ export function createDesktopExecutionHost(input: {
     credentials,
     normalizedApiOrigin,
     runsDirectory,
+    dispatchesDirectory,
+    localDispatchExecutor: input.localDispatchExecutor,
     getTools,
     getReadyRepositories: input.getReadyRepositories,
     pollIntervalMs: 30_000,
@@ -202,9 +183,27 @@ export function createDesktopExecutionHost(input: {
       getEntry: () => activeHosts.get(cloudProjectId),
       ensureHostAsync: () => ensureHostForProject(cloudProjectId),
       ensureHostBackground: () => void ensureHostForProject(cloudProjectId),
-      getReadyRepositories: input.getReadyRepositories
+      getReadyRepositories: input.getReadyRepositories,
+      dispatchProtocolV2: Boolean(input.localDispatchExecutor?.isAvailable())
     })
   }
+
+  const resolveDispatchTarget = async ({
+    cloudProjectId,
+    dispatchId
+  }: {
+    cloudProjectId: string
+    dispatchId: string
+  }): Promise<LocalDispatchResolvedTarget | null> =>
+    readDesktopLedgerTarget({
+      disposed,
+      session: await getSession(),
+      cloudProjectId,
+      dispatchId,
+      activeEntry: activeHosts.get(cloudProjectId),
+      credentials,
+      dispatchesDirectory
+    })
 
   async function reenableHostForProject(
     cloudProjectId: string
@@ -235,19 +234,17 @@ export function createDesktopExecutionHost(input: {
 
   const unregisterReenabler = registerDesktopWorkspaceExecutionHostReenabler(reenableHostForProject)
 
-  const unsubscribeSession =
-    typeof input.client.bridge.onSessionChanged === 'function'
-      ? input.client.bridge.onSessionChanged((session) => {
-          if (!disposed) {
-            applySession(session)
-          }
-        })
-      : undefined
+  const unsubscribeSession = input.client.bridge.onSessionChanged?.((session) => {
+    if (!disposed) {
+      applySession(session)
+    }
+  })
 
   return {
     ensureHostForProject,
     reenableHostForProject,
     getHostStatus,
+    resolveDispatchTarget,
     resolvePairingHost: (params) =>
       resolveDesktopPairingHostResult({
         params,
@@ -257,7 +254,17 @@ export function createDesktopExecutionHost(input: {
         ensureHostForProject,
         getEntryError: (projectId) => activeHosts.get(projectId)?.error,
         getTools,
-        getReadyRepositories: input.getReadyRepositories
+        getReadyRepositories: input.getReadyRepositories,
+        dispatchProtocolV2: Boolean(input.localDispatchExecutor?.isAvailable())
+      }),
+    resolvePairingDispatchTarget: (params) =>
+      resolveDesktopPairingDispatchTargetResult({
+        params,
+        normalizedApiOrigin,
+        getSession,
+        isDisposed: () => disposed,
+        resolveTarget: (cloudProjectId, dispatchId) =>
+          resolveDispatchTarget({ cloudProjectId, dispatchId })
       }),
     notifyRepositoriesChanged(cloudProjectId: string): void {
       const entry = activeHosts.get(cloudProjectId)
@@ -266,9 +273,9 @@ export function createDesktopExecutionHost(input: {
       }
       if (entry.polling) {
         entry.rescheduleImmediate = true
-        return
+      } else {
+        scheduler.schedule(entry, sessionGeneration, 0)
       }
-      scheduler.schedule(entry, sessionGeneration, 0)
     },
     dispose(): void {
       disposed = true

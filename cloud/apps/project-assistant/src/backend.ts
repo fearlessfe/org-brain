@@ -1,5 +1,5 @@
-import { createRoomStageNotifications } from './generation/room-stage-notifications.js'
-import { createRoomCliContext } from './project-domain/room-cli-runs.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createLocalDispatchMcpContext } from './project-domain/local-dispatch-mcp-context.js'
 import { createProjectExecution } from './project-domain/project-execution.js'
 import { createContributionDraftWorker } from './project-domain/contribution-draft-worker.js'
 import { createContributionDomain } from './project-domain/contribution-review.js'
@@ -12,6 +12,7 @@ import { createOfficialMemoryControl } from './official-memory/control.js'
 import {
   CapabilitiesSchema,
   CONTRACT_VERSION,
+  LOCAL_DISPATCH_REVISION,
   MESSAGE_IMAGES_REVISION,
   PI_ROOM_CHAT_REVISION,
   ROOM_CLI_REVISION
@@ -39,10 +40,15 @@ import {
 } from './project-notifications/project-changes.js'
 import { createRealtimePublisher } from './project-notifications/realtime-publisher.js'
 import { createBackendGeneration } from './backend-generation.js'
+import { domainTransaction } from './postgres/domain-transaction.js'
 import { domainResult, fail } from './project-domain/domain-error.js'
 import { createCloudSecrets } from './cloud-secrets/credential-domain.js'
 import { createCloudSecretExecutor } from './cloud-secrets/secret-executor.js'
 import { createCheckpointWorker } from './conversation-history/checkpoint-worker.js'
+import {
+  convergeTimedOutRevokedDispatches,
+  expireStaleDispatchLeasesToRecoveryPending
+} from './project-domain/local-dispatches.js'
 import { createCheckpointModel } from './conversation-history/checkpoint-model.js'
 
 export function createProjectAssistantBackend(options: {
@@ -146,16 +152,35 @@ export function createProjectAssistantBackend(options: {
   const workers: Array<{
     name:
       | 'contribution-drafts'
-      | 'room-stage-notifications'
       | 'generation'
       | 'publisher'
       | 'conversation-checkpoints'
       | 'code-graph-bindings'
+      | 'local-dispatch-lease-sweeper'
     run: (signal: AbortSignal) => Promise<void>
   }> = []
-  const stages = createRoomStageNotifications(pool)
+  workers.push({
+    name: 'local-dispatch-lease-sweeper',
+    run: async (signal) => {
+      while (!signal.aborted) {
+        await domainTransaction(pool, async (client) => {
+          const expiredProjects = await expireStaleDispatchLeasesToRecoveryPending(client)
+          const convergedProjects = await convergeTimedOutRevokedDispatches(client, {})
+          for (const projectId of new Set([...expiredProjects, ...convergedProjects])) {
+            await recordProjectChange({
+              client,
+              projectId: projectId as Parameters<typeof recordProjectChange>[0]['projectId'],
+              kind: 'conversation'
+            })
+          }
+        })
+        await delay(10_000, undefined, { signal }).catch((error: unknown) => {
+          if (!signal.aborted) throw error
+        })
+      }
+    }
+  })
   const runTurn = createBackendGeneration({
-    waitForReceipt: stages.wait,
     pool,
     domain: generation,
     config,
@@ -183,7 +208,6 @@ export function createProjectAssistantBackend(options: {
       })
     })
   if (config.model.kind === 'enabled') {
-    workers.push({ name: 'room-stage-notifications', run: stages.listen })
     if (panelUrl && officialServices && config.officialMemory)
       workers.push({
         name: 'code-graph-bindings',
@@ -239,7 +263,7 @@ export function createProjectAssistantBackend(options: {
       config.model.kind === 'enabled'
         ? {
             kind: 'supported',
-            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}${MESSAGE_IMAGES_REVISION}${ROOM_CLI_REVISION}`
+            revision: `${config.piChatDirectory ? PI_ROOM_CHAT_REVISION : 'mastra:'}${config.model.configuration.model}${MESSAGE_IMAGES_REVISION}${config.localDispatchV2Enabled ? LOCAL_DISPATCH_REVISION : ''}${ROOM_CLI_REVISION}`
           }
         : { kind: 'unsupported', reason: 'Model is not configured' },
     memory: officialServices
@@ -270,7 +294,7 @@ export function createProjectAssistantBackend(options: {
       verifier.directory,
       config.model.kind === 'enabled'
     ),
-    roomCliContext: createRoomCliContext(pool, config.identity.issuer),
+    localDispatchContext: createLocalDispatchMcpContext(pool),
     executionContext,
     domain,
     verifier,

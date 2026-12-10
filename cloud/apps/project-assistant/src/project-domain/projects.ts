@@ -14,7 +14,10 @@ import { MaximumPositionSchema, ProjectRowsSchema, projectColumns } from './doma
 import { nextPageCursor, readPageCursor } from './page-cursor.js'
 import { requireProject, requireProjectMember, requireProjectRole } from './project-access.js'
 import { withOperationReceipt } from './operation-receipts.js'
-import { normalizeRepositoryItems } from './repository-items.js'
+import {
+  normalizeRepositoryItems,
+  reconcileRepositoryUrlsIntoItems
+} from './repository-items.js'
 
 const ProjectRepositoryCatalogRowSchema = z.object({
   revision: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -52,7 +55,11 @@ export async function listProjects(
   const rows = ProjectRowsSchema.parse(
     (
       await client.query<Record<string, unknown>>(
-        `SELECT ${projectColumns}${page.includeRepositories ? ', p.repositories' : ''}
+        `SELECT ${projectColumns}${
+          page.includeRepositories
+            ? `, COALESCE((SELECT array_agg(elem->>'repositoryUrl' ORDER BY ord) FROM jsonb_array_elements(p.repository_items) WITH ORDINALITY AS t(elem, ord)), '{}'::text[]) AS repositories`
+            : ''
+        }
          ${page.includeRole ? ', pm.role AS "memberRole"' : ''}
          ${page.includeChangeSequence ? ', COALESCE((SELECT sequence FROM project_assistant.project_change_counters WHERE project_id=p.id),0)::float8 AS "changeSequence"' : ''} FROM project_assistant.projects p
      JOIN project_assistant.project_members pm ON pm.project_id = p.id
@@ -182,14 +189,31 @@ export async function updateProject(
           : command.change.kind === 'restore'
             ? 'active'
             : project.status
+      let nextRepositoryItemsJson: string | null = null
+      let projectedRepositories: string[] | null = null
+      if (command.change.kind === 'repositories') {
+        const existingRows = await client.query<Record<string, unknown>>(
+          'SELECT repository_items AS "repositoryItems" FROM project_assistant.projects WHERE id = $1',
+          [project.id]
+        )
+        const existingItems = WorkspaceRepositoryItemsSchema.parse(
+          existingRows.rows[0]?.repositoryItems ?? []
+        )
+        const reconciled = reconcileRepositoryUrlsIntoItems(
+          command.change.repositories,
+          existingItems
+        )
+        nextRepositoryItemsJson = JSON.stringify(reconciled)
+        projectedRepositories = reconciled.map((item) => item.repositoryUrl)
+      }
       await client.query(
-        'UPDATE project_assistant.projects SET name = $2, status = $3, checkout = $4, repositories = COALESCE($5::text[], repositories), revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
+        'UPDATE project_assistant.projects SET name = $2, status = $3, checkout = $4, repository_items = COALESCE($5::jsonb, repository_items), revision = revision + 1, updated_at = clock_timestamp() WHERE id = $1',
         [
           project.id,
           name,
           status,
           command.change.kind === 'checkout' ? command.change.checkout : project.checkout,
-          command.change.kind === 'repositories' ? command.change.repositories : null
+          nextRepositoryItemsJson
         ]
       )
       const { position: _, checkout, ...updated } = await requireProject({
@@ -199,7 +223,7 @@ export async function updateProject(
       })
       const result = ProjectSchema.parse(
         command.change.kind === 'repositories'
-          ? { ...updated, checkout, repositories: command.change.repositories }
+          ? { ...updated, checkout, repositories: projectedRepositories ?? command.change.repositories }
           : command.change.kind === 'checkout'
             ? { ...updated, checkout }
             : updated
@@ -272,23 +296,15 @@ export async function updateProjectRepositoryItems(
         existingRows.rows[0]?.repositoryItems ?? []
       )
       const normalizedItems = normalizeRepositoryItems(command.items, existingItems)
-      const projectedUrls = normalizedItems.map((item) => item.repositoryUrl)
-      let updated: { rows: Record<string, unknown>[] }
-      await client.query("SELECT set_config('app.repo_items_sync', '1', true)")
-      try {
-        updated = await client.query<Record<string, unknown>>(
-          `UPDATE project_assistant.projects
-           SET repository_items = $2::jsonb,
-               repositories = $3::text[],
-               revision = revision + 1,
-               updated_at = clock_timestamp()
-           WHERE id = $1
-           RETURNING revision::float8 AS revision, repository_items AS "repositoryItems"`,
-          [project.id, JSON.stringify(normalizedItems), projectedUrls]
-        )
-      } finally {
-        await client.query("SELECT set_config('app.repo_items_sync', '0', true)")
-      }
+      const updated = await client.query<Record<string, unknown>>(
+        `UPDATE project_assistant.projects
+         SET repository_items = $2::jsonb,
+             revision = revision + 1,
+             updated_at = clock_timestamp()
+         WHERE id = $1
+         RETURNING revision::float8 AS revision, repository_items AS "repositoryItems"`,
+        [project.id, JSON.stringify(normalizedItems)]
+      )
       const row = ProjectRepositoryCatalogRowSchema.parse(updated.rows[0])
       const result = OperationSchemas.updateProjectRepositoryItems.output.parse({
         projectId: project.id,

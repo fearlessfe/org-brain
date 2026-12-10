@@ -2624,7 +2624,9 @@
       "exited": "已退出",
       "changes-requested": "需修改",
       "in-progress": "进行中"
-    }
+    },
+    "workspaceDeviceSignedOut": "请先在这台配对电脑上登录项目助手，再运行本地 Agent。",
+    "workspaceDeviceAccountMismatch": "当前手机与配对电脑登录的是不同账号，请在两端使用同一账号登录后再运行本地 Agent。"
   },
   "hooks": {
     "dictationDesktopStart": {
@@ -9025,6 +9027,41 @@
     "roomName": "对话名称",
     "newRoom": "新建对话",
     "background": "背景信息",
-    "save": "保存"
+    "save": "保存",
+    "localExecOffShort": "仅云端对话",
+    "localExecInspectShort": "本地只读诊断",
+    "localExecModifyShort": "本地修改提案",
+    "localExecLegacyCliGate": "旧版 CLI Worker 暂不支持 Phase 3a 本地派发，请打开 Orca 桌面端或使用云端模式。",
+    "localExecConfirmRepoHint": "请先在配对电脑上确认至少一个就绪仓库以启用本地执行。",
+    "localExecPreparing": "正在连接配对的电脑，本地执行尚未就绪。",
+    "runRevokedAwaitingStop": "已撤销 — 等待本地停止确认",
+    "runStoppedAfterRevocation": "撤销后已在本地停止",
+    "dispatchStatusAwaitingConfirmation": "等待确认",
+    "dispatchStatusQueued": "排队中",
+    "dispatchStatusStarting": "正在准备 Worktree…",
+    "dispatchStatusRunning": "正在本地运行…",
+    "dispatchStatusAwaitingApproval": "等待本地审批",
+    "dispatchStatusAwaitingInput": "等待本地会话输入",
+    "dispatchStatusRecoveryPending": "正在重连本地主机…",
+    "dispatchCancelledAwaitingStop": "已取消 — 等待本地停止",
+    "dispatchStoppedAfterCancellation": "已取消并确认停止",
+    "dispatchAbandonAndRetry": "放弃并重试",
+    "dispatchAbandonRetryWarning": "上一次本地执行结果未知。确认放弃并启动新的尝试吗？",
+    "dispatchConfirmAbandonRetry": "确认放弃并重试",
+    "dispatchStatusCompleted": "已完成",
+    "dispatchStatusFailed": "执行失败",
+    "dispatchActionInspect": "只读诊断",
+    "dispatchActionModify": "修改 · 本地 Worktree",
+    "dispatchDeliveryLocalOnly": "交付方式：仅保存在本地 Git Worktree（不会自动 commit、push 或创建 PR）",
+    "dispatchVisibilityPrivate": "可见性：仅你",
+    "dispatchVisibilityRoom": "可见性：房间内共享",
+    "dispatchTrustBoundaryWarning": "确认后将以你的本地用户权限在隔离的 Git Worktree 中运行此 Agent；Worktree 提供分支隔离，而非操作系统级沙箱。",
+    "dispatchFilesChanged": "个文件",
+    "dispatchRedactedSummary": "私有只读诊断结果 — 在发起人主动分享前仅对发起人可见。",
+    "dispatchConfirmRun": "确认并在本地运行",
+    "dispatchOpenLocalSession": "打开本地会话",
+    "dispatchShareToRoom": "分享到房间",
+    "dispatchProposeFix": "生成修改提案",
+    "dispatchRetry": "重试"
   }
 }

@@ -1,3 +1,4 @@
+import type { LocalDispatchNativeExecutor } from '../../shared/project-assistant-host'
 import {
   ensureStartupProcessJournalReconciled,
   executeExecutionJobStep,
@@ -6,6 +7,11 @@ import {
   revokeHostEntryState,
   revokeRunsOnHostEntry
 } from './desktop-execution-host-jobs'
+import {
+  finalizeOkRevocations,
+  reconcilePolledActiveRun,
+  runDesktopV2DispatchStep
+} from './desktop-execution-host-v2'
 import {
   buildPollBody,
   liveRunIds,
@@ -17,7 +23,7 @@ import {
   type PostResult,
   type ProbedExecutionTools
 } from './desktop-execution-host-protocol'
-import { revokedRunCodes, type DesktopHostControlKind } from './desktop-execution-host-revocation'
+import type { DesktopHostControlKind } from './desktop-execution-host-revocation'
 import type {
   DesktopExecutionHostCredentialStore,
   StoredHostCredential
@@ -31,6 +37,8 @@ export function createDesktopHostScheduler(input: {
   credentials: DesktopExecutionHostCredentialStore
   normalizedApiOrigin: string
   runsDirectory: string
+  dispatchesDirectory?: string
+  localDispatchExecutor?: LocalDispatchNativeExecutor
   getTools: () => Promise<ProbedExecutionTools>
   getReadyRepositories(scope: WorkspaceProjectScope): Promise<ReadyWorkspaceRepository[]>
   pollIntervalMs: number
@@ -74,6 +82,10 @@ export function createDesktopHostScheduler(input: {
     onRunRevoked: input.onRunRevoked,
     onScheduleVerify: () => schedule(entry, generation, 0)
   })
+
+  // Live dispatch leases (30 s) lapse if the next cycle waits out the error backoff.
+  const failureRetryMs = (entry: ActiveHostEntry) =>
+    entry.liveDispatchCount > 0 ? input.activePollIntervalMs : input.errorRetryMs
 
   async function handleFailureOrRevocation(
     entry: ActiveHostEntry,
@@ -125,30 +137,9 @@ export function createDesktopHostScheduler(input: {
     }
     if (isPoll) {
       entry.error = res.message
-      schedule(entry, generation, input.errorRetryMs)
+      schedule(entry, generation, failureRetryMs(entry))
     }
     return res
-  }
-
-  async function finalizeOkRevocations(
-    entry: ActiveHostEntry,
-    generation: number,
-    credential: StoredHostCredential,
-    revokedIds: readonly string[],
-    payload: unknown
-  ): Promise<DesktopControlCallResult | null> {
-    if (revokedIds.length === 0) {
-      return null
-    }
-    await revokeRunsOnHostEntry({
-      ...ctxFor(entry, generation, credential),
-      runIds: revokedIds,
-      code: 'run-revoked',
-      runCodes: revokedRunCodes(payload),
-      message: 'Execution run revoked before completion.',
-      verifyHost: false
-    })
-    return entry.revoked ? revokedHostResult(entry) : null
   }
 
   async function runPollCycle(
@@ -192,12 +183,14 @@ export function createDesktopHostScheduler(input: {
       if (!input.isCurrent(generation) || entry.controller.signal.aborted || entry.revoked) {
         return { kind: 'aborted' }
       }
+      const v2Supported = Boolean(input.localDispatchExecutor?.isAvailable())
       const pollBody = buildPollBody({
         workerId: credential.workerId,
         tools,
         readyRepositoryIds: readyRepos.map((repo) => repo.cloudRepositoryId),
         protocolTier: entry.protocolTier,
-        activeRunIds: liveRunIds(entry)
+        activeRunIds: liveRunIds(entry),
+        dispatchProtocolV2: v2Supported
       })
       const body: Record<string, unknown> & { kind: DesktopHostControlKind } = {
         ...pollBody,
@@ -213,9 +206,7 @@ export function createDesktopHostScheduler(input: {
         return await handleFailureOrRevocation(entry, generation, credential, pollRes, true)
       }
       const revokedResult = await finalizeOkRevocations(
-        entry,
-        generation,
-        credential,
+        ctxFor(entry, generation, credential),
         pollRes.revokedRunIds,
         pollRes.payload
       )
@@ -226,18 +217,7 @@ export function createDesktopHostScheduler(input: {
       entry.lastHeartbeatAt = pollRes.heartbeatAt
       entry.error = null
       const { job: effectiveJob } = extractPolledExecutionJob(pollRes.payload, entry.revokedRunIds)
-      if (entry.activeRun && entry.activeRun.id !== effectiveJob?.runId) {
-        const previous = entry.activeRun
-        await previous.stop('Run superseded or retired by project service.')
-        if (entry.activeRun === previous) {
-          entry.activeRun = null
-        }
-      } else if (entry.activeRun) {
-        await entry.activeRun.check()
-        if (entry.activeRun.isTreeStopped() && entry.activeRun.id !== effectiveJob?.runId) {
-          entry.activeRun = null
-        }
-      }
+      await reconcilePolledActiveRun(entry, effectiveJob?.runId)
       if (effectiveJob) {
         await executeExecutionJobStep({
           entry,
@@ -258,10 +238,35 @@ export function createDesktopHostScheduler(input: {
             })
         })
       }
+      const onRevokeHost = async (rev: {
+        code: string
+        message: string
+        explicitRevocation: boolean
+      }): Promise<DesktopControlCallResult> => {
+        await revokeHostEntryState({
+          ...ctxFor(entry, generation, credential),
+          ...rev,
+          clearCredential: true
+        })
+        return { kind: 'host-revoked', code: rev.code, message: rev.message }
+      }
+      const v2 = await runDesktopV2DispatchStep({
+        entry,
+        credential,
+        dispatchesDirectory: input.dispatchesDirectory,
+        localDispatchExecutor: input.localDispatchExecutor,
+        tools,
+        readyRepos,
+        onWake: () => schedule(entry, generation, 0),
+        onRevokeHost
+      })
+      if (v2.revoked) {
+        return v2.revoked
+      }
       if (!entry.revoked && !entry.controller.signal.aborted && input.isCurrent(generation)) {
         const nextDelay = entry.rescheduleImmediate
           ? 0
-          : effectiveJob || entry.activeRun
+          : effectiveJob || entry.activeRun || v2.activeCount > 0
             ? input.activePollIntervalMs
             : input.pollIntervalMs
         entry.rescheduleImmediate = false
@@ -279,7 +284,7 @@ export function createDesktopHostScheduler(input: {
       // A malformed job or local journal error must not end polling, or revocations stop arriving.
       const message = truncateHostText(error instanceof Error ? error.message : 'Poll failed', 512)
       entry.error = entry.revoked ? entry.error : message
-      schedule(entry, generation, input.errorRetryMs)
+      schedule(entry, generation, failureRetryMs(entry))
       return { kind: 'retry-error', message }
     } finally {
       entry.polling = false

@@ -1,17 +1,29 @@
 import { z } from 'zod'
 import {
   PlanVersionSchema,
-  WorkspaceRepositoryItemsSchema,
+  WorkspaceRepositoryItemSchema,
   type Identity,
   type Snapshot
 } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { fail } from '../project-domain/domain-error.js'
 import { readPlanVersion } from '../project-domain/plans.js'
-import { snapshotInput, CONTINUATION_TEMPLATE_VERSION } from '../project-context/snapshot-input.js'
+import {
+  snapshotInput,
+  CONTINUATION_TEMPLATE_VERSION,
+  type SnapshotRepositoryItem
+} from '../project-context/snapshot-input.js'
 import { CheckpointSchema } from './checkpoint-contract.js'
 import { longConversationEnabled, readConversationContinuation } from './conversation-history.js'
 import { CONTINUATION_PLAN_TEMPLATE, planModelInput } from '../project-domain/plan-input.js'
+
+const SnapshotEmbeddedRepositoryItemSchema = WorkspaceRepositoryItemSchema.pick({
+  repositoryId: true,
+  name: true,
+  description: true,
+  defaultBranch: true,
+  roleHint: true
+}).strict()
 
 export async function verifyCheckpointSnapshot(input: {
   client: PoolClient
@@ -27,7 +39,12 @@ export async function verifyCheckpointSnapshot(input: {
   } catch {
     data = null
   }
-  const block = z.object({ conversationCheckpoint: CheckpointSchema.nullable() }).safeParse(data)
+  const block = z
+    .object({
+      conversationCheckpoint: CheckpointSchema.nullable(),
+      repositories: z.array(SnapshotEmbeddedRepositoryItemSchema).max(100).optional()
+    })
+    .safeParse(data)
   const isPlan = snapshot.input.templateVersion === CONTINUATION_PLAN_TEMPLATE
   if (snapshot.input.templateVersion !== CONTINUATION_TEMPLATE_VERSION && !isPlan) {
     if (
@@ -77,19 +94,16 @@ export async function verifyCheckpointSnapshot(input: {
   const thread = await input.client.query<{
     resource_id: string
     secret_interactions: boolean
-    repository_items: unknown
   }>(
-    `SELECT c.resource_id,t.secret_interactions,p.repository_items FROM project_assistant.conversations c
+    `SELECT c.resource_id,t.secret_interactions FROM project_assistant.conversations c
      JOIN project_assistant.turns t ON t.conversation_id=c.id
-     JOIN project_assistant.projects p ON p.id=c.project_id
      WHERE t.id=$1`,
     [snapshot.currentMessage.turnId]
   )
   const workspaceAgent =
     thread.rows[0]?.resource_id === `project-assistant:workspace-agent:${snapshot.projectId}`
-  const repositoryItems = WorkspaceRepositoryItemsSchema.parse(
-    thread.rows[0]?.repository_items ?? []
-  )
+  // Use the repository catalog frozen at snapshot assembly time so concurrent catalog edits or mixed rolling nodes never fail checkpoint verification.
+  const repositoryItems: readonly SnapshotRepositoryItem[] | undefined = block.data.repositories
   const baseInput = snapshotInput({
     projectName: input.projectName,
     context: snapshot.context,
