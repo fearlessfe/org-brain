@@ -20,7 +20,7 @@ Manual sources require no external record. Message sources must be actual user m
 
 ## Snapshot assembly
 
-`createContextSnapshotPort({ model, conversation?, readProject, readCompletedTurns, readPlanVersion?, verifyMemoryRecords? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v3`).
+`createContextSnapshotPort({ model, conversation?, readProject, readCompletedTurns, readPlanVersion?, verifyMemoryRecords? })` implements the existing `ContextSnapshotPort`. Use exported `CONTEXT_TEMPLATE_VERSION` (`project-context-input-v5`; legacy `project-context-input-v3` remains supported for historical snapshot replay).
 
 - `model` supplies the existing `ModelPort.countTokens`.
 - `readProject({ identity, projectId }): Promise<Project>` wraps `requireProject` in a short `domainTransaction`.

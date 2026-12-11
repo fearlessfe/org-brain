@@ -106,7 +106,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         reason: 'unverified',
         records: []
       })
-      expect(snapshot.input.templateVersion).toBe('project-plan-input-v3')
+      expect(snapshot.input.templateVersion).toBe('project-plan-input-v5')
       expect(snapshot.input.messages[0]?.content).toContain('Build only the web version')
       expect(snapshot.input.system).toContain('complete Markdown project plan')
       const request = fixture.requests.filter((entry) => entry.path === '/v1/messages').at(-1)

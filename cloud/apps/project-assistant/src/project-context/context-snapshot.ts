@@ -28,6 +28,8 @@ import {
   CONTEXT_TEMPLATE_VERSION,
   CONTINUATION_TEMPLATE_VERSION,
   fingerprintModelInput,
+  LEGACY_CONTEXT_TEMPLATE_VERSION,
+  LEGACY_CONTINUATION_TEMPLATE_VERSION,
   snapshotInput,
   verifiedMemory
 } from './snapshot-input.js'
@@ -94,10 +96,13 @@ export function createContextSnapshotPort(options: {
         const plan = parseCommand(PlanVersionSchema.nullable(), request.plan)
         const budget = parseCommand(BudgetSchema, request.budget)
         let memory = parseCommand(MemoryRecallSchema, request.memory)
-        if (
-          request.templateVersion !==
-          (request.continuation ? CONTINUATION_TEMPLATE_VERSION : CONTEXT_TEMPLATE_VERSION)
-        )
+        const expectedTemplate = request.continuation
+          ? CONTINUATION_TEMPLATE_VERSION
+          : CONTEXT_TEMPLATE_VERSION
+        const legacyTemplate = request.continuation
+          ? LEGACY_CONTINUATION_TEMPLATE_VERSION
+          : LEGACY_CONTEXT_TEMPLATE_VERSION
+        if (request.templateVersion !== expectedTemplate && request.templateVersion !== legacyTemplate)
           fail('unsupported-capability')
         if (
           context.projectId !== request.projectId ||

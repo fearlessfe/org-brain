@@ -11,11 +11,25 @@ import { readPlanVersion } from '../project-domain/plans.js'
 import {
   snapshotInput,
   CONTINUATION_TEMPLATE_VERSION,
+  LEGACY_CONTINUATION_TEMPLATE_VERSION,
   type SnapshotRepositoryItem
 } from '../project-context/snapshot-input.js'
 import { CheckpointSchema } from './checkpoint-contract.js'
 import { longConversationEnabled, readConversationContinuation } from './conversation-history.js'
-import { CONTINUATION_PLAN_TEMPLATE, planModelInput } from '../project-domain/plan-input.js'
+import {
+  CONTINUATION_PLAN_TEMPLATE,
+  LEGACY_CONTINUATION_PLAN_TEMPLATE,
+  planModelInput
+} from '../project-domain/plan-input.js'
+
+const CONTINUATION_CHAT_TEMPLATES = new Set<string>([
+  CONTINUATION_TEMPLATE_VERSION,
+  LEGACY_CONTINUATION_TEMPLATE_VERSION
+])
+const CONTINUATION_PLAN_TEMPLATES = new Set<string>([
+  CONTINUATION_PLAN_TEMPLATE,
+  LEGACY_CONTINUATION_PLAN_TEMPLATE
+])
 
 const SnapshotEmbeddedRepositoryItemSchema = WorkspaceRepositoryItemSchema.pick({
   repositoryId: true,
@@ -24,6 +38,14 @@ const SnapshotEmbeddedRepositoryItemSchema = WorkspaceRepositoryItemSchema.pick(
   defaultBranch: true,
   roleHint: true
 }).strict()
+
+function hasEmbeddedCheckpointKey(value: unknown): boolean {
+  return Boolean(
+    z.object({ conversationCheckpoint: z.unknown() }).safeParse(value).success &&
+      value &&
+      Object.hasOwn(value, 'conversationCheckpoint')
+  )
+}
 
 export async function verifyCheckpointSnapshot(input: {
   client: PoolClient
@@ -45,14 +67,18 @@ export async function verifyCheckpointSnapshot(input: {
       repositories: z.array(SnapshotEmbeddedRepositoryItemSchema).max(100).optional()
     })
     .safeParse(data)
-  const isPlan = snapshot.input.templateVersion === CONTINUATION_PLAN_TEMPLATE
-  if (snapshot.input.templateVersion !== CONTINUATION_TEMPLATE_VERSION && !isPlan) {
-    if (
-      z.object({ conversationCheckpoint: z.unknown() }).safeParse(data).success &&
-      data &&
-      Object.hasOwn(data, 'conversationCheckpoint')
-    )
-      fail('invalid-input')
+  const isPlan = CONTINUATION_PLAN_TEMPLATES.has(snapshot.input.templateVersion)
+  const isContinuation = CONTINUATION_CHAT_TEMPLATES.has(snapshot.input.templateVersion) || isPlan
+  if (!isContinuation) {
+    for (const msg of snapshot.input.messages) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(msg.content)
+      } catch {
+        parsed = null
+      }
+      if (hasEmbeddedCheckpointKey(parsed)) fail('invalid-input')
+    }
     return null
   }
   if (!block.success) fail('invalid-input')
@@ -104,6 +130,9 @@ export async function verifyCheckpointSnapshot(input: {
     thread.rows[0]?.resource_id === `project-assistant:workspace-agent:${snapshot.projectId}`
   // Use the repository catalog frozen at snapshot assembly time so concurrent catalog edits or mixed rolling nodes never fail checkpoint verification.
   const repositoryItems: readonly SnapshotRepositoryItem[] | undefined = block.data.repositories
+  const isLegacyV4 =
+    snapshot.input.templateVersion === LEGACY_CONTINUATION_TEMPLATE_VERSION ||
+    snapshot.input.templateVersion === LEGACY_CONTINUATION_PLAN_TEMPLATE
   const baseInput = snapshotInput({
     projectName: input.projectName,
     context: snapshot.context,
@@ -113,7 +142,9 @@ export async function verifyCheckpointSnapshot(input: {
     currentMessage: snapshot.currentMessage,
     plan,
     model: snapshot.input.model,
-    templateVersion: CONTINUATION_TEMPLATE_VERSION,
+    templateVersion: isLegacyV4
+      ? LEGACY_CONTINUATION_TEMPLATE_VERSION
+      : CONTINUATION_TEMPLATE_VERSION,
     outputTokens: snapshot.input.maxOutputTokens,
     workspaceAgent,
     secretInteractions:

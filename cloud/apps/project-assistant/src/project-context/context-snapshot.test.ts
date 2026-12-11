@@ -17,6 +17,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { describe, expect, it } from 'vitest'
 import { createMastraModelPort } from '../conversation-agent/mastra-model.js'
+import { providerMessages } from '../conversation-agent/model-request.js'
 import {
   context,
   conversation,
@@ -27,7 +28,14 @@ import {
 import type { ContextSnapshotPort } from '../ports/context-snapshot.js'
 import type { ModelPort } from '../ports/model.js'
 import { createContextSnapshotPort } from './context-snapshot.js'
-import { CONTEXT_TEMPLATE_VERSION, fingerprintModelInput, snapshotInput } from './snapshot-input.js'
+import {
+  CONTEXT_TEMPLATE_VERSION,
+  CONTINUATION_TEMPLATE_VERSION,
+  fingerprintModelInput,
+  LEGACY_CONTEXT_TEMPLATE_VERSION,
+  LEGACY_CONTINUATION_TEMPLATE_VERSION,
+  snapshotInput
+} from './snapshot-input.js'
 
 const identity = IdentitySchema.parse({
   kind: 'project-assistant-user',
@@ -349,7 +357,8 @@ describe('P06 input snapshots', () => {
       }
     })
     const snapshot = ok(await port.assemble({ ...request(), plan }))
-    expect(snapshot.input.messages[0]?.content).toContain('historicalPlan')
+    expect(snapshot.input.messages[0]?.content).not.toContain('historicalPlan')
+    expect(snapshot.input.messages.at(-2)?.content).toContain('historicalPlan')
     expect(snapshot.context).toEqual(currentContext)
     expect(snapshot.plan?.markdown).toBe(plan.markdown)
     expect(
@@ -459,5 +468,130 @@ describe('P06 input snapshots', () => {
     ])
     expect(snapshot.input.messages[0]!.content).not.toContain('repositoryUrl')
     expect(snapshot.input.messages[0]!.content).not.toContain('canonicalCloneKey')
+  })
+
+  it('preserves byte-identical wire prefixes across turns when memory or selected plans change while keeping v3/v4 compatibility', () => {
+    const turn1 = historyTurn('First user requirement', 1)
+    const turn2 = historyTurn('Second user requirement', 3)
+    const nextMessage = MessageSchema.parse({
+      ...message(),
+      id: randomUUID(),
+      turnId: randomUUID(),
+      text: 'Third user requirement',
+      sequence: 5
+    })
+    const recall = (recordId: string, text: string): MemoryRecall => ({
+      kind: 'available',
+      mode: 'semantic',
+      records: [
+        {
+          recordId,
+          text,
+          sources: [
+            {
+              subject: identity.subject,
+              projectId: context.projectId,
+              entryId: EntryIdSchema.parse(entryId),
+              contextVersion: 2,
+              source: { kind: 'manual' }
+            }
+          ]
+        }
+      ]
+    })
+    const selectedPlan = PlanVersionSchema.parse({
+      planId: randomUUID(),
+      version: 1,
+      markdown: '# Plan v1',
+      projectId: context.projectId,
+      snapshotId: randomUUID(),
+      attemptId: randomUUID(),
+      contextVersion: 2,
+      usage: { inputTokens: 10, outputTokens: 10 }
+    })
+
+    const wireTurn2 = providerMessages(
+      snapshotInput({
+        projectName: project.name,
+        context: currentContext,
+        memory: recall('rec-1', 'First dynamic memory recall'),
+        history: turn1,
+        currentMessage: turn2[0]!,
+        plan: null,
+        model: configuration.model,
+        templateVersion: CONTINUATION_TEMPLATE_VERSION,
+        outputTokens: 100,
+        checkpoint: null
+      })
+    )
+    const wireTurn3WithPlanAndDifferentMemory = providerMessages(
+      snapshotInput({
+        projectName: project.name,
+        context: currentContext,
+        memory: recall('rec-2', 'Completely different dynamic memory recall'),
+        history: [...turn1, ...turn2],
+        currentMessage: nextMessage,
+        plan: selectedPlan,
+        model: configuration.model,
+        templateVersion: CONTINUATION_TEMPLATE_VERSION,
+        outputTokens: 100,
+        checkpoint: null
+      })
+    )
+    const wireTurn3WithoutOptionalTurnContext = providerMessages(
+      snapshotInput({
+        projectName: project.name,
+        context: currentContext,
+        memory: { kind: 'degraded', reason: 'timeout', records: [] },
+        history: [...turn1, ...turn2],
+        currentMessage: nextMessage,
+        plan: null,
+        model: configuration.model,
+        templateVersion: CONTINUATION_TEMPLATE_VERSION,
+        outputTokens: 100,
+        checkpoint: null
+      })
+    )
+
+    // Wire messages[0..1] (frozen project-data + checkpoint + turn1 user & assistant) stay byte-identical across turns.
+    expect(JSON.stringify(wireTurn3WithPlanAndDifferentMemory.slice(0, 2))).toBe(
+      JSON.stringify(wireTurn2.slice(0, 2))
+    )
+    expect(JSON.stringify(wireTurn3WithoutOptionalTurnContext.slice(0, 4))).toBe(
+      JSON.stringify(wireTurn3WithPlanAndDifferentMemory.slice(0, 4))
+    )
+    expect(wireTurn3WithoutOptionalTurnContext).toHaveLength(5)
+
+    const legacyV3 = JSON.parse(
+      snapshotInput({
+        projectName: project.name,
+        context: currentContext,
+        memory: recall('legacy-m', 'Legacy inline memory'),
+        history: [],
+        currentMessage: current,
+        plan: selectedPlan,
+        model: configuration.model,
+        templateVersion: LEGACY_CONTEXT_TEMPLATE_VERSION,
+        outputTokens: 100
+      }).messages[0]!.content
+    ) as Record<string, unknown>
+    const legacyV4 = JSON.parse(
+      snapshotInput({
+        projectName: project.name,
+        context: currentContext,
+        memory: { kind: 'degraded', reason: 'unverified', records: [] },
+        history: [],
+        currentMessage: current,
+        plan: null,
+        model: configuration.model,
+        templateVersion: LEGACY_CONTINUATION_TEMPLATE_VERSION,
+        outputTokens: 100,
+        checkpoint: null
+      }).messages[0]!.content
+    ) as Record<string, unknown>
+    expect(legacyV3).toHaveProperty('historicalPlan')
+    expect(legacyV3).toHaveProperty('memory')
+    expect(legacyV4).toHaveProperty('conversationCheckpoint', null)
+    expect(legacyV4).toHaveProperty('memory')
   })
 })
