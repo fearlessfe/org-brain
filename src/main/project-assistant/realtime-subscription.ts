@@ -28,7 +28,7 @@ export function createProjectChangeWatcher(input: {
   pollIntervalMs?: number
 }) {
   const openChannel = input.openChannel
-  const pollIntervalMs = input.pollIntervalMs ?? 15_000
+  const pollIntervalMs = input.pollIntervalMs ?? (openChannel ? 15_000 : 5_000)
   if (!Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 10 || pollIntervalMs > 60_000) {
     throw new Error('Invalid project notification polling interval')
   }

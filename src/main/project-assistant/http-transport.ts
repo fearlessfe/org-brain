@@ -57,7 +57,7 @@ export function createHttpTransport(config: WorkspaceConnection, request: typeof
         if (
           response.status === 404 &&
           input.kind === 'api' &&
-          ['/operations/getMessage', '/operations/getTurnSnapshot'].some((suffix) =>
+          ['/operations/getMessage', '/operations/getTurnSnapshot', '/changes'].some((suffix) =>
             input.path.endsWith(suffix)
           )
         ) {

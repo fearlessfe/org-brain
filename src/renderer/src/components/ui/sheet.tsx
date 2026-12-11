@@ -16,6 +16,10 @@ function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
+function SheetTrigger({ ...props }: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
+  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
+}
+
 function SheetClose({ ...props }: React.ComponentProps<typeof SheetPrimitive.Close>) {
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
 }
@@ -47,7 +51,7 @@ function SheetOverlay({
 
 const sheetContentVariants = cva(
   // Match dropdown/dialog surface/border/shadow tokens for a visible edge in either theme.
-  'fixed z-50 flex flex-col gap-0 border-floating-border bg-dialog-surface text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] outline-none transition ease-in-out dark:shadow-[0_24px_72px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)] data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=open]:duration-300',
+  'fixed z-50 flex flex-col gap-0 border-floating-border text-foreground shadow-[0_20px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] outline-none transition ease-in-out dark:shadow-[0_24px_72px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)] data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=open]:duration-300',
   {
     variants: {
       side: {
@@ -57,10 +61,15 @@ const sheetContentVariants = cva(
         top: 'inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
         bottom:
           'inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom'
+      },
+      surface: {
+        default: 'bg-dialog-surface',
+        solid: 'bg-background'
       }
     },
     defaultVariants: {
-      side: 'right'
+      side: 'right',
+      surface: 'default'
     }
   }
 )
@@ -69,6 +78,7 @@ function SheetContent({
   className,
   children,
   side = 'right',
+  surface = 'default',
   showCloseButton = true,
   overlayClassName,
   overlayStyle,
@@ -88,7 +98,7 @@ function SheetContent({
       <OverlayFocusScope value={scope}>
         <SheetPrimitive.Content
           data-slot="sheet-content"
-          className={cn(sheetContentVariants({ side }), className)}
+          className={cn(sheetContentVariants({ side, surface }), className)}
           // Disable native dragging where portaled sheet headers overlap the titlebar.
           style={{ ...style, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           {...props}
@@ -153,5 +163,6 @@ export {
   SheetHeader,
   SheetOverlay,
   SheetPortal,
-  SheetTitle
+  SheetTitle,
+  SheetTrigger
 }

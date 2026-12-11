@@ -1,0 +1,105 @@
+import {
+  ConversationSchema,
+  MessageSchema,
+  ProjectSchema,
+  type WorkspaceRepositoryItem
+} from '@orca-cloud/project-assistant-contract'
+import { defineFixture } from '../../component-fixtures/component-fixture'
+import {
+  createAssistantFixture,
+  ok,
+  project,
+  subject
+} from '../../store/project-assistant/assistant.test-fixture'
+import { ProjectAssistantView } from './ProjectAssistantView'
+
+function buildDemoBridge() {
+  const fixture = createAssistantFixture()
+  const multiRepoProject = ProjectSchema.parse({
+    ...project,
+    name: 'orca-platform',
+    description: '云端多人协作与多仓库执行工作空间',
+    repositories: ['https://github.com/acme/orca-core.git', 'https://github.com/acme/orca-docs.git']
+  })
+  const room = ConversationSchema.parse({
+    id: '30000000-0000-4000-8000-000000000001',
+    projectId: multiRepoProject.id,
+    title: 'General',
+    threadId: 'thread-1',
+    resourceId: 'resource-1',
+    createdAt: '2026-12-10T00:00:00Z'
+  })
+  const repoItems: WorkspaceRepositoryItem[] = [
+    {
+      repositoryId: 'a0000000-0000-4000-8000-000000000001',
+      repositoryUrl: 'https://github.com/acme/orca-core.git',
+      canonicalCloneKey: 'github.com/acme/orca-core',
+      name: 'orca-core',
+      description: '核心服务端与协议',
+      defaultBranch: 'main',
+      roleHint: 'backend'
+    },
+    {
+      repositoryId: 'a0000000-0000-4000-8000-000000000002',
+      repositoryUrl: 'https://github.com/acme/orca-docs.git',
+      canonicalCloneKey: 'github.com/acme/orca-docs',
+      name: 'orca-docs',
+      description: '产品与架构文档',
+      defaultBranch: 'main',
+      roleHint: 'docs'
+    }
+  ]
+  const messages = [
+    MessageSchema.parse({
+      id: '50000000-0000-4000-8000-000000000001',
+      conversationId: room.id,
+      turnId: '40000000-0000-4000-8000-000000000001',
+      author: { kind: 'user', subject },
+      text: '这个项目还需要把前端仓库 https://github.com/acme/orca-web/tree/develop 和移动端 git@github.com:acme/orca-mobile.git（release 分支）加进来。',
+      sequence: 1,
+      createdAt: '2026-12-10T01:00:00Z'
+    })
+  ]
+
+  return {
+    ...fixture.bridge,
+    listProjects: async () => ok({ items: [multiRepoProject], nextCursor: null }),
+    listConversations: async () => ok({ items: [room], nextCursor: null }),
+    listMessages: async () => ok({ items: messages, nextCursor: null }),
+    listProjectRepositories: async () =>
+      ok({ projectId: multiRepoProject.id, revision: 1, items: repoItems })
+  }
+}
+
+export const drawerOpen = defineFixture({
+  width: 1180,
+  render: () => (
+    <div className="h-[680px] w-full border border-border">
+      <ProjectAssistantView bridge={buildDemoBridge()} />
+    </div>
+  ),
+  interact: async (frame) => {
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const trigger = frame.querySelector<HTMLButtonElement>('[data-workspace-details-trigger]')
+    trigger?.click()
+    await new Promise((resolve) => setTimeout(resolve, 350))
+  }
+})
+
+export const candidatesDialogOpen = defineFixture({
+  width: 1180,
+  render: () => (
+    <div className="h-[680px] w-full border border-border">
+      <ProjectAssistantView bridge={buildDemoBridge()} />
+    </div>
+  ),
+  interact: async (frame) => {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const buttons = [...frame.querySelectorAll('button')]
+    const addBtn = buttons.find(
+      (btn) => btn.textContent?.includes('Select & add') || btn.textContent?.includes('选择并添加')
+    )
+    addBtn?.click()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+})

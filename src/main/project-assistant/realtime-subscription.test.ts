@@ -5,7 +5,8 @@ import {
   type Result
 } from '@orca-cloud/project-assistant-contract'
 import { parseClientConfig } from './client-config'
-import { json, SUBJECT_A, SUBJECT_B, token } from './client-test-fixture'
+import { json, memoryStore, stored, SUBJECT_A, SUBJECT_B, token } from './client-test-fixture'
+import { createProjectAssistantClient } from './project-assistant-client'
 import { PROJECT_ID, realtimeFixture } from './realtime-test-server'
 
 const change = (sequence: number) => ({ projectId: PROJECT_ID, sequence, kind: 'context' as const })
@@ -271,5 +272,27 @@ describe('project assistant private notifications', () => {
     expect(() =>
       parseClientConfig({ ...f.config, realtimeUrl: 'https://other.test/realtime/v1' })
     ).toThrow('identity service origin')
+  })
+
+  it('degrades to HTTP change replay when realtimeUrl is omitted', async () => {
+    const f = await fixture({
+      read: (_after, response) => json(response, { items: [change(1)], hasMore: false })
+    })
+    const { realtimeUrl: _realtimeUrl, ...withoutRealtime } = f.config
+    const pollingClient = createProjectAssistantClient({
+      config: { ...withoutRealtime, allowDevelopmentLoopback: true },
+      credentialStore: memoryStore(stored())
+    })
+    cleanups.push(async () => pollingClient.dispose())
+    const seen: Result<ProjectChange>[] = []
+    const subscription = await pollingClient.bridge.watchProject(watchInput(), (event) =>
+      seen.push(event)
+    )
+    expect(subscription.kind).toBe('ok')
+    expect(seen).toEqual([{ kind: 'ok', value: change(1) }])
+    expect(f.joins).toEqual([])
+    if (subscription.kind === 'ok') {
+      subscription.value.unsubscribe()
+    }
   })
 })

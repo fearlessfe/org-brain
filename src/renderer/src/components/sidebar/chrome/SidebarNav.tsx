@@ -143,7 +143,7 @@ const SidebarNav = React.memo(function SidebarNav() {
           <LazySidebarTaskNavButton />
         </React.Suspense>
       )}
-      <ProjectAssistantSidebarEntry />
+      {appRailVisible ? null : <ProjectAssistantSidebarEntry />}
       {showArtifactsButton && !appRailVisible ? (
         <ContextMenu>
           <ContextMenuTrigger asChild>

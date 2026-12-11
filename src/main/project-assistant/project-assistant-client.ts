@@ -10,9 +10,10 @@ export function createProjectAssistantClient(input: {
   credentialStore: CredentialStore
   request?: typeof fetch
 }): ProjectAssistantClient {
+  const config = parseClientConfig(input.config)
   return createWorkspaceClient({
     ...input,
-    config: parseClientConfig(input.config),
-    openChannel: openPrivateProjectChannel
+    config,
+    openChannel: config.realtimeUrl ? openPrivateProjectChannel : undefined
   })
 }

@@ -1,9 +1,6 @@
-import { CheckoutDefaultsEditor } from './ExecutionCheckoutFields'
 import { ChevronDown, KeyRound, Plus } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useId, useRef, useState } from 'react'
-import type { Project, ProjectMemberRole } from '@orca-cloud/project-assistant-contract'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,7 +19,6 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
-import { projectRoleLabel } from './project-member-roles'
 
 export function AssistantWorkspaces({
   store,
@@ -292,110 +288,5 @@ export function AssistantWorkspaces({
         state={state}
       />
     </aside>
-  )
-}
-export function AssistantWorkspaceHeader({
-  project,
-  store,
-  owner = true,
-  role,
-  busy
-}: {
-  project: Project
-  owner?: boolean
-  role?: ProjectMemberRole | null
-  store: ProjectAssistantStore
-  busy: boolean
-}) {
-  const t = useTranslate()
-  const id = useId()
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(project.name)
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-lg font-semibold">{project.name}</h2>
-        {role && <Badge variant="compactOutline">{projectRoleLabel(t, role)}</Badge>}
-        {owner && (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setName(project.name)
-                setEditing(!editing)
-              }}
-            >
-              {t('projectAssistant.rename', 'Rename')}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                void store.updateProject(project, {
-                  kind: project.status === 'active' ? 'archive' : 'restore'
-                })
-              }}
-            >
-              {project.status === 'active'
-                ? t('projectAssistant.archive', 'Archive workspace')
-                : t('projectAssistant.restoreWorkspace', 'Restore workspace')}
-            </Button>
-          </>
-        )}
-      </div>
-      {owner && project.checkout !== undefined && project.status === 'active' && (
-        <CheckoutDefaultsEditor
-          key={project.id + JSON.stringify(project.checkout)}
-          candidates={project.repositories?.map((repositoryUrl) => ({ repositoryUrl }))}
-          saved={project.checkout ?? null}
-          effective={project.checkout ?? {}}
-          title={t('projectAssistant.workspaceCheckout', 'Workspace repository and base branch')}
-          busy={busy}
-          save={(checkout) => store.updateProject(project, { kind: 'checkout', checkout })}
-        />
-      )}
-      {project.description && (
-        <p className="text-sm text-muted-foreground">{project.description}</p>
-      )}
-      {project.status === 'archived' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t(
-            'projectAssistant.readOnly',
-            'This workspace is archived. Restore it to make changes.'
-          )}
-        </p>
-      )}
-      {editing && (
-        <form
-          className="flex items-end gap-2"
-          onSubmit={async (event) => {
-            event.preventDefault()
-            if (await store.updateProject(project, { kind: 'rename', name })) {
-              setEditing(false)
-            }
-          }}
-        >
-          <div className="space-y-2">
-            <Label htmlFor={id}>{t('projectAssistant.workspaceName', 'Workspace name')}</Label>
-            <Input
-              id={id}
-              required
-              maxLength={200}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <Button type="submit" disabled={busy || !name.trim()}>
-            {t('projectAssistant.save', 'Save')}
-          </Button>
-          <Button variant="ghost" type="button" onClick={() => setEditing(false)}>
-            {t('projectAssistant.cancel', 'Cancel')}
-          </Button>
-        </form>
-      )}
-    </div>
   )
 }

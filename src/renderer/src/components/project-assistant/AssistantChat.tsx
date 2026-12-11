@@ -12,18 +12,21 @@ import { AssistantResponse } from './AssistantResponse'
 import { AssistantTurn } from './AssistantTurn'
 import { AssistantUserRequest } from './AssistantUserRequest'
 import { LocalDispatchCard } from './LocalDispatchCard'
+import { ConversationRepositoryCandidatesBar } from './ConversationRepositoryCandidatesBar'
 import { useAssistantTranscriptScroll } from './use-assistant-transcript-scroll'
 
 export function AssistantChat({
   store,
   state,
   readOnly,
+  canManageRepositories = false,
   mode,
   setMode
 }: {
   store: ProjectAssistantStore
   state: AssistantState
   readOnly: boolean
+  canManageRepositories?: boolean
   mode: TurnMode
   setMode: (mode: TurnMode) => void
 }) {
@@ -212,6 +215,9 @@ export function AssistantChat({
             </div>
           </div>
           <AssistantUserRequest store={store} state={state} />
+          {canManageRepositories && (
+            <ConversationRepositoryCandidatesBar store={store} state={state} />
+          )}
           <AssistantComposer
             key={state.conversationId}
             store={store}

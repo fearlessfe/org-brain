@@ -3,7 +3,7 @@ import type { AppState } from '@/store/types'
 import { decodeRailListState, selectRailListState } from './app-rail-list-state'
 
 function state(
-  activeView: 'terminal' | 'automations',
+  activeView: 'terminal' | 'automations' | 'project-assistant',
   sidebarBody: 'agents' | 'workspaces',
   settings: { experimentalAppRail?: boolean; experimentalActivityCenter?: boolean } = {}
 ): Parameters<typeof selectRailListState>[0] {
@@ -23,6 +23,7 @@ describe('selectRailListState', () => {
   it('marks Workspaces or Activity current only on the terminal view', () => {
     expect(decodeRailListState(selectRailListState(state('terminal', 'agents')))).toEqual({
       workspacesActive: false,
+      projectAssistantActive: false,
       activityActive: true,
       listShowsWorkspaces: false,
       activityInbox: true
@@ -35,6 +36,19 @@ describe('selectRailListState', () => {
   it('marks Workspaces current when the list shows workspaces', () => {
     expect(decodeRailListState(selectRailListState(state('terminal', 'workspaces')))).toEqual({
       workspacesActive: true,
+      projectAssistantActive: false,
+      activityActive: false,
+      listShowsWorkspaces: true,
+      activityInbox: true
+    })
+  })
+
+  it('marks Jiesheng current on the project-assistant view', () => {
+    expect(
+      decodeRailListState(selectRailListState(state('project-assistant', 'workspaces')))
+    ).toEqual({
+      workspacesActive: false,
+      projectAssistantActive: true,
       activityActive: false,
       listShowsWorkspaces: true,
       activityInbox: true

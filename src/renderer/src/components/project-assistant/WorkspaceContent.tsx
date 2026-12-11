@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
-import { Ellipsis, FolderGit2 } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import type { TurnMode } from '@orca-cloud/project-assistant-contract'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
@@ -7,15 +7,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslate } from '@/i18n/use-translate'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
-import { AssistantWorkspaceHeader } from './AssistantWorkspaces'
 import { AssistantChat } from './AssistantChat'
 import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
-import { RoomAccessPanel } from './RoomAccessPanel'
-import { WorkspaceMembershipSection } from './ProjectMembersPanel'
-import { HostPairing } from './PlanExecution'
 import { AssistantPlans } from './AssistantPlans'
 import { AssistantError } from './AssistantFeedback'
+import { WorkspaceDetailsDrawer } from './WorkspaceDetailsDrawer'
 import { canManageProjectMembers, resolveProjectRole } from './project-member-roles'
 
 const WorkspaceRepositories = lazy(() => import('./WorkspaceRepositories'))
@@ -53,82 +50,10 @@ export function WorkspaceContent({
   const owner = role === 'owner'
   const canManageMembers = canManageProjectMembers(role)
   const readOnly = project.status === 'archived'
+  const editableRepos = canManageMembers && !readOnly
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <header className="flex shrink-0 items-center justify-end gap-1">
-        {state.activeTab === 'chat' && (
-          <Button variant="ghost" size="sm" onClick={() => store.setActiveTab('repositories')}>
-            <FolderGit2 />
-            {t('projectAssistant.repositories', 'Repositories')}
-          </Button>
-        )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('projectAssistant.workspaceDetails', 'Workspace details')}
-              aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen(!detailsOpen)}
-            >
-              <Ellipsis />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {t('projectAssistant.workspaceDetails', 'Workspace details')}
-          </TooltipContent>
-        </Tooltip>
-        {account}
-      </header>
-      {detailsOpen && (
-        <>
-          <AssistantWorkspaceHeader
-            project={project}
-            store={store}
-            busy={state.pending !== null}
-            owner={owner}
-            role={role}
-          />
-          {!readOnly && <HostPairing state={state} store={store} />}
-          <WorkspaceMembershipSection state={state} store={store} readOnly={readOnly} />
-          {canManageMembers && state.conversationId && role && (
-            <RoomAccessPanel state={state} store={store} readOnly={readOnly} viewerRole={role} />
-          )}
-        </>
-      )}
-      {!detailsOpen && project.status === 'archived' && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t(
-            'projectAssistant.readOnly',
-            'This workspace is archived. Restore it to make changes.'
-          )}
-        </p>
-      )}
-      {state.subscriptionError && (
-        <div className="space-y-2">
-          {state.subscriptionError.code === 'unsupported-capability' ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t(
-                'projectAssistant.updatesUnavailable',
-                'Live updates are unavailable. Refresh to see changes made in another window.'
-              )}
-            </p>
-          ) : (
-            <AssistantError error={state.subscriptionError} />
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void store.loadProjects()
-              void store.refreshProject()
-              void store.watchProject()
-            }}
-          >
-            {t('projectAssistant.refreshUpdates', 'Refresh and reconnect updates')}
-          </Button>
-        </div>
-      )}
       <Tabs
         className="min-h-0 flex-1"
         value={state.activeTab}
@@ -141,17 +66,14 @@ export function WorkspaceContent({
             value === 'plans'
           ) {
             store.setActiveTab(value)
-            if (value === 'chat') {
-              setDetailsOpen(false)
-            }
             if (value === 'context') {
               void store.loadMemoryStatus()
             }
           }
         }}
       >
-        {(detailsOpen || state.activeTab !== 'chat') && (
-          <TabsList variant="line" className="max-w-full overflow-x-auto">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-1">
+          <TabsList variant="line" className="min-w-0 max-w-full overflow-x-auto">
             <TabsTrigger value="chat">
               {t('projectAssistant.conversation', 'Conversation')}
             </TabsTrigger>
@@ -164,7 +86,56 @@ export function WorkspaceContent({
             </TabsTrigger>
             <TabsTrigger value="plans">{t('projectAssistant.plans', 'Plans')}</TabsTrigger>
           </TabsList>
+          <div className="flex shrink-0 items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-workspace-details-trigger=""
+                  aria-label={t('projectAssistant.workspaceDetails', 'Workspace details')}
+                  aria-expanded={detailsOpen}
+                  onClick={() => setDetailsOpen((prev) => !prev)}
+                >
+                  <Ellipsis />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={4}>
+                {t('projectAssistant.workspaceDetails', 'Workspace details')}
+              </TooltipContent>
+            </Tooltip>
+            {account}
+          </div>
+        </header>
+
+        {project.status === 'archived' && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(
+              'projectAssistant.readOnly',
+              'This workspace is archived. Restore it to make changes.'
+            )}
+          </p>
         )}
+
+        {state.subscriptionError && state.subscriptionError.code !== 'unsupported-capability' && (
+          <div className="space-y-2">
+            <AssistantError error={state.subscriptionError} />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void store.loadProjects()
+                void store.refreshProject()
+                void store.watchProject()
+              }}
+            >
+              {t('projectAssistant.refreshUpdates', 'Refresh and reconnect updates')}
+            </Button>
+          </div>
+        )}
+
         <TabsContent
           value="chat"
           forceMount
@@ -175,6 +146,7 @@ export function WorkspaceContent({
             store={store}
             state={state}
             readOnly={readOnly}
+            canManageRepositories={editableRepos}
             mode={composer.mode}
             setMode={setMode}
           />
@@ -188,7 +160,8 @@ export function WorkspaceContent({
                   project={project}
                   subject={state.session.value.subject}
                   store={store}
-                  editable={canManageMembers && !readOnly}
+                  state={state}
+                  editable={editableRepos}
                   busy={state.pending !== null}
                 />
               </Suspense>
@@ -232,6 +205,18 @@ export function WorkspaceContent({
           </div>
         </TabsContent>
       </Tabs>
+
+      <WorkspaceDetailsDrawer
+        open={detailsOpen}
+        onOpenChange={setDetailsOpen}
+        project={project}
+        role={role}
+        owner={owner}
+        canManageMembers={canManageMembers}
+        readOnly={readOnly}
+        store={store}
+        state={state}
+      />
     </div>
   )
 }

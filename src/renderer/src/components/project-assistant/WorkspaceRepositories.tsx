@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ApiError,
+  Message,
   Project,
   WorkspaceRepositoryItem,
   WorkspaceRepositoryItemInput
@@ -10,12 +11,19 @@ import type {
   LocalSyncBridge,
   ProjectLocalSyncState
 } from '../../../../shared/project-assistant-local-sync'
+import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
+import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError } from './AssistantFeedback'
+import {
+  collectExistingCloneKeys,
+  extractRepositoryCandidates
+} from './conversation-repository-candidates'
 import { LegacyRepositoriesSection } from './LegacyRepositoryRow'
 import { LinkLocalProjectDialog } from './LinkLocalProjectDialog'
+import { RepositoryCandidatesDialog } from './RepositoryCandidatesDialog'
 import {
   fetchAdvisoryHostStatus,
   indexRepositoryBindings,
@@ -36,6 +44,7 @@ type LoadState =
 type LoadedScope = { projectId: string; subject: string; revision: number; name: string }
 
 const LEGACY_FALLBACK_CODES = new Set(['invalid-input', 'not-found', 'unsupported-capability'])
+const EMPTY_MESSAGES: readonly Message[] = []
 
 async function runReenableDesktopHost(input: {
   localSync: LocalSyncBridge
@@ -67,8 +76,9 @@ export default function WorkspaceRepositories(props: {
   editable: boolean
   busy: boolean
   store: ProjectAssistantStore
+  state?: AssistantState
 }) {
-  const { project, subject, editable, busy, store } = props
+  const { project, subject, editable, busy, store, state } = props
   const t = useTranslate()
   const { catalog, localCatalog } = useEligibleRepositoryCatalogs()
   const localSync: LocalSyncBridge | null = window.api?.projectAssistantLocalSync ?? null
@@ -80,7 +90,28 @@ export default function WorkspaceRepositories(props: {
   const [localSyncError, setLocalSyncError] = useState('')
   const [mutationError, setMutationError] = useState<ApiError | null>(null)
   const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const [candidatesOpen, setCandidatesOpen] = useState(false)
   const showLoading = useDelayedBusy(loadState.kind === 'loading')
+
+  const existingCloneKeys = useMemo(() => {
+    if (loadState.kind === 'structured') {
+      return new Set(loadState.items.map((item) => item.canonicalCloneKey))
+    }
+    return collectExistingCloneKeys(project.repositories)
+  }, [loadState, project.repositories])
+
+  const messages = state?.messages.kind === 'ready' ? state.messages.value.items : EMPTY_MESSAGES
+  const activeTurnText = state?.turn?.text ?? ''
+  const candidates = useMemo(
+    () =>
+      extractRepositoryCandidates({
+        messages,
+        activeTurnText,
+        localCatalog,
+        existingCloneKeys
+      }),
+    [messages, activeTurnText, localCatalog, existingCloneKeys]
+  )
 
   const generation = useRef(0)
   const loadedScope = useRef<LoadedScope | null>(null)
@@ -289,13 +320,28 @@ export default function WorkspaceRepositories(props: {
         <h2 className="text-base font-semibold">
           {t('projectAssistant.sharedRepositories', 'Workspace repositories')}
         </h2>
-        {hostStatus && (
-          <DesktopHostStatusBadge
-            hostStatus={hostStatus}
-            reenabling={reenablingHost}
-            onReenable={localSync ? handleReenableHost : undefined}
-          />
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {editable && candidates.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setCandidatesOpen(true)}
+            >
+              {t('projectAssistant.pickFromChatOrLocal', 'Select from chat or local ({{count}})', {
+                count: candidates.length
+              })}
+            </Button>
+          )}
+          {hostStatus && (
+            <DesktopHostStatusBadge
+              hostStatus={hostStatus}
+              reenabling={reenablingHost}
+              onReenable={localSync ? handleReenableHost : undefined}
+            />
+          )}
+        </div>
       </div>
       {hostStatus?.status === 'error' && hostStatus.error && (
         <p role="alert" className="text-xs text-destructive">
@@ -341,6 +387,27 @@ export default function WorkspaceRepositories(props: {
           localSync={localSync}
           onLinked={applySyncState}
           onOpenChange={setLinkDialogOpen}
+        />
+      )}
+      {editable && (
+        <RepositoryCandidatesDialog
+          open={candidatesOpen}
+          onOpenChange={setCandidatesOpen}
+          candidates={candidates}
+          defaultSelectConversation
+          project={project}
+          store={store}
+          onSaved={({ structured, syncState: nextSync }) => {
+            if (structured) {
+              recordScope(structured.revision)
+              setLoadState({ kind: 'structured', ...structured })
+            } else {
+              void loadRepositories()
+            }
+            if (nextSync) {
+              applySyncState(nextSync)
+            }
+          }}
         />
       )}
     </section>

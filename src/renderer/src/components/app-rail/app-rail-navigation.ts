@@ -123,6 +123,23 @@ export function activateWorkspacesRailItem(store: RailNavigationStore): void {
   activateListRailItem(store, 'workspaces')
 }
 
+export function activateProjectAssistantRailItem(
+  store: Pick<RailNavigationStore, 'getState'>
+): void {
+  const { getState } = store
+  if (getState().activeView === 'project-assistant') {
+    getState().toggleSidebar()
+    return
+  }
+  if (getState().activeView === 'settings') {
+    getState().closeSettingsPage()
+  }
+  getState().openProjectAssistantPage()
+  if (!getState().sidebarOpen) {
+    getState().setSidebarOpen(true)
+  }
+}
+
 /**
  * On a rail page (rail on), commands about the workspace list (the sidebar toggle, Cmd+B, the Agent Dashboard and the
  * Workspace Board) go to Workspaces with the list showing, then run `action`. Returns false anywhere else, so the

@@ -9,6 +9,7 @@ const WORKSPACES_ACTIVE = 1
 const ACTIVITY_ACTIVE = 2
 const LIST_SHOWS_ACTIVITY = 4
 const ACTIVITY_INBOX = 8
+const PROJECT_ASSISTANT_ACTIVE = 16
 
 export function selectRailListState(
   state: Pick<UISlice, 'activeView' | 'sidebarBody'> & Pick<AppState, 'settings'>
@@ -19,12 +20,15 @@ export function selectRailListState(
   let bits = (showsActivity ? LIST_SHOWS_ACTIVITY : 0) | (inbox ? ACTIVITY_INBOX : 0)
   if (state.activeView === 'terminal') {
     bits |= showsActivity ? (inbox ? ACTIVITY_ACTIVE : 0) : WORKSPACES_ACTIVE
+  } else if (state.activeView === 'project-assistant') {
+    bits |= PROJECT_ASSISTANT_ACTIVE
   }
   return bits
 }
 
 export type RailListState = {
   workspacesActive: boolean
+  projectAssistantActive: boolean
   activityActive: boolean
   listShowsWorkspaces: boolean
   /** The rail shows Activity (app rail and Activity Center on). */
@@ -34,6 +38,7 @@ export type RailListState = {
 export function decodeRailListState(bits: number): RailListState {
   return {
     workspacesActive: (bits & WORKSPACES_ACTIVE) !== 0,
+    projectAssistantActive: (bits & PROJECT_ASSISTANT_ACTIVE) !== 0,
     activityActive: (bits & ACTIVITY_ACTIVE) !== 0,
     listShowsWorkspaces: (bits & LIST_SHOWS_ACTIVITY) === 0,
     activityInbox: (bits & ACTIVITY_INBOX) !== 0

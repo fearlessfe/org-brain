@@ -33499,7 +33499,6 @@
     "reworkFrom": "Start this round from",
     "reworkHostHint": "Uncommitted files stay in the previous worktree on {{host}}.",
     "startFresh": "Start from the base branch",
-    "workspaceCheckout": "Workspace repository and base branch",
     "workspaceCheckoutSource": "Defaults from this workspace",
     "deliveryDiffTab": "Delivery ({{range}})",
     "deliveryDiffUnavailable": "Orca could not read the complete worktree diff.",
@@ -34018,6 +34017,18 @@
     "hooksTrustedNotice": "Repository setup hooks are authorized for local write worktrees in this workspace.",
     "hooksUntrustedNotice": "Repository setup hooks are skipped by default for cloud-dispatched worktrees until you trust them.",
     "revokeHooksTrust": "Skip setup hooks",
-    "trustSetupHooks": "Trust setup hooks"
+    "trustSetupHooks": "Trust setup hooks",
+    "manageRepositories": "Manage repositories",
+    "workspaceDetailsDescription": "Manage repositories, execution hosts, and member access for this workspace.",
+    "candidateFromChat": "From chat",
+    "candidateLocalOrca": "Local Orca",
+    "selectRepositoriesTitle": "Add repositories to workspace",
+    "selectRepositoriesDescription": "Select one or more repositories detected from the conversation or your local Orca catalog.",
+    "candidatesFromConversationHeading": "Detected in conversation",
+    "candidatesFromLocalHeading": "Available in local Orca",
+    "addSelectedRepositories": "Add selected ({{count}})",
+    "detectedRepositoriesBanner": "Detected {{count}} unlinked repositories in chat: {{names}}",
+    "selectAndAddRepositories": "Select & add…",
+    "pickFromChatOrLocal": "Select from chat or local ({{count}})"
   }
 }

@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { useBoundedHostRows } from '@/components/host-picker/use-bounded-host-rows'
 import { HostListSearchField } from '@/components/host-picker/HostListSearchField'
 import { HostListOverflowNote } from '@/components/host-picker/HostListOverflowNote'
@@ -207,13 +208,17 @@ export function HostPairing({
   const [copied, setCopied] = useState<ConnectionCopyResult | null>(null)
   return (
     <details
+      className="group"
       onToggle={(event) => {
         if (event.currentTarget.open) {
           void store.loadExecutionHosts()
         }
       }}
     >
-      <summary>{teamWorkLabel('manageHosts')}</summary>
+      <summary className="flex w-full cursor-pointer list-none items-center gap-1 rounded-md py-2 text-left text-sm font-medium outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:hover:bg-accent/50 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 shrink-0 group-open:rotate-90" />
+        <span>{teamWorkLabel('manageHosts')}</span>
+      </summary>
       <div className="space-y-3 py-2">
         <p className="text-xs text-muted-foreground">{teamWorkLabel('pairHelp')}</p>
         <form
