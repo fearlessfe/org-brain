@@ -102,6 +102,49 @@ export const WorkspaceRepositoriesSchema = z
     const valid = urls.filter((url) => URL.canParse(url))
     return new Set(valid.map(canonicalCloneKey)).size === urls.length
   }, 'Repository URLs must be unique')
+
+export const WorkspaceRepositorySuggestionSchema = z
+  .object({
+    repositoryUrl: GitRepositorySchema.shape.repositoryUrl,
+    name: z.string().trim().min(1).max(120).optional(),
+    defaultBranch: DefaultBranchSchema.optional(),
+    roleHint: WorkspaceRepositoryRoleHintSchema.optional(),
+    reason: z.string().trim().min(1).max(200).optional()
+  })
+  .strict()
+export type WorkspaceRepositorySuggestion = z.infer<typeof WorkspaceRepositorySuggestionSchema>
+
+export const SuggestWorkspaceRepositoriesToolInputSchema = z
+  .object({
+    repositories: z
+      .array(
+        z
+          .object({
+            repositoryUrl: z.string().trim().min(1).max(2048),
+            name: z.string().trim().min(1).max(120).optional(),
+            defaultBranch: z.string().trim().min(1).max(200).optional(),
+            roleHint: WorkspaceRepositoryRoleHintSchema.optional(),
+            reason: z.string().trim().min(1).max(200).optional()
+          })
+          .strict()
+      )
+      .min(1)
+      .max(20)
+  })
+  .strict()
+export type SuggestWorkspaceRepositoriesToolInput = z.infer<
+  typeof SuggestWorkspaceRepositoriesToolInputSchema
+>
+
+export const SuggestWorkspaceRepositoriesToolResultSchema = z
+  .object({
+    kind: z.literal('workspace-repository-suggestions'),
+    repositories: z.array(WorkspaceRepositorySuggestionSchema).max(20)
+  })
+  .strict()
+export type SuggestWorkspaceRepositoriesToolResult = z.infer<
+  typeof SuggestWorkspaceRepositoriesToolResultSchema
+>
 export const ProjectSchema = z
   .object({
     id: ProjectIdSchema,

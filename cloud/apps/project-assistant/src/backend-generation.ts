@@ -53,6 +53,7 @@ import { listProjectRepositories } from './project-domain/projects.js'
 import { createLocalDispatchFromTool } from './project-domain/local-dispatches.js'
 import { parseStoredLocalExecutionGrant } from './project-domain/local-dispatch-proposal.js'
 import type { LocalDispatchToolSession } from './project-domain/local-dispatch-model-tool.js'
+import { createSuggestWorkspaceRepositoriesTool } from './project-domain/suggest-workspace-repositories-tool.js'
 import { recordProjectChange } from './project-notifications/project-changes.js'
 import { DomainError, domainResult, fail } from './project-domain/domain-error.js'
 import type { BackendConfig } from './config.js'
@@ -166,7 +167,13 @@ export function createBackendGeneration(options: {
         },
         secretSession: () => secretSession,
         askUserSession: () => askUserSession,
-        localDispatchSession: () => localDispatchSession
+        localDispatchSession: () => localDispatchSession,
+        ...(binding.userInteractions
+          ? {
+              repositorySuggestionTools: (signal: AbortSignal) =>
+                createSuggestWorkspaceRepositoriesTool(signal)
+            }
+          : {})
       }
       const panelUrl = memoryPanelUrl(official.config)
       const model = createOfficialModelPort({

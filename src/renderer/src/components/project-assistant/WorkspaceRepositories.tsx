@@ -102,15 +102,17 @@ export default function WorkspaceRepositories(props: {
 
   const messages = state?.messages.kind === 'ready' ? state.messages.value.items : EMPTY_MESSAGES
   const activeTurnText = state?.turn?.text ?? ''
+  const activeTurnParts = state?.turn?.parts
   const candidates = useMemo(
     () =>
       extractRepositoryCandidates({
         messages,
         activeTurnText,
+        activeTurnParts,
         localCatalog,
         existingCloneKeys
       }),
-    [messages, activeTurnText, localCatalog, existingCloneKeys]
+    [messages, activeTurnText, activeTurnParts, localCatalog, existingCloneKeys]
   )
 
   const generation = useRef(0)

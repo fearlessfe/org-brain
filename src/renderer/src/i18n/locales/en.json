@@ -34023,6 +34023,8 @@
     "candidateFromChat": "From chat",
     "candidateLocalOrca": "Local Orca",
     "selectRepositoriesTitle": "Add repositories to workspace",
+    "selectAllCandidates": "Select all",
+    "clearCandidateSelection": "Clear selection",
     "selectRepositoriesDescription": "Select one or more repositories detected from the conversation or your local Orca catalog.",
     "candidatesFromConversationHeading": "Detected in conversation",
     "candidatesFromLocalHeading": "Available in local Orca",

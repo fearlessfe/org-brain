@@ -64,6 +64,9 @@ export function AssistantResponse({
         if (part.question) {
           return <AssistantQuestionHistory key={`question-${part.id}`} part={part} />
         }
+        if (part.name === 'suggest_workspace_repositories' && part.repositorySuggestions?.length) {
+          return null
+        }
         if (part.localDispatch && store && state) {
           const found =
             state.localDispatches.kind === 'ready'

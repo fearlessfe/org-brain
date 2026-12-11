@@ -80,7 +80,7 @@ function OpenRepositoryCandidatesDialog({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => {
     const initial = new Set<string>()
     for (const item of candidates) {
-      if (defaultSelectConversation && item.source !== 'local') {
+      if (defaultSelectConversation && item.source !== 'local' && !item.assistantOnly) {
         initial.add(item.cloneKey)
       }
     }
@@ -119,27 +119,25 @@ function OpenRepositoryCandidatesDialog({
     }
     setSubmitting(true)
     setError(null)
-    try {
-      const additions = selectedCandidates.map((item) => {
-        const edit = overrides[item.cloneKey]
-        const role = edit?.roleHint !== undefined ? edit.roleHint || undefined : item.roleHint
-        return candidateToRepositoryInput({
-          repositoryUrl: item.repositoryUrl,
-          name: edit?.name ?? item.name,
-          defaultBranch: edit?.defaultBranch ?? item.defaultBranch,
-          roleHint: role
-        })
+    const additions = selectedCandidates.map((item) => {
+      const edit = overrides[item.cloneKey]
+      const role = edit?.roleHint !== undefined ? edit.roleHint || undefined : item.roleHint
+      return candidateToRepositoryInput({
+        repositoryUrl: item.repositoryUrl,
+        name: edit?.name ?? item.name,
+        defaultBranch: edit?.defaultBranch ?? item.defaultBranch,
+        roleHint: role
       })
-      const result = await appendWorkspaceRepositories({ project, store, additions })
-      if (result.kind === 'error') {
-        setError(result.error)
-        return
-      }
-      onSaved?.({ structured: result.structured, syncState: result.syncState })
-      onOpenChange(false)
-    } finally {
+    })
+    const result = await appendWorkspaceRepositories({ project, store, additions }).finally(() =>
       setSubmitting(false)
+    )
+    if (result.kind === 'error') {
+      setError(result.error)
+      return
     }
+    onSaved?.({ structured: result.structured, syncState: result.syncState })
+    onOpenChange(false)
   }
 
   const renderGroup = (title: string, items: readonly RepositoryCandidate[]) => {
@@ -191,6 +189,7 @@ function OpenRepositoryCandidatesDialog({
                     <p className="break-all font-mono text-xs text-muted-foreground">
                       {item.repositoryUrl}
                     </p>
+                    {item.reason && <p className="text-xs text-muted-foreground">{item.reason}</p>}
                   </div>
                 </div>
 
@@ -278,6 +277,28 @@ function OpenRepositoryCandidatesDialog({
         </DialogHeader>
         <div className="max-h-[60vh] space-y-4 overflow-y-auto scrollbar-sleek pr-1">
           {error && <AssistantError error={error} />}
+          {candidates.length > 1 && (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={submitting || selectedKeys.size === candidates.length}
+                onClick={() => setSelectedKeys(new Set(candidates.map((item) => item.cloneKey)))}
+              >
+                {t('projectAssistant.selectAllCandidates', 'Select all')}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={submitting || selectedKeys.size === 0}
+                onClick={() => setSelectedKeys(new Set())}
+              >
+                {t('projectAssistant.clearCandidateSelection', 'Clear selection')}
+              </Button>
+            </div>
+          )}
           {renderGroup(
             t('projectAssistant.candidatesFromConversationHeading', 'Detected in conversation'),
             conversationItems

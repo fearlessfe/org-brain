@@ -241,6 +241,29 @@ function matchRoleText(text: string): WorkspaceRepositoryRoleHint | undefined {
   return undefined
 }
 
+const EXCLUDED_REPOSITORY_CLAUSE_PATTERNS: readonly RegExp[] = [
+  /(?:不是|并非)(?:我们的|当前|本项目|该项目的)?(?:工作|目标|业务|核心|要添加的|需要关联的)?(?:仓库|项目|repo)/iu,
+  /不(?:需要|用|要|必)(?:添加|关联|加入|拉取|同步|纳入)/iu,
+  /(?:非|排除|忽略)(?:工作|目标)?(?:仓库|项目)/iu,
+  /不要把.{0,24}(?:当成|当作|识别成|识别为|作为)/iu,
+  /上游(?:仓库|项目|源|地址|链接|代码库)/iu,
+  /原始(?:仓库|项目|代码库)/iu,
+  /(?:参考|示例|对比|竞品|依赖)(?:仓库|项目|代码库|实现)/iu,
+  /(?:fork|派生|衍生|分叉)\s*(?:自|来自|于)/iu,
+  /\b(?:not|isn't|is\s+not|never)\s+(?:our|the|a|your)?\s*(?:working|workspace|target|project|main|primary)?\s*(?:repo|repository|project)\b/iu,
+  /\b(?:do\s+not|don't|no\s+need\s+to)\s+(?:add|link|include|associate|track)\b/iu,
+  /\bnon-?workspace\s+(?:repo|repository)\b/iu,
+  /\bupstream(?:\s+(?:repo|repository|project|origin|source))?\b/iu,
+  /\boriginal\s+(?:repo|repository|project)\b/iu,
+  /\bfork(?:ed)?\s+from\b/iu,
+  /\b(?:reference|example|sample|demo|comparison|third[- ]party|external|dependency)\s+(?:repo|repository|project)\b/iu
+]
+
+export function isExcludedRepositoryClause(clauseContext: string): boolean {
+  const withoutUrls = clauseContext.replace(REPOSITORY_URL_TOKEN_PATTERN, ' ')
+  return EXCLUDED_REPOSITORY_CLAUSE_PATTERNS.some((pattern) => pattern.test(withoutUrls))
+}
+
 export function inferRepositoryRoleHint(
   repoName: string,
   clauseContext: string

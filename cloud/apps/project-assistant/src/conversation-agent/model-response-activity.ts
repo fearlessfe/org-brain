@@ -3,6 +3,7 @@ import {
   AskUserDetailsSchema,
   AskUserResultSchema,
   LocalDispatchToolResultSchema,
+  SuggestWorkspaceRepositoriesToolResultSchema,
   type ResponseActivity
 } from '@orca-cloud/project-assistant-contract'
 
@@ -23,6 +24,10 @@ export function modelResponseActivity(chunk: ChunkType, step: number): ResponseA
     name === 'propose_local_dispatch' && chunk.type === 'tool-result'
       ? LocalDispatchToolResultSchema.safeParse(chunk.payload.result)
       : null
+  const repositorySuggestionsResult =
+    name === 'suggest_workspace_repositories' && chunk.type === 'tool-result'
+      ? SuggestWorkspaceRepositoriesToolResultSchema.safeParse(chunk.payload.result)
+      : null
   return {
     kind: 'tool',
     id: chunk.payload.toolCallId,
@@ -31,6 +36,10 @@ export function modelResponseActivity(chunk: ChunkType, step: number): ResponseA
     ...(answer?.success ? { answer: answer.data } : {}),
     ...(localDispatchResult?.success
       ? { localDispatch: { dispatchId: localDispatchResult.data.dispatchId } }
+      : {}),
+    ...(repositorySuggestionsResult?.success &&
+    repositorySuggestionsResult.data.repositories.length > 0
+      ? { repositorySuggestions: repositorySuggestionsResult.data.repositories }
       : {}),
     category: /^(skill|use_skill)$/i.test(name)
       ? 'skill'

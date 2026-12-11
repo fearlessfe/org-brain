@@ -31967,6 +31967,8 @@
     "candidateFromChat": "对话提及",
     "candidateLocalOrca": "本机仓库",
     "selectRepositoriesTitle": "选择要添加到工作空间的仓库",
+    "selectAllCandidates": "全选",
+    "clearCandidateSelection": "清空选择",
     "selectRepositoriesDescription": "勾选从对话或本机 Orca 目录中识别到的一个或多个仓库，批量添加到当前工作空间。",
     "candidatesFromConversationHeading": "对话中识别到的仓库",
     "candidatesFromLocalHeading": "本机 Orca 其他未关联仓库",

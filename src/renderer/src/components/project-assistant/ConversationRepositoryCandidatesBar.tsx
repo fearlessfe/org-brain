@@ -13,6 +13,36 @@ import { RepositoryCandidatesDialog } from './RepositoryCandidatesDialog'
 import { useEligibleRepositoryCatalogs } from './use-repository-row-actions'
 
 const EMPTY_MESSAGES: readonly Message[] = []
+const DISMISSED_STORAGE_PREFIX = 'orca:project-assistant:dismissed-repo-candidates:'
+
+function readDismissedKeys(projectId: string | undefined): Set<string> {
+  if (!projectId) {
+    return new Set()
+  }
+  try {
+    const raw = window.localStorage.getItem(`${DISMISSED_STORAGE_PREFIX}${projectId}`)
+    if (!raw) {
+      return new Set()
+    }
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((entry): entry is string => typeof entry === 'string'))
+      : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function writeDismissedKeys(projectId: string, keys: ReadonlySet<string>): void {
+  try {
+    window.localStorage.setItem(
+      `${DISMISSED_STORAGE_PREFIX}${projectId}`,
+      JSON.stringify([...keys])
+    )
+  } catch {
+    /* Ignore storage quota or private mode errors. */
+  }
+}
 
 export function ConversationRepositoryCandidatesBar({
   store,
@@ -25,7 +55,12 @@ export function ConversationRepositoryCandidatesBar({
   const project = state.selectedProject
   const { localCatalog } = useEligibleRepositoryCatalogs()
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set())
+  const [dismissedState, setDismissedState] = useState<{
+    projectId: string | undefined
+    keys: Set<string>
+  }>(() => ({ projectId: project?.id, keys: readDismissedKeys(project?.id) }))
+  const dismissedKeys =
+    dismissedState.projectId === project?.id ? dismissedState.keys : readDismissedKeys(project?.id)
   const [loadedKeys, setLoadedKeys] = useState<{
     projectId: string
     revision: number
@@ -34,6 +69,7 @@ export function ConversationRepositoryCandidatesBar({
 
   const messages = state.messages.kind === 'ready' ? state.messages.value.items : EMPTY_MESSAGES
   const activeTurnText = state.turn?.text ?? ''
+  const activeTurnParts = state.turn?.parts
 
   const baseExistingKeys = useMemo(() => {
     const merged = collectExistingCloneKeys(project?.repositories)
@@ -50,13 +86,16 @@ export function ConversationRepositoryCandidatesBar({
       extractRepositoryCandidates({
         messages,
         activeTurnText,
+        activeTurnParts,
         localCatalog,
         existingCloneKeys: baseExistingKeys
       }),
-    [messages, activeTurnText, localCatalog, baseExistingKeys]
+    [messages, activeTurnText, activeTurnParts, localCatalog, baseExistingKeys]
   )
 
-  const hasConversationMatch = allCandidates.some((item) => item.source !== 'local')
+  const hasConversationMatch = allCandidates.some(
+    (item) => item.source !== 'local' && !item.assistantOnly
+  )
 
   useEffect(() => {
     if (!project || !hasConversationMatch) {
@@ -90,7 +129,7 @@ export function ConversationRepositoryCandidatesBar({
   }
 
   const visibleConversationCandidates = allCandidates.filter(
-    (item) => item.source !== 'local' && !dismissedKeys.has(item.cloneKey)
+    (item) => item.source !== 'local' && !item.assistantOnly && !dismissedKeys.has(item.cloneKey)
   )
 
   if (visibleConversationCandidates.length === 0 && !dialogOpen) {
@@ -128,13 +167,12 @@ export function ConversationRepositoryCandidatesBar({
               size="xs"
               variant="ghost"
               onClick={() => {
-                setDismissedKeys((prev) => {
-                  const next = new Set(prev)
-                  for (const item of visibleConversationCandidates) {
-                    next.add(item.cloneKey)
-                  }
-                  return next
-                })
+                const next = new Set(dismissedKeys)
+                for (const item of visibleConversationCandidates) {
+                  next.add(item.cloneKey)
+                }
+                writeDismissedKeys(project.id, next)
+                setDismissedState({ projectId: project.id, keys: next })
               }}
             >
               {t('projectAssistant.dismiss', 'Dismiss')}
