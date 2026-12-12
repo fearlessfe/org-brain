@@ -117,5 +117,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
     }
     writeStamp(packageDir, inputs)
   }
-  await import('../build-project-assistant-contract.mjs')
+  const { buildProjectAssistantContract } = await import('../build-project-assistant-contract.mjs')
+  const status = buildProjectAssistantContract().code ?? 1
+  if (status !== 0) {
+    process.exit(status)
+  }
 }
