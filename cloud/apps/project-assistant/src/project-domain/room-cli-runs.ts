@@ -44,7 +44,7 @@ async function createCompatLocalDispatchForRoomCli(
        AND h.expires_at > clock_timestamp()
        AND ($3::uuid IS NULL OR h.id = $3)
        AND ($4::text IS NULL OR h.label = $4)
-     ORDER BY h.last_seen DESC NULLS LAST, h.created_at DESC`,
+     ORDER BY h.last_seen DESC NULLS LAST, h.id`,
     [claim.projectId, claim.identity.subject, intent.hostId ?? null, intent.host ?? null]
   )
   const v2Hosts = hosts.rows.filter((row) => {
