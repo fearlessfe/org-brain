@@ -9,6 +9,7 @@ import {
   mapLedgerStateToCloudActiveStatus,
   mapSnapshotPhaseToLedgerState,
   type LocalDispatchNativeExecutor,
+  type LocalDispatchNativeWorkerSnapshot,
   type ReadyLocalDispatchRepository
 } from './local-dispatch-executor-types'
 import type {
@@ -35,6 +36,34 @@ export type EntrySyncResult =
   | { kind: 'ok' }
   | { kind: 'host-revoked'; code: string; message: string; explicitRevocation: boolean }
   | { kind: 'aborted' }
+
+export async function patchLedgerFromNativeSnapshot(
+  ctx: EntryOpsContext,
+  entry: LocalDispatchLedgerEntry,
+  snapshot: LocalDispatchNativeWorkerSnapshot,
+  preserveTerminalState = false
+): Promise<LocalDispatchLedgerEntry> {
+  return (
+    (await ctx.ledger.patch(entry.dispatchId, (current) => ({
+      ...current,
+      localState:
+        preserveTerminalState &&
+        (current.localState === 'cancelled' || current.localState === 'revoked')
+          ? current.localState
+          : mapSnapshotPhaseToLedgerState(snapshot.phase),
+      nativeDispatchId: snapshot.nativeDispatchId,
+      taskId: snapshot.taskId,
+      runId: snapshot.runId,
+      worktreeId: snapshot.worktreeId ?? current.worktreeId,
+      sessionId: snapshot.sessionId ?? current.sessionId,
+      stageLabel: snapshot.stageLabel ?? current.stageLabel,
+      summaryText: snapshot.summaryText ?? current.summaryText,
+      diffStats: snapshot.diffStats ?? current.diffStats,
+      errorMessage: snapshot.errorMessage ?? current.errorMessage,
+      updatedAt: new Date(ctx.now()).toISOString()
+    }))) ?? entry
+  )
+}
 
 export async function revokeSingleDispatchEntry(
   ctx: EntryOpsContext,
@@ -134,24 +163,9 @@ export async function materializeNativeDispatchWorker(
   readyRepositories: readonly ReadyLocalDispatchRepository[],
   signal: AbortSignal
 ): Promise<LocalDispatchLedgerEntry> {
-  const existing = await ctx.executor.lookupByExternalKey(entry.externalDispatchKey)
+  const existing = await ctx.executor.lookupByExternalKey(entry.externalDispatchKey, entry.action)
   if (existing) {
-    return (
-      (await ctx.ledger.patch(entry.dispatchId, (current) => ({
-        ...current,
-        localState: mapSnapshotPhaseToLedgerState(existing.phase),
-        nativeDispatchId: existing.nativeDispatchId,
-        taskId: existing.taskId,
-        runId: existing.runId,
-        worktreeId: existing.worktreeId ?? current.worktreeId,
-        sessionId: existing.sessionId ?? current.sessionId,
-        stageLabel: existing.stageLabel ?? current.stageLabel,
-        summaryText: existing.summaryText ?? current.summaryText,
-        diffStats: existing.diffStats ?? current.diffStats,
-        errorMessage: existing.errorMessage ?? current.errorMessage,
-        updatedAt: new Date(ctx.now()).toISOString()
-      }))) ?? entry
-    )
+    return await patchLedgerFromNativeSnapshot(ctx, entry, existing)
   }
 
   const readyRepo = readyRepositories.find((r) => r.cloudRepositoryId === entry.repositoryId)
@@ -228,21 +242,7 @@ export async function materializeNativeDispatchWorker(
     })
     ctx.inFlightMaterializations?.set(entry.dispatchId, startPromise)
     const snapshot = await startPromise
-    const updated =
-      (await ctx.ledger.patch(entry.dispatchId, (current) => ({
-        ...current,
-        localState: mapSnapshotPhaseToLedgerState(snapshot.phase),
-        nativeDispatchId: snapshot.nativeDispatchId,
-        taskId: snapshot.taskId,
-        runId: snapshot.runId,
-        worktreeId: snapshot.worktreeId,
-        sessionId: snapshot.sessionId,
-        stageLabel: snapshot.stageLabel,
-        summaryText: snapshot.summaryText,
-        diffStats: snapshot.diffStats,
-        errorMessage: snapshot.errorMessage,
-        updatedAt: new Date(ctx.now()).toISOString()
-      }))) ?? entry
+    const updated = await patchLedgerFromNativeSnapshot(ctx, entry, snapshot)
 
     const stopIntent = ctx.getStopIntent?.() ?? null
     const latestRevocation =

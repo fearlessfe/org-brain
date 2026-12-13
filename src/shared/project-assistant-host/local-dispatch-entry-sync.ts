@@ -2,13 +2,13 @@ import {
   handleDispatchTransportRevocations,
   HEARTBEAT_INTERVAL_MS,
   materializeNativeDispatchWorker,
+  patchLedgerFromNativeSnapshot,
   revokeSingleDispatchEntry,
   type EntryOpsContext,
   type EntrySyncResult
 } from './local-dispatch-entry-ops'
 import {
   mapLedgerStateToCloudActiveStatus,
-  mapSnapshotPhaseToLedgerState,
   type ReadyLocalDispatchRepository
 } from './local-dispatch-executor-types'
 import { isTerminalLedgerState, type LocalDispatchLedgerEntry } from './local-dispatch-ledger'
@@ -65,6 +65,20 @@ export async function heartbeatOtherActiveDispatches(
   }
 }
 
+async function markNativeOutcomeUnknown(
+  ctx: EntryOpsContext,
+  entry: LocalDispatchLedgerEntry
+): Promise<LocalDispatchLedgerEntry> {
+  return (
+    (await ctx.ledger.patch(entry.dispatchId, (current) => ({
+      ...current,
+      localState: 'failed',
+      errorMessage: 'Native worker record is missing; local outcome is unknown.',
+      updatedAt: new Date(ctx.now()).toISOString()
+    }))) ?? entry
+  )
+}
+
 export async function reconcileSingleDispatchEntry(
   ctx: EntryOpsContext,
   entry: LocalDispatchLedgerEntry,
@@ -78,27 +92,11 @@ export async function reconcileSingleDispatchEntry(
   let current = entry
   const snapshot = current.nativeDispatchId
     ? await ctx.executor.observeDispatch(current.nativeDispatchId, current.action)
-    : await ctx.executor.lookupByExternalKey(current.externalDispatchKey)
+    : await ctx.executor.lookupByExternalKey(current.externalDispatchKey, current.action)
   if (snapshot) {
-    const mapped = mapSnapshotPhaseToLedgerState(snapshot.phase)
-    current =
-      (await ctx.ledger.patch(current.dispatchId, (prev) => ({
-        ...prev,
-        localState:
-          prev.localState === 'cancelled' || prev.localState === 'revoked'
-            ? prev.localState
-            : mapped,
-        nativeDispatchId: snapshot.nativeDispatchId,
-        taskId: snapshot.taskId,
-        runId: snapshot.runId,
-        worktreeId: snapshot.worktreeId ?? prev.worktreeId,
-        sessionId: snapshot.sessionId ?? prev.sessionId,
-        stageLabel: snapshot.stageLabel ?? prev.stageLabel,
-        summaryText: snapshot.summaryText ?? prev.summaryText,
-        diffStats: snapshot.diffStats ?? prev.diffStats,
-        errorMessage: snapshot.errorMessage ?? prev.errorMessage,
-        updatedAt: new Date(ctx.now()).toISOString()
-      }))) ?? current
+    current = await patchLedgerFromNativeSnapshot(ctx, current, snapshot, true)
+  } else if (current.nativeDispatchId) {
+    current = await markNativeOutcomeUnknown(ctx, current)
   }
   const reconcileState =
     current.localState === 'completed'
@@ -176,20 +174,9 @@ export async function syncActiveDispatchEntry(
   const previousStage = current.stageLabel
   if (current.nativeDispatchId && !isTerminalLedgerState(current.localState)) {
     const snapshot = await ctx.executor.observeDispatch(current.nativeDispatchId, current.action)
-    if (snapshot) {
-      current =
-        (await ctx.ledger.patch(current.dispatchId, (prev) => ({
-          ...prev,
-          localState: mapSnapshotPhaseToLedgerState(snapshot.phase),
-          worktreeId: snapshot.worktreeId ?? prev.worktreeId,
-          sessionId: snapshot.sessionId ?? prev.sessionId,
-          stageLabel: snapshot.stageLabel ?? prev.stageLabel,
-          summaryText: snapshot.summaryText ?? prev.summaryText,
-          diffStats: snapshot.diffStats ?? prev.diffStats,
-          errorMessage: snapshot.errorMessage ?? prev.errorMessage,
-          updatedAt: new Date(ctx.now()).toISOString()
-        }))) ?? current
-    }
+    current = snapshot
+      ? await patchLedgerFromNativeSnapshot(ctx, current, snapshot)
+      : await markNativeOutcomeUnknown(ctx, current)
   }
   if (
     (current.localState === 'completed' || current.localState === 'failed') &&

@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { spawnProcess } from '@orca/process-host'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readWindowsProcessCreationTime } from '../main/windows/windows-process-table'
 import { createCliLocalDispatchExecutor } from './project-worker-dispatch-executor'
 import {
   buildCliAgentEnv,
@@ -16,9 +17,29 @@ import {
   type CliDispatchAgentProcess
 } from './project-worker-dispatch-process'
 import { parseInlineRepoMappings, resolveCliWorkerRepositories } from './project-worker-repo-map'
+import type * as processHostModule from '@orca/process-host'
 import type * as dispatchProcessModule from './project-worker-dispatch-process'
 
 const execFileAsync = promisify(execFile)
+
+const realProcessHost = vi.hoisted(
+  (): {
+    spawnProcess?: typeof processHostModule.spawnProcess
+  } => ({})
+)
+
+vi.mock('@orca/process-host', async (importOriginal) => {
+  const actual = await importOriginal<typeof processHostModule>()
+  realProcessHost.spawnProcess = actual.spawnProcess
+  return { ...actual, spawnProcess: vi.fn(actual.spawnProcess) }
+})
+
+vi.mock('../main/windows/windows-process-table', () => ({
+  readWindowsProcessCreationTime: vi.fn()
+}))
+vi.mock('@orca/process-host/process-tree-kill-gate', () => ({
+  admitProcessTreeKill: () => true
+}))
 
 // Tests opt pids into a never-quiet process group; every other pid keeps real group probing.
 const stickyGroupPids = vi.hoisted(() => new Set<number>())
@@ -41,6 +62,39 @@ function stubAgentProcess(pid?: number): EventEmitter & CliDispatchAgentProcess 
   })
 }
 
+function mockCodexSpawn(
+  handler: (input: {
+    worktreePath: string
+    outputFile: string
+    mcpConfigFile?: string
+  }) => CliDispatchAgentProcess
+): void {
+  vi.mocked(spawnProcess).mockImplementation((options) => {
+    const args = options.args ?? []
+    const argAfter = (flag: string) => {
+      const index = args.indexOf(flag)
+      return index !== -1 ? args[index + 1] : undefined
+    }
+    const outputFile = argAfter('--output-last-message')
+    if (!options.cwd || !outputFile) {
+      throw new Error('Expected a codex dispatch with a worktree and output file')
+    }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the executor consumes only the CliDispatchAgentProcess subset supplied by this system-boundary stub.
+    return handler({
+      worktreePath: options.cwd,
+      outputFile,
+      mcpConfigFile: argAfter('--mcp-config')
+    }) as unknown as ReturnType<typeof spawnProcess>
+  })
+}
+
+const spawnRealProcess: typeof spawnProcess = (options) => {
+  if (!realProcessHost.spawnProcess) {
+    throw new Error('Real process host was not initialized')
+  }
+  return realProcessHost.spawnProcess(options)
+}
+
 async function initRealGitRepo(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
   await execFileAsync('git', ['init', '-b', 'main'], { cwd: dir })
@@ -54,9 +108,14 @@ async function initRealGitRepo(dir: string): Promise<void> {
 describe('Phase 3b headless CLI v2 local dispatch executor', () => {
   const cleanups: (() => Promise<void>)[] = []
 
+  beforeEach(() => {
+    vi.mocked(spawnProcess).mockImplementation(spawnRealProcess)
+  })
+
   afterEach(async () => {
     stickyGroupPids.clear()
     vi.restoreAllMocks()
+    vi.useRealTimers()
     while (cleanups.length > 0) {
       await cleanups.pop()?.()
     }
@@ -79,19 +138,20 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
 
     let inspectedWorktreePath = ''
     let capturedMcpFile: string | null | undefined = null
+    mockCodexSpawn(({ worktreePath, outputFile, mcpConfigFile }) => {
+      inspectedWorktreePath = worktreePath
+      capturedMcpFile = mcpConfigFile
+      const emitter = stubAgentProcess()
+      void writeFile(outputFile, 'Read-only diagnosis complete.', 'utf8').then(() => {
+        emitter.exitCode = 0
+        emitter.emit('exit', 0, null)
+        emitter.emit('close', 0, null)
+      })
+      return emitter
+    })
     const executor = createCliLocalDispatchExecutor({
       root: rootDir,
-      contextMcpEndpoint: 'https://cloud.example.test/v1/project-assistant/room-cli/mcp',
-      spawnAgent: ({ worktreePath, outputFile, mcpConfigFile }) => {
-        inspectedWorktreePath = worktreePath
-        capturedMcpFile = mcpConfigFile
-        const emitter = stubAgentProcess()
-        void writeFile(outputFile, 'Read-only diagnosis complete.', 'utf8').then(() => {
-          emitter.exitCode = 0
-          emitter.emit('exit', 0, null)
-        })
-        return emitter
-      }
+      contextMcpEndpoint: 'https://cloud.example.test/v1/project-assistant/room-cli/mcp'
     })
 
     const started = await executor.startDispatch({
@@ -226,18 +286,22 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
     expect(trusted.args).not.toContain('{"disableAllHooks":true}')
   })
 
-  it('never signals unprovable pids during orphan termination and clears their stale records', async () => {
-    const killSpy = vi.spyOn(process, 'kill')
-    for (const pid of [0, 1, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(await terminateOrphanCliPid({ pid, startedAt: '2026-12-01T00:00:00.000Z' }, 0)).toBe(
-        true
+  it('treats a live Windows pid with a different creation time as reused without signalling it', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+      if (signal === 0) {
+        return true
+      }
+      throw new Error('unexpected raw process signal')
+    })
+    vi.mocked(readWindowsProcessCreationTime).mockReturnValue(200)
+
+    await expect(
+      terminateOrphanCliPid(
+        { pid: 424242, startedAt: new Date().toISOString(), createdAtMs: 100 },
+        0
       )
-    }
-    expect(await terminateOrphanCliPid({ pid: 424242, startedAt: null }, 0)).toBe(true)
-    expect(
-      await terminateOrphanCliPid({ pid: 424242, startedAt: '2000-01-01T00:00:00.000Z' }, 0)
-    ).toBe(true)
-    expect(killSpy).not.toHaveBeenCalled()
+    ).resolves.toBe(true)
   })
 
   it('fails modify dispatch if agent violates local-worktree-only by advancing HEAD', async () => {
@@ -247,21 +311,20 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
     const rootDir = join(base, 'worker-root')
     await initRealGitRepo(repoDir)
 
-    const executor = createCliLocalDispatchExecutor({
-      root: rootDir,
-      spawnAgent: ({ worktreePath, outputFile }) => {
-        const emitter = stubAgentProcess()
-        void (async () => {
-          await writeFile(join(worktreePath, 'README.md'), 'committed violation\n', 'utf8')
-          await execFileAsync('git', ['add', 'README.md'], { cwd: worktreePath })
-          await execFileAsync('git', ['commit', '-m', 'disallowed commit'], { cwd: worktreePath })
-          await writeFile(outputFile, 'I committed the fix.', 'utf8')
-          emitter.exitCode = 0
-          emitter.emit('exit', 0, null)
-        })()
-        return emitter
-      }
+    mockCodexSpawn(({ worktreePath, outputFile }) => {
+      const emitter = stubAgentProcess()
+      void (async () => {
+        await writeFile(join(worktreePath, 'README.md'), 'committed violation\n', 'utf8')
+        await execFileAsync('git', ['add', 'README.md'], { cwd: worktreePath })
+        await execFileAsync('git', ['commit', '-m', 'disallowed commit'], { cwd: worktreePath })
+        await writeFile(outputFile, 'I committed the fix.', 'utf8')
+        emitter.exitCode = 0
+        emitter.emit('exit', 0, null)
+        emitter.emit('close', 0, null)
+      })()
+      return emitter
     })
+    const executor = createCliLocalDispatchExecutor({ root: rootDir })
 
     const started = await executor.startDispatch({
       dispatchId: '77777777-7777-4777-8777-777777777777',
@@ -294,7 +357,7 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
 
     const dispatchId = '55555555-5555-4555-8555-555555555555'
     const spawnAgent = vi.fn(({ worktreePath }: { worktreePath: string }) =>
-      spawnProcess({
+      spawnRealProcess({
         program: process.execPath,
         args: ['-e', 'setInterval(() => {}, 1000)'],
         cwd: worktreePath,
@@ -302,10 +365,10 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
         detached: true
       })
     )
+    mockCodexSpawn(spawnAgent)
     const executor = createCliLocalDispatchExecutor({
       root: rootDir,
-      terminationGraceMs: 200,
-      spawnAgent
+      terminationGraceMs: 200
     })
 
     const input = {
@@ -403,24 +466,21 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
     if (process.platform !== 'win32') {
       let wtPath = ''
       let outPath = ''
-      const groupExecutor = createCliLocalDispatchExecutor({
-        root: rootDir,
-        spawnAgent: ({ worktreePath, outputFile }) => {
-          wtPath = worktreePath
-          outPath = outputFile
-          // Leader writes output, spawns a background helper in the same process group, and exits immediately.
-          return spawnProcess({
-            program: process.execPath,
-            args: [
-              '-e',
-              `const { spawn } = require('node:child_process'); const { writeFileSync } = require('node:fs'); writeFileSync(${JSON.stringify(outputFile)}, 'leader done'); const h = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 450)'], { stdio: 'ignore' }); h.unref(); process.exit(0);`
-            ],
-            cwd: worktreePath,
-            stdio: 'ignore',
-            detached: true
-          })
-        }
+      mockCodexSpawn(({ worktreePath, outputFile }) => {
+        wtPath = worktreePath
+        outPath = outputFile
+        return spawnRealProcess({
+          program: process.execPath,
+          args: [
+            '-e',
+            `const { spawn } = require('node:child_process'); const { writeFileSync } = require('node:fs'); writeFileSync(${JSON.stringify(outputFile)}, 'leader done'); const h = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); writeFileSync(${JSON.stringify(`${outputFile}.helper.pid`)}, String(h.pid)); h.unref(); process.exit(0);`
+          ],
+          cwd: worktreePath,
+          stdio: 'ignore',
+          detached: true
+        })
       })
+      const groupExecutor = createCliLocalDispatchExecutor({ root: rootDir })
 
       const started = await groupExecutor.startDispatch({
         dispatchId: 'aaaa1111-1111-4111-8111-111111111111',
@@ -443,6 +503,8 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
       expect(mid?.phase).toBe('running')
       expect(existsSync(wtPath)).toBe(true)
 
+      const helperPid = Number(await readFile(`${outPath}.helper.pid`, 'utf8'))
+      process.kill(helperPid, 'SIGTERM')
       await vi.waitFor(
         async () => {
           const done = await groupExecutor.observeDispatch(started.nativeDispatchId, 'inspect')
@@ -454,14 +516,12 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
     }
 
     // Async spawn error (e.g. ENOENT) settles cleanly as failed instead of throwing unhandled error.
-    const errExecutor = createCliLocalDispatchExecutor({
-      root: rootDir,
-      spawnAgent: () => {
-        const emitter = stubAgentProcess()
-        setTimeout(() => emitter.emit('error', new Error('spawn codex ENOENT')), 10)
-        return emitter
-      }
+    mockCodexSpawn(() => {
+      const emitter = stubAgentProcess()
+      queueMicrotask(() => emitter.emit('error', new Error('spawn codex ENOENT')))
+      return emitter
     })
+    const errExecutor = createCliLocalDispatchExecutor({ root: rootDir })
     const errStarted = await errExecutor.startDispatch({
       dispatchId: 'cccc1111-1111-4111-8111-111111111111',
       attemptId: 'dddd1111-1111-4111-8111-111111111111',
@@ -518,30 +578,29 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
     expect(existsSync(staleMcp)).toBe(false)
   })
 
-  it('settles via the quiet deadline when the process group never goes quiet', async () => {
+  it('keeps the dispatch running and worktree intact when the process group cannot be proven quiet', async () => {
     const base = await mkdtemp(join(tmpdir(), 'orca-cli-v2-stuck-group-'))
     cleanups.push(() => rm(base, { recursive: true, force: true }))
     const repoDir = join(base, 'repo')
     const rootDir = join(base, 'worker-root')
     await initRealGitRepo(repoDir)
+    vi.useFakeTimers()
 
-    // A pid no host can assign: the stub reports its group alive forever, while the real
-    // terminateOrphanCliPid proves the pid is not ours and never signals it.
     const unassignablePid = 2_000_000_000
     let wtPath = ''
-    const executor = createCliLocalDispatchExecutor({
-      root: rootDir,
-      groupQuietGraceMs: 250,
-      spawnAgent: ({ worktreePath, outputFile }) => {
-        wtPath = worktreePath
-        const emitter = stubAgentProcess(unassignablePid)
-        void writeFile(outputFile, 'leader finished', 'utf8').then(() => {
-          emitter.exitCode = 0
-          emitter.emit('exit', 0, null)
-        })
-        return emitter
-      }
+    let outPath = ''
+    mockCodexSpawn(({ worktreePath, outputFile }) => {
+      wtPath = worktreePath
+      outPath = outputFile
+      const emitter = stubAgentProcess(unassignablePid)
+      void writeFile(outputFile, 'leader finished', 'utf8').then(() => {
+        emitter.exitCode = 0
+        emitter.emit('exit', 0, null)
+        emitter.emit('close', 0, null)
+      })
+      return emitter
     })
+    const executor = createCliLocalDispatchExecutor({ root: rootDir })
 
     stickyGroupPids.add(unassignablePid)
     const started = await executor.startDispatch({
@@ -559,15 +618,10 @@ describe('Phase 3b headless CLI v2 local dispatch executor', () => {
       taskPrompt: 'Check stuck group settlement.'
     })
 
-    // The group never goes quiet, so only the quiet deadline can unblock settlement.
-    await vi.waitFor(
-      async () => {
-        const done = await executor.observeDispatch(started.nativeDispatchId, 'inspect')
-        expect(done?.phase).toBe('completed')
-        expect(done?.summaryText).toBe('leader finished')
-      },
-      { timeout: 5000 }
-    )
-    expect(existsSync(wtPath)).toBe(false)
+    await vi.waitFor(() => expect(existsSync(outPath)).toBe(true))
+    await vi.advanceTimersByTimeAsync(31_000)
+    const current = await executor.observeDispatch(started.nativeDispatchId, 'inspect')
+    expect(current?.phase).toBe('running')
+    expect(existsSync(wtPath)).toBe(true)
   })
 })

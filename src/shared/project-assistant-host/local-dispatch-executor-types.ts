@@ -52,7 +52,8 @@ export type StartNativeLocalDispatchInput = {
 export type LocalDispatchNativeExecutor = {
   isAvailable(): boolean
   lookupByExternalKey(
-    externalDispatchKey: string
+    externalDispatchKey: string,
+    action: 'inspect' | 'modify'
   ): Promise<LocalDispatchNativeWorkerSnapshot | null>
   observeDispatch(
     nativeDispatchId: string,

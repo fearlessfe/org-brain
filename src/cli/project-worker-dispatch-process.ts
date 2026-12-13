@@ -21,6 +21,7 @@ export {
 } from './project-worker-dispatch-record'
 
 export {
+  captureCliPidCreationTime,
   isCliPidAlive,
   isCliProcessGroupAlive,
   terminateOrphanCliPid

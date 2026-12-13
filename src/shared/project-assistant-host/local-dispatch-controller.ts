@@ -67,9 +67,8 @@ export function createLocalDispatchHostController(input: {
   protocol: LocalDispatchProtocolClient
   executor: LocalDispatchNativeExecutor
   onWake?: () => void
-  now?: () => number
 }): LocalDispatchHostController {
-  const nowFn = input.now ?? Date.now
+  const nowFn = Date.now
   const hostKind = input.hostKind ?? 'desktop'
   let startupReconciled = false
   let protocolUnsupported = false

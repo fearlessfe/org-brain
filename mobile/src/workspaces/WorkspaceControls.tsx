@@ -20,6 +20,11 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
   },
   primary: { backgroundColor: colors.surfaceBright },
   primaryText: { color: colors.bgBase },
+  selected: {
+    borderWidth: 1,
+    borderColor: colors.choiceBorder,
+    backgroundColor: colors.choiceSelectedFill
+  },
   disabled: { opacity: 0.5 },
   user: {
     alignSelf: 'flex-end',
@@ -109,21 +114,28 @@ export function Action({
   label,
   onPress,
   disabled = false,
-  primary = false
+  primary = false,
+  selected = false
 }: {
   label: string
   onPress: () => void
   disabled?: boolean
   primary?: boolean
+  selected?: boolean
 }) {
   const styles = useWorkspaceStyles()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.button, primary && styles.primary, disabled && styles.disabled]}
+      style={[
+        styles.button,
+        primary && styles.primary,
+        selected && styles.selected,
+        disabled && styles.disabled
+      ]}
     >
       <Text style={[styles.body, primary && styles.primaryText]}>{label}</Text>
     </Pressable>

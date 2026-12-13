@@ -19,9 +19,9 @@ import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useKeyboardOcclusion } from '../platform/keyboard/keyboard-occlusion'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
+import { WorkspaceConversationTranscript } from './WorkspaceConversationTranscript'
+import { WorkspaceDraftImageGrid } from './WorkspaceDraftImageGrid'
 import {
-  WorkspaceConversationTranscript,
-  WorkspaceDraftImageGrid,
   WorkspaceLocalExecutionBar,
   useWorkspaceLocalDispatches
 } from './WorkspaceLocalExecutionBar'

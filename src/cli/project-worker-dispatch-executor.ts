@@ -5,10 +5,7 @@ import {
   childProcessHasExited,
   processGroupExists
 } from '@orca/process-host/process-tree-termination'
-import type {
-  LocalDispatchNativeExecutor,
-  StartNativeLocalDispatchInput
-} from '../shared/project-assistant-host/local-dispatch-executor-types'
+import type { LocalDispatchNativeExecutor } from '../shared/project-assistant-host/local-dispatch-executor-types'
 import {
   buildSpawnErrorRecord,
   prepareCliDispatchWorkspace,
@@ -19,6 +16,7 @@ import {
 import {
   buildInitialCliDispatchRecord,
   buildSettledCliDispatchRecord,
+  captureCliPidCreationTime,
   CliDispatchRecordSchema,
   cleanupEphemeralArtifacts,
   defaultRunGit,
@@ -28,8 +26,7 @@ import {
   toCliDispatchSnapshot,
   writeCliDispatchRecordSync,
   type CliDispatchAgentProcess,
-  type CliDispatchRecord,
-  type CliRunGit
+  type CliDispatchRecord
 } from './project-worker-dispatch-process'
 import { journalDirectory, readJournal, writeJournal } from './project-worker-journal'
 import { DEFAULT_TERMINATION_GRACE_MS, terminateChildProcessTree } from './project-worker-process'
@@ -38,26 +35,13 @@ export type CliDispatchExecutorOptions = {
   root: string
   contextMcpEndpoint?: string | null
   terminationGraceMs?: number
-  groupQuietGraceMs?: number
-  runGit?: CliRunGit
-  spawnAgent?: (input: {
-    agent: StartNativeLocalDispatchInput['agent']
-    executionPolicy: StartNativeLocalDispatchInput['executionPolicy']
-    worktreePath: string
-    taskPrompt: string
-    outputFile: string
-    mcpConfigFile?: string | null
-    contextMcpEndpoint?: string | null
-    contextToken?: string | null
-    hooksTrusted: boolean
-  }) => CliDispatchAgentProcess
 }
 
 export function createCliLocalDispatchExecutor(
   options: CliDispatchExecutorOptions
 ): LocalDispatchNativeExecutor {
-  const runGit = options.runGit ?? defaultRunGit
-  const spawnAgent = options.spawnAgent ?? defaultSpawnCliAgent
+  const runGit = defaultRunGit
+  const spawnAgent = defaultSpawnCliAgent
   const graceMs = options.terminationGraceMs ?? DEFAULT_TERMINATION_GRACE_MS
   const dispatchesDir = join(options.root, 'v2-dispatches')
   const worktreesDir = join(options.root, 'v2-worktrees')
@@ -134,7 +118,11 @@ export function createCliLocalDispatchExecutor(
       }
     } else if (existing.pid !== null && isCliProcessGroupAlive(existing.pid)) {
       stopped = await terminateOrphanCliPid(
-        { pid: existing.pid, startedAt: existing.startedAt },
+        {
+          pid: existing.pid,
+          startedAt: existing.startedAt,
+          createdAtMs: existing.pidCreatedAtMs
+        },
         graceMs
       )
     }
@@ -224,6 +212,7 @@ export function createCliLocalDispatchExecutor(
       const running: CliDispatchRecord = {
         ...initial,
         pid: child.pid ?? null,
+        pidCreatedAtMs: captureCliPidCreationTime(child.pid),
         startedAt: new Date().toISOString(),
         phase: 'running',
         stageLabel: startInput.action === 'inspect' ? 'Inspecting (read-only)' : 'Running locally'
@@ -255,7 +244,6 @@ export function createCliLocalDispatchExecutor(
             await saveRecord(latest)
           }
           const quiet = await waitUntilCliGroupQuiet(recPath, latest, {
-            quietGraceMs: options.groupQuietGraceMs,
             terminateGraceMs: graceMs
           })
           if (!quiet) {

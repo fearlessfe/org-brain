@@ -100,11 +100,15 @@ export async function waitUntilCliGroupQuiet(
   ) {
     if (Date.now() >= quietDeadline) {
       // The leader already exited, so anything left in its process group belongs to this finished dispatch.
-      await terminateOrphanCliPid(
-        { pid: latest.pid, startedAt: latest.startedAt },
+      const terminated = await terminateOrphanCliPid(
+        {
+          pid: latest.pid,
+          startedAt: latest.startedAt,
+          createdAtMs: latest.pidCreatedAtMs
+        },
         options.terminateGraceMs ?? DEFAULT_TERMINATION_GRACE_MS
       )
-      return latest
+      return terminated && !isCliProcessGroupAlive(latest.pid) ? latest : null
     }
     await new Promise((r) => setTimeout(r, 80))
     latest = await readJournal(recordFilePath, CliDispatchRecordSchema)

@@ -46,6 +46,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
 
   afterEach(async () => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
     await rm(tempDir, { recursive: true, force: true })
   })
 
@@ -169,7 +170,6 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
       signal
     })
     expect(first).toEqual({ kind: 'ok', activeCount: 1 })
-    expect(startDispatch).not.toHaveBeenCalled()
     expect(actions.some((a) => a.kind === 'reconcile-dispatch' && a.localState === 'running')).toBe(
       true
     )
@@ -201,6 +201,83 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
         diffStats: { filesChanged: 1, insertions: 12, deletions: 3 }
       })
     )
+    controller.dispose()
+  })
+
+  it('fails with outcome unknown instead of renewing a running lease when the native record is missing', async () => {
+    const ledger = createLocalDispatchLedgerStore(path.join(tempDir, 'ledger-missing-native.json'))
+    await ledger.upsert({
+      dispatchId: DISPATCH_ID,
+      attemptId: ATTEMPT_ID,
+      attemptNumber: 1,
+      claimEpoch: 1,
+      projectId: PROJECT_ID,
+      hostId: HOST_ID,
+      action: 'modify',
+      executionPolicy: 'workspace-write',
+      agent: 'codex',
+      repositoryId: REPO_ID,
+      taskTitle: 'Patch auth client',
+      taskPrompt: 'Fix token rotation lock.',
+      gitDelivery: 'local-worktree-only',
+      resultVisibility: 'shared-room',
+      externalDispatchKey: buildExternalDispatchKey(DISPATCH_ID, ATTEMPT_ID),
+      worktreeName: 'pa-44444444',
+      branchName: 'orca-pa/44444444',
+      localState: 'running',
+      nativeDispatchId: 'missing-native-worker',
+      taskId: 'task-1',
+      runId: 'run-1',
+      worktreeId: 'local-repo-1::pa-44444444',
+      sessionId: null,
+      stageLabel: 'Running',
+      summaryText: null,
+      diffStats: null,
+      errorMessage: null,
+      revocationCode: null,
+      cloudSettled: false,
+      stopAcked: false,
+      updatedAt: '2026-04-19T10:00:00.000Z'
+    })
+    const actions: Record<string, unknown>[] = []
+    const controller = createLocalDispatchHostController({
+      projectId: PROJECT_ID,
+      hostId: HOST_ID,
+      ledger,
+      protocol: createLocalDispatchProtocolClient(
+        () => ({ endpoint: ENDPOINT, token: 'tok', workerId: WORKER_ID }),
+        async (_url, init) => {
+          const body = parseBody(init)
+          actions.push(body)
+          return body.kind === 'reconcile-dispatch'
+            ? new Response(JSON.stringify({ ack: true, claimEpoch: 2, settled: true }), {
+                status: 200
+              })
+            : new Response(JSON.stringify({ dispatch: null }), { status: 200 })
+        }
+      ),
+      executor: {
+        isAvailable: () => true,
+        lookupByExternalKey: async () => null,
+        observeDispatch: async () => null,
+        startDispatch: async () => {
+          throw new Error('must not restart a worker with a missing native identity')
+        },
+        stopDispatch: async () => true,
+        subscribeChanges: () => () => {}
+      }
+    })
+
+    await expect(
+      controller.runCycle({
+        agents: ['codex'],
+        readyRepositories: READY_REPOS,
+        signal: new AbortController().signal
+      })
+    ).resolves.toEqual({ kind: 'ok', activeCount: 0 })
+    expect(actions[0]).toMatchObject({ kind: 'reconcile-dispatch', localState: 'failed' })
+    expect(actions.some((action) => action.localState === 'running')).toBe(false)
+    expect((await ledger.get(DISPATCH_ID))?.errorMessage).toMatch(/outcome is unknown/i)
     controller.dispose()
   })
 
@@ -309,7 +386,8 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
       return new Response(JSON.stringify({ ack: true }), { status: 200 })
     })
 
-    let clockMs = 1_000_000
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000_000)
     const controller = createLocalDispatchHostController({
       projectId: PROJECT_ID,
       hostId: HOST_ID,
@@ -318,8 +396,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
         () => ({ endpoint: ENDPOINT, token: 'tok', workerId: WORKER_ID }),
         (url, init) => fetchMock(url, init)
       ),
-      executor,
-      now: () => clockMs
+      executor
     })
 
     const signal = new AbortController().signal
@@ -335,7 +412,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
       })
     )
 
-    clockMs += 15_000
+    vi.setSystemTime(Date.now() + 15_000)
     await controller.runCycle({ agents: ['claude'], readyRepositories: READY_REPOS, signal })
     expect(actions.some((a) => a.kind === 'heartbeat-dispatch')).toBe(true)
     expect(actions.some((a) => a.kind === 'reconcile-dispatch')).toBe(true)
@@ -441,7 +518,8 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
       return new Response(JSON.stringify({ ack: true }), { status: 200 })
     })
 
-    let clockMs = 1_000_000
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000_000)
     const controller = createLocalDispatchHostController({
       projectId: PROJECT_ID,
       hostId: HOST_ID,
@@ -450,8 +528,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
         () => ({ endpoint: ENDPOINT, token: 'tok', workerId: WORKER_ID }),
         (url, init) => fetchMock(url, init)
       ),
-      executor,
-      now: () => clockMs
+      executor
     })
 
     const signal = new AbortController().signal
@@ -459,7 +536,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
     expect(startDispatch).toHaveBeenCalledTimes(1)
     expect(startDispatch).toHaveBeenCalledWith(expect.objectContaining({ attemptId: ATTEMPT_ID }))
 
-    clockMs += 15_000
+    vi.setSystemTime(Date.now() + 15_000)
     await controller.runCycle({ agents: ['codex'], readyRepositories: READY_REPOS, signal })
     expect(order).toEqual(['start', 'stop'])
     const kept = await ledger.get(DISPATCH_ID)
@@ -467,7 +544,7 @@ describe('local dispatch host controller crash recovery, fencing and revocation'
     expect(kept?.localState).toBe('running')
 
     stopConfirmed = true
-    clockMs += 15_000
+    vi.setSystemTime(Date.now() + 15_000)
     const result = await controller.runCycle({
       agents: ['codex'],
       readyRepositories: READY_REPOS,

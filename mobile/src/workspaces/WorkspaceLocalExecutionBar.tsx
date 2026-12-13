@@ -4,19 +4,15 @@ import {
   type ConversationId,
   type LocalDispatchRecord,
   type LocalExecutionGrant,
-  type Message,
   type ProjectAssistantBridge,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, useWorkspaceStyles } from './WorkspaceControls'
-import { WorkspaceLocalDispatchCard } from './WorkspaceLocalDispatchCard'
-import { WorkspaceMessageImages } from './WorkspaceMessageImages'
 import { useDeviceExecutionHosts } from './use-device-execution-hosts'
-import type { PickedWorkspaceImage } from './workspace-image-picker'
 import { valueOf } from './workspace-service'
 
 type Capabilities = ReturnType<typeof CapabilitiesSchema.parse>
@@ -141,40 +137,6 @@ export function useWorkspaceLocalDispatches({
   }
 }
 
-export function WorkspaceDraftImageGrid({
-  images,
-  busy,
-  onRemove
-}: {
-  images: readonly PickedWorkspaceImage[]
-  busy: boolean
-  onRemove: (imageId: string) => void
-}) {
-  const styles = useWorkspaceStyles()
-  const t = useMobileTranslation()
-  if (images.length === 0) {
-    return null
-  }
-  return (
-    <View style={styles.imageGrid}>
-      {images.map((image) => (
-        <View key={image.id} style={styles.draftImageTile}>
-          <Image source={{ uri: image.previewUri }} style={styles.draftImage} resizeMode="cover" />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('projectAssistant.removeImage', 'Remove image')}
-            disabled={busy}
-            onPress={() => onRemove(image.id)}
-            style={styles.draftImageRemove}
-          >
-            <Text style={styles.draftImageRemoveText}>✕</Text>
-          </Pressable>
-        </View>
-      ))}
-    </View>
-  )
-}
-
 export function WorkspaceLocalExecutionBar({
   mode,
   setMode,
@@ -192,19 +154,19 @@ export function WorkspaceLocalExecutionBar({
     <View style={styles.group}>
       <View style={styles.row}>
         <Action
-          primary={mode === 'off'}
+          selected={mode === 'off'}
           disabled={busy}
           label={t('projectAssistant.localExecOffShort', 'Cloud only')}
           onPress={() => setMode('off')}
         />
         <Action
-          primary={mode === 'inspect-only'}
+          selected={mode === 'inspect-only'}
           disabled={busy}
           label={t('projectAssistant.localExecInspectShort', 'Inspect')}
           onPress={() => setMode('inspect-only')}
         />
         <Action
-          primary={mode === 'propose-modify'}
+          selected={mode === 'propose-modify'}
           disabled={busy}
           label={t('projectAssistant.localExecModifyShort', 'Propose changes')}
           onPress={() => setMode('propose-modify')}
@@ -212,83 +174,5 @@ export function WorkspaceLocalExecutionBar({
       </View>
       {mode !== 'off' && problem && <Text style={styles.meta}>{problem}</Text>}
     </View>
-  )
-}
-
-export function WorkspaceConversationTranscript({
-  bridge,
-  messages,
-  dispatches,
-  subject,
-  pairedHostId,
-  apiOrigin,
-  writable
-}: {
-  bridge: ProjectAssistantBridge
-  messages: readonly Message[]
-  dispatches: readonly LocalDispatchRecord[]
-  subject: string
-  pairedHostId: string
-  apiOrigin?: string
-  writable: boolean
-}) {
-  const styles = useWorkspaceStyles()
-  const standalone = dispatches.filter(
-    (d) =>
-      !messages.some((m) =>
-        (m.parts ?? []).some(
-          (part) => part.kind === 'tool' && part.localDispatch?.dispatchId === d.id
-        )
-      )
-  )
-  return (
-    <>
-      {messages.map((m) => {
-        const inlineDispatches = (m.parts ?? [])
-          .map((part) =>
-            part.kind === 'tool' && part.localDispatch
-              ? dispatches.find((d) => d.id === part.localDispatch?.dispatchId)
-              : undefined
-          )
-          .filter((d): d is LocalDispatchRecord => d !== undefined)
-        return (
-          <View key={m.id} style={m.author.kind === 'user' ? styles.user : styles.group}>
-            {m.author.kind === 'user' && m.author.subject !== subject && (
-              <Text style={styles.meta}>{m.author.subject}</Text>
-            )}
-            {m.images && m.images.length > 0 && (
-              <WorkspaceMessageImages bridge={bridge} images={m.images} />
-            )}
-            {m.text.length > 0 && (
-              <Text selectable style={styles.body}>
-                {m.text}
-              </Text>
-            )}
-            {inlineDispatches.map((d) => (
-              <WorkspaceLocalDispatchCard
-                key={d.id}
-                bridge={bridge}
-                dispatch={d}
-                viewerSubject={subject}
-                pairedHostId={pairedHostId}
-                apiOrigin={apiOrigin}
-                writable={writable}
-              />
-            ))}
-          </View>
-        )
-      })}
-      {standalone.map((d) => (
-        <WorkspaceLocalDispatchCard
-          key={d.id}
-          bridge={bridge}
-          dispatch={d}
-          viewerSubject={subject}
-          pairedHostId={pairedHostId}
-          apiOrigin={apiOrigin}
-          writable={writable}
-        />
-      ))}
-    </>
   )
 }

@@ -4,13 +4,9 @@ import {
   createLocalDispatchLedgerStore,
   createLocalDispatchProtocolClient,
   type LocalDispatchHostController,
-  type LocalDispatchNativeExecutor,
   type ReadyLocalDispatchRepository
 } from '../shared/project-assistant-host'
-import {
-  createCliLocalDispatchExecutor,
-  type CliDispatchExecutorOptions
-} from './project-worker-dispatch-executor'
+import { createCliLocalDispatchExecutor } from './project-worker-dispatch-executor'
 import {
   resolveCliWorkerRepositories,
   type CliWorkerRepositoryMappingInput
@@ -20,8 +16,6 @@ export type CliV2DispatchOptions = {
   repoFlag?: string
   repoMapFile?: string
   repositories?: readonly CliWorkerRepositoryMappingInput[]
-  dispatchExecutor?: LocalDispatchNativeExecutor
-  dispatchExecutorOptions?: Omit<CliDispatchExecutorOptions, 'root'>
 }
 
 export type CliV2DispatchSession = {
@@ -61,14 +55,11 @@ export async function createCliV2DispatchSession(input: {
     input.fetchImpl
   )
   const contextMcpEndpoint = input.endpoint.replace(/execution-host$/, 'room-cli/mcp')
-  const executor =
-    input.options?.dispatchExecutor ??
-    createCliLocalDispatchExecutor({
-      root: join(input.root, input.hostId),
-      contextMcpEndpoint,
-      terminationGraceMs: input.terminationGraceMs,
-      ...input.options?.dispatchExecutorOptions
-    })
+  const executor = createCliLocalDispatchExecutor({
+    root: join(input.root, input.hostId),
+    contextMcpEndpoint,
+    terminationGraceMs: input.terminationGraceMs
+  })
   const controller = createLocalDispatchHostController({
     projectId: input.projectId ?? input.hostId,
     hostId: input.hostId,

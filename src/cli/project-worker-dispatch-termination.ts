@@ -8,6 +8,7 @@ import {
 } from '@orca/process-host/process-tree-termination'
 import { windowsSystem32Binary } from '@orca/process-host/windows-system-binary'
 import { WINDOWS_TASKKILL_WAIT_MS } from '@orca/process-host/windows-tree-kill'
+import { readWindowsProcessCreationTime } from '../main/windows/windows-process-table'
 
 const REBOOT_CLOCK_SKEW_MS = 5_000
 // A reused pid is far younger than the record; a real child may only trail or lead it by stamp jitter.
@@ -90,13 +91,27 @@ async function livePidMatchesRecordedStart(pid: number, startedMs: number): Prom
   )
 }
 
-async function terminateOrphanCliWindowsTree(pid: number): Promise<boolean> {
+export function captureCliPidCreationTime(pid: number | undefined): number | null {
+  return process.platform === 'win32' && pid !== undefined
+    ? readWindowsProcessCreationTime(pid)
+    : null
+}
+
+async function terminateOrphanCliWindowsTree(
+  pid: number,
+  expectedCreationTimeMs: number | null
+): Promise<boolean> {
+  if (expectedCreationTimeMs === null) {
+    return false
+  }
+  const recordedCreationTimeMs = readWindowsProcessCreationTime(pid)
+  if (recordedCreationTimeMs === null) {
+    return false
+  }
+  if (recordedCreationTimeMs !== expectedCreationTimeMs) {
+    return true
+  }
   if (!admitProcessTreeKill({ pid, site: 'run-process-tree', scope: 'win-taskkill-tree' })) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      /* already gone */
-    }
     return false
   }
   const killed = await runProcess({
@@ -104,15 +119,14 @@ async function terminateOrphanCliWindowsTree(pid: number): Promise<boolean> {
     args: ['/pid', String(pid), '/t', '/f'],
     timeoutMs: WINDOWS_TASKKILL_WAIT_MS
   }).catch(() => null)
+  if (!isCliPidAlive(pid)) {
+    return true
+  }
   if (killed?.code !== 0) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      /* already gone */
-    }
     return false
   }
-  return !isCliPidAlive(pid)
+  const liveCreationTimeMs = readWindowsProcessCreationTime(pid)
+  return liveCreationTimeMs !== null && liveCreationTimeMs !== expectedCreationTimeMs
 }
 
 async function terminateOrphanCliPosixTree(
@@ -157,9 +171,9 @@ async function terminateOrphanCliPosixTree(
   return posixProcessGroupQuiet(pid)
 }
 
-// false only when a proven-ours process survived termination; unprovable identities clear the record without signaling.
+// false when a live process may still be ours; Windows requires an exact creation-time match before signaling.
 export async function terminateOrphanCliPid(
-  identity: { pid: number; startedAt?: string | null },
+  identity: { pid: number; startedAt?: string | null; createdAtMs?: number | null },
   graceMs: number
 ): Promise<boolean> {
   const { pid } = identity
@@ -169,15 +183,15 @@ export async function terminateOrphanCliPid(
     pid <= 1 ||
     pid === process.pid ||
     pid === process.ppid ||
-    !Number.isFinite(startedMs) ||
-    startedMs < Date.now() - uptime() * 1000 - REBOOT_CLOCK_SKEW_MS
+    (Number.isFinite(startedMs) && startedMs < Date.now() - uptime() * 1000 - REBOOT_CLOCK_SKEW_MS)
   ) {
     return true
   }
   if (!isCliPidAlive(pid)) {
     return true
   }
-  return process.platform === 'win32'
-    ? terminateOrphanCliWindowsTree(pid)
-    : terminateOrphanCliPosixTree(pid, startedMs, graceMs)
+  if (process.platform === 'win32') {
+    return terminateOrphanCliWindowsTree(pid, identity.createdAtMs ?? null)
+  }
+  return Number.isFinite(startedMs) ? terminateOrphanCliPosixTree(pid, startedMs, graceMs) : true
 }

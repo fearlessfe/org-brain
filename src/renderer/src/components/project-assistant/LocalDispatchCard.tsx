@@ -1,6 +1,11 @@
 import type { LocalDispatchRecord } from '@orca-cloud/project-assistant-contract'
 import { ExternalLink, GitBranch, Lock, Loader2, Share2, Terminal, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import {
+  isActiveLocalDispatchStatus,
+  localDispatchActionAvailability,
+  localDispatchStatusText
+} from '../../../../shared/project-assistant-dispatch-presentation'
 import type { LocalDispatchResolvedTarget } from '../../../../shared/project-assistant-local-sync'
 import { AssistantMarkdown } from './AssistantMarkdown'
 import { Button } from '@/components/ui/button'
@@ -10,18 +15,6 @@ import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-a
 import { useAppStore } from '@/store'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
-
-function isActiveDispatchStatus(status: LocalDispatchRecord['status']): boolean {
-  return (
-    status === 'queued' ||
-    status === 'claimed' ||
-    status === 'starting' ||
-    status === 'running' ||
-    status === 'awaiting-approval' ||
-    status === 'awaiting-input' ||
-    status === 'recovery-pending'
-  )
-}
 
 async function revealDispatchWorktree(worktreeId: string, onSettled: () => void): Promise<void> {
   try {
@@ -93,44 +86,8 @@ export function LocalDispatchCard({
     await revealDispatchWorktree(localTarget.worktreeId, () => setOpeningSession(false))
   }
 
-  const statusText = (() => {
-    switch (dispatch.status) {
-      case 'awaiting-confirmation':
-        return t('projectAssistant.dispatchStatusAwaitingConfirmation', 'Awaiting confirmation')
-      case 'queued':
-      case 'claimed':
-        return t('projectAssistant.dispatchStatusQueued', 'Queued')
-      case 'starting':
-        return t('projectAssistant.dispatchStatusStarting', 'Starting worktree…')
-      case 'running':
-        return (
-          dispatch.stageLabel || t('projectAssistant.dispatchStatusRunning', 'Running locally…')
-        )
-      case 'awaiting-approval':
-        return t('projectAssistant.dispatchStatusAwaitingApproval', 'Awaiting local approval')
-      case 'awaiting-input':
-        return t('projectAssistant.dispatchStatusAwaitingInput', 'Awaiting input in local session')
-      case 'recovery-pending':
-        return t('projectAssistant.dispatchStatusRecoveryPending', 'Reconnecting local host…')
-      case 'revoking':
-      case 'revoked':
-        return dispatch.revocation?.stopConfirmed
-          ? t('projectAssistant.runStoppedAfterRevocation', 'Stopped after revocation')
-          : t('projectAssistant.runRevokedAwaitingStop', 'Revoked — waiting for local stop')
-      case 'cancelling':
-      case 'cancelled':
-        return dispatch.revocation?.stopConfirmed
-          ? t('projectAssistant.dispatchStoppedAfterCancellation', 'Stopped after cancellation')
-          : t(
-              'projectAssistant.dispatchCancelledAwaitingStop',
-              'Cancelled — waiting for local stop'
-            )
-      case 'completed':
-        return t('projectAssistant.dispatchStatusCompleted', 'Completed')
-      case 'failed':
-        return t('projectAssistant.dispatchStatusFailed', 'Failed')
-    }
-  })()
+  const statusText = localDispatchStatusText(dispatch, t)
+  const actions = localDispatchActionAvailability(dispatch, isRequester, !readOnly)
 
   const actionLabel =
     dispatch.action === 'inspect'
@@ -157,7 +114,7 @@ export function LocalDispatchCard({
           )}
         </div>
         <span className="inline-flex items-center gap-1.5">
-          {isActiveDispatchStatus(dispatch.status) && (
+          {isActiveLocalDispatchStatus(dispatch.status) && (
             <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
           )}
           {dispatch.resultVisibility === 'requester-only' && (
@@ -234,7 +191,7 @@ export function LocalDispatchCard({
       )}
 
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        {dispatch.status === 'awaiting-confirmation' && isRequester && !readOnly && (
+        {actions.confirm && (
           <>
             <Button
               type="button"
@@ -275,7 +232,7 @@ export function LocalDispatchCard({
           </Button>
         )}
 
-        {isActiveDispatchStatus(dispatch.status) && isRequester && !readOnly && (
+        {actions.stop && (
           <Button
             type="button"
             size="sm"
@@ -289,47 +246,42 @@ export function LocalDispatchCard({
           </Button>
         )}
 
-        {dispatch.status === 'completed' &&
-          dispatch.action === 'inspect' &&
-          isRequester &&
-          !readOnly && (
-            <>
-              {dispatch.resultVisibility === 'requester-only' && dispatch.resultDigest && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    if (dispatch.resultDigest) {
-                      void store.shareLocalDispatchResult(dispatch.id, dispatch.resultDigest)
-                    }
-                  }}
-                >
-                  <Share2 className="size-3.5" />
-                  {t('projectAssistant.dispatchShareToRoom', 'Share to room')}
-                </Button>
-              )}
-              {!dispatch.followUpModifyDispatchId && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    void store.proposeFollowUpModifyDispatch(dispatch.id)
-                  }}
-                >
-                  <Wrench className="size-3.5" />
-                  {t('projectAssistant.dispatchProposeFix', 'Propose fix')}
-                </Button>
-              )}
-            </>
-          )}
+        {(actions.share || actions.proposeFollowUp) && (
+          <>
+            {actions.share && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (dispatch.resultDigest) {
+                    void store.shareLocalDispatchResult(dispatch.id, dispatch.resultDigest)
+                  }
+                }}
+              >
+                <Share2 className="size-3.5" />
+                {t('projectAssistant.dispatchShareToRoom', 'Share to room')}
+              </Button>
+            )}
+            {actions.proposeFollowUp && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  void store.proposeFollowUpModifyDispatch(dispatch.id)
+                }}
+              >
+                <Wrench className="size-3.5" />
+                {t('projectAssistant.dispatchProposeFix', 'Propose fix')}
+              </Button>
+            )}
+          </>
+        )}
 
-        {dispatch.status === 'recovery-pending' &&
-          isRequester &&
-          !readOnly &&
+        {actions.abandonRetry &&
           (confirmingAbandonRetry ? (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs">
               <span className="text-muted-foreground">
@@ -376,22 +328,19 @@ export function LocalDispatchCard({
             </Button>
           ))}
 
-        {(dispatch.status === 'failed' ||
-          (dispatch.status === 'cancelled' && dispatch.revocation?.stopConfirmed === true)) &&
-          isRequester &&
-          !readOnly && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                void store.retryLocalDispatch(dispatch.id)
-              }}
-            >
-              {t('projectAssistant.dispatchRetry', 'Retry')}
-            </Button>
-          )}
+        {actions.retry && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              void store.retryLocalDispatch(dispatch.id)
+            }}
+          >
+            {t('projectAssistant.dispatchRetry', 'Retry')}
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -400,5 +349,5 @@ export function LocalDispatchCard({
     return <SecuritySurface>{inner}</SecuritySurface>
   }
 
-  return <div className="rounded-lg border border-border bg-card/40 p-3.5">{inner}</div>
+  return <div className="rounded-xl border border-border bg-card/40 p-3.5">{inner}</div>
 }

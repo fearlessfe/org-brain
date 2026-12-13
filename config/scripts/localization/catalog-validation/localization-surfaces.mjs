@@ -17,6 +17,11 @@ const REPORTED_SKILL_COPY = path.join(
   'composer',
   'native-chat-reported-skill.ts'
 )
+const PROJECT_ASSISTANT_DISPATCH_COPY = path.join(
+  'src',
+  'shared',
+  'project-assistant-dispatch-presentation.ts'
+)
 
 // Desktop and mobile ship separate catalogs under one contract: same call shape, key rules and gates.
 export const LOCALIZATION_SURFACES = {
@@ -52,6 +57,7 @@ export const LOCALIZATION_SURFACES = {
         'agent-session-usage-account-label.ts'
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
+      PROJECT_ASSISTANT_DISPATCH_COPY,
       REPORTED_SKILL_COPY,
       USAGE_STATUS_COPY_ROOT,
       QUEUE_BATCH_COPY
@@ -100,6 +106,7 @@ export const LOCALIZATION_SURFACES = {
         'agent-session-usage-account-label.ts'
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
+      PROJECT_ASSISTANT_DISPATCH_COPY,
       REPORTED_SKILL_COPY,
       USAGE_STATUS_COPY_ROOT,
       QUEUE_BATCH_COPY

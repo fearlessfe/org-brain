@@ -3,6 +3,10 @@ import type {
   ProjectAssistantBridge
 } from '@orca-cloud/project-assistant-contract'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  localDispatchActionAvailability,
+  localDispatchStatusText
+} from '../../../src/shared/project-assistant-dispatch-presentation'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -34,18 +38,6 @@ const cardStylesSheet = themedStyleSheet((colors) => ({
     backgroundColor: colors.bgBase
   }
 }))
-
-function isActiveStatus(status: LocalDispatchRecord['status']): boolean {
-  return (
-    status === 'queued' ||
-    status === 'claimed' ||
-    status === 'starting' ||
-    status === 'running' ||
-    status === 'awaiting-approval' ||
-    status === 'awaiting-input' ||
-    status === 'recovery-pending'
-  )
-}
 
 export function WorkspaceLocalDispatchCard({
   bridge,
@@ -114,43 +106,8 @@ export function WorkspaceLocalDispatchCard({
       ? t('projectAssistant.dispatchActionInspect', 'Inspect · read-only')
       : t('projectAssistant.dispatchActionModify', 'Modify · local worktree')
 
-  const statusLabels: Record<LocalDispatchRecord['status'], string> = {
-    'awaiting-confirmation': t(
-      'projectAssistant.dispatchStatusAwaitingConfirmation',
-      'Awaiting confirmation'
-    ),
-    queued: t('projectAssistant.dispatchStatusQueued', 'Queued'),
-    claimed: t('projectAssistant.dispatchStatusQueued', 'Queued'),
-    starting: t('projectAssistant.dispatchStatusStarting', 'Starting worktree…'),
-    running: dispatch.stageLabel || t('projectAssistant.dispatchStatusRunning', 'Running locally…'),
-    'awaiting-approval': t(
-      'projectAssistant.dispatchStatusAwaitingApproval',
-      'Awaiting local approval'
-    ),
-    'awaiting-input': t(
-      'projectAssistant.dispatchStatusAwaitingInput',
-      'Awaiting input in local session'
-    ),
-    'recovery-pending': t(
-      'projectAssistant.dispatchStatusRecoveryPending',
-      'Reconnecting local host…'
-    ),
-    revoking: dispatch.revocation?.stopConfirmed
-      ? t('projectAssistant.runStoppedAfterRevocation', 'Stopped after revocation')
-      : t('projectAssistant.runRevokedAwaitingStop', 'Revoked — waiting for local stop'),
-    revoked: dispatch.revocation?.stopConfirmed
-      ? t('projectAssistant.runStoppedAfterRevocation', 'Stopped after revocation')
-      : t('projectAssistant.runRevokedAwaitingStop', 'Revoked — waiting for local stop'),
-    cancelling: dispatch.revocation?.stopConfirmed
-      ? t('projectAssistant.dispatchStoppedAfterCancellation', 'Stopped after cancellation')
-      : t('projectAssistant.dispatchCancelledAwaitingStop', 'Cancelled — waiting for local stop'),
-    cancelled: dispatch.revocation?.stopConfirmed
-      ? t('projectAssistant.dispatchStoppedAfterCancellation', 'Stopped after cancellation')
-      : t('projectAssistant.dispatchCancelledAwaitingStop', 'Cancelled — waiting for local stop'),
-    completed: t('projectAssistant.dispatchStatusCompleted', 'Completed'),
-    failed: t('projectAssistant.dispatchStatusFailed', 'Failed')
-  }
-  const statusLabel = statusLabels[dispatch.status]
+  const statusLabel = localDispatchStatusText(dispatch, t)
+  const actions = localDispatchActionAvailability(dispatch, isRequester, writable)
 
   const resolvedTarget = targetQuery.data ?? null
 
@@ -219,7 +176,7 @@ export function WorkspaceLocalDispatchCard({
       {action.error && <Text style={styles.error}>{action.error.message}</Text>}
 
       <View style={styles.row}>
-        {dispatch.status === 'awaiting-confirmation' && isRequester && writable && (
+        {actions.confirm && (
           <>
             <Action
               primary
@@ -272,7 +229,7 @@ export function WorkspaceLocalDispatchCard({
           />
         )}
 
-        {isActiveStatus(dispatch.status) && isRequester && writable && (
+        {actions.stop && (
           <Action
             disabled={action.busy}
             label={t('projectAssistant.stop', 'Stop')}
@@ -291,58 +248,53 @@ export function WorkspaceLocalDispatchCard({
           />
         )}
 
-        {dispatch.status === 'completed' &&
-          dispatch.action === 'inspect' &&
-          isRequester &&
-          writable && (
-            <>
-              {dispatch.resultVisibility === 'requester-only' && dispatch.resultDigest && (
-                <Action
-                  disabled={action.busy}
-                  label={t('projectAssistant.dispatchShareToRoom', 'Share to room')}
-                  onPress={() => {
-                    const digest = dispatch.resultDigest
-                    if (!digest) {
-                      return
-                    }
-                    void action.run(['share-dispatch', dispatch.id], async (requestId) => {
-                      await valueOf(
-                        bridge.shareLocalDispatchResult({
-                          projectId: dispatch.projectId,
-                          dispatchId: dispatch.id,
-                          expectedResultDigest: digest,
-                          requestId
-                        })
-                      )
-                      refreshDispatches()
-                    })
-                  }}
-                />
-              )}
-              {!dispatch.followUpModifyDispatchId && (
-                <Action
-                  disabled={action.busy}
-                  label={t('projectAssistant.dispatchProposeFix', 'Propose fix')}
-                  onPress={() => {
-                    void action.run(['propose-fix', dispatch.id], async (requestId) => {
-                      await valueOf(
-                        bridge.proposeFollowUpModifyDispatch({
-                          projectId: dispatch.projectId,
-                          inspectDispatchId: dispatch.id,
-                          requestId
-                        })
-                      )
-                      refreshDispatches()
-                    })
-                  }}
-                />
-              )}
-            </>
-          )}
+        {(actions.share || actions.proposeFollowUp) && (
+          <>
+            {actions.share && (
+              <Action
+                disabled={action.busy}
+                label={t('projectAssistant.dispatchShareToRoom', 'Share to room')}
+                onPress={() => {
+                  const digest = dispatch.resultDigest
+                  if (!digest) {
+                    return
+                  }
+                  void action.run(['share-dispatch', dispatch.id], async (requestId) => {
+                    await valueOf(
+                      bridge.shareLocalDispatchResult({
+                        projectId: dispatch.projectId,
+                        dispatchId: dispatch.id,
+                        expectedResultDigest: digest,
+                        requestId
+                      })
+                    )
+                    refreshDispatches()
+                  })
+                }}
+              />
+            )}
+            {actions.proposeFollowUp && (
+              <Action
+                disabled={action.busy}
+                label={t('projectAssistant.dispatchProposeFix', 'Propose fix')}
+                onPress={() => {
+                  void action.run(['propose-fix', dispatch.id], async (requestId) => {
+                    await valueOf(
+                      bridge.proposeFollowUpModifyDispatch({
+                        projectId: dispatch.projectId,
+                        inspectDispatchId: dispatch.id,
+                        requestId
+                      })
+                    )
+                    refreshDispatches()
+                  })
+                }}
+              />
+            )}
+          </>
+        )}
 
-        {dispatch.status === 'recovery-pending' &&
-          isRequester &&
-          writable &&
+        {actions.abandonRetry &&
           (confirmingAbandonRetry ? (
             <View style={cardStyles.securityBox}>
               <Text style={styles.meta}>
@@ -392,27 +344,24 @@ export function WorkspaceLocalDispatchCard({
             />
           ))}
 
-        {(dispatch.status === 'failed' ||
-          (dispatch.status === 'cancelled' && dispatch.revocation?.stopConfirmed === true)) &&
-          isRequester &&
-          writable && (
-            <Action
-              disabled={action.busy}
-              label={t('projectAssistant.dispatchRetry', 'Retry')}
-              onPress={() => {
-                void action.run(['retry-dispatch', dispatch.id], async (requestId) => {
-                  await valueOf(
-                    bridge.retryLocalDispatch({
-                      projectId: dispatch.projectId,
-                      dispatchId: dispatch.id,
-                      requestId
-                    })
-                  )
-                  refreshDispatches()
-                })
-              }}
-            />
-          )}
+        {actions.retry && (
+          <Action
+            disabled={action.busy}
+            label={t('projectAssistant.dispatchRetry', 'Retry')}
+            onPress={() => {
+              void action.run(['retry-dispatch', dispatch.id], async (requestId) => {
+                await valueOf(
+                  bridge.retryLocalDispatch({
+                    projectId: dispatch.projectId,
+                    dispatchId: dispatch.id,
+                    requestId
+                  })
+                )
+                refreshDispatches()
+              })
+            }}
+          />
+        )}
       </View>
     </View>
   )
