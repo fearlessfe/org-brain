@@ -53,7 +53,7 @@ export function WorkspaceContent({
   const editableRepos = canManageMembers && !readOnly
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       <Tabs
         className="min-h-0 flex-1"
         value={state.activeTab}

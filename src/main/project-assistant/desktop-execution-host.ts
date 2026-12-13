@@ -208,7 +208,8 @@ export function createDesktopExecutionHost(input: {
       dispatchId,
       activeEntry: activeHosts.get(cloudProjectId),
       credentials,
-      dispatchesDirectory
+      dispatchesDirectory,
+      localDispatchExecutor: input.localDispatchExecutor
     })
 
   async function reenableHostForProject(

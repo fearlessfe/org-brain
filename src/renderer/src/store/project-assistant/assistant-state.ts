@@ -41,6 +41,13 @@ export type LocalExecutionComposerConfig = {
   preferredAgent: 'auto' | 'codex' | 'claude' | 'kimi' | 'pi'
   hostId: string | null
 }
+export type LocalSessionPaneTarget = {
+  dispatchId: string
+  projectId: string
+  worktreeId: string
+  worktreeName: string
+  agent: string
+}
 export type AssistantState = {
   capabilities?: Resource<
     Extract<Awaited<ReturnType<ProjectAssistantBridge['getCapabilities']>>, { kind: 'ok' }>['value']
@@ -82,6 +89,7 @@ export type AssistantState = {
   executionHosts: Resource<OperationOutput<'listExecutionHosts'>>
   localExecution: LocalExecutionComposerConfig
   localDispatches: Resource<OperationOutput<'listConversationLocalDispatches'>>
+  localSessionPane: LocalSessionPaneTarget | null
   projectMembers: Resource<OperationOutput<'listProjectMembers'>>
   projectInvitations: Resource<OperationOutput<'listProjectInvitations'>>
   roomMembers: Resource<OperationOutput<'listProjectRoomMembers'>>
@@ -123,6 +131,7 @@ export function projectScopedInitialState() {
       hostId: null
     },
     localDispatches: { kind: 'idle' as const },
+    localSessionPane: null,
     projectMembers: { kind: 'idle' as const },
     projectInvitations: { kind: 'idle' as const },
     roomMembers: { kind: 'idle' as const },

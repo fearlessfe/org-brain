@@ -250,13 +250,10 @@ const TUI_AGENT_CONFIG_SOURCE: Record<TuiAgent, TuiAgentConfigSource> = {
     windowsShiftEnterEncoding: 'csi-u',
     ctrlEnterEncoding: 'csi-u'
   },
-  kimi: {
-    preflightTrust: 'kimi',
-    // The kimi launcher runs as kimi-code; recognize the alias for reuse and dispatch --inject.
-    detectCmd: 'kimi',
-    detectCmdAliases: ['kimi-code'],
-    promptInjectionMode: 'stdin-after-start'
-  },
+  // The kimi launcher runs as kimi-code; recognize the alias for reuse and dispatch --inject.
+  // Its silent boot reads as an idle TUI and drops a brief pasted before the composer; wait for the box corner.
+  // prettier-ignore
+  kimi: { preflightTrust: 'kimi', detectCmd: 'kimi', detectCmdAliases: ['kimi-code'], promptInjectionMode: 'stdin-after-start', draftPasteReadySignal: 'kimi-composer-prompt', composerReadyCaptures: ['kimi-2-10-0-timed-boot'] },
   'mistral-vibe': {
     // Installers expose vibe; keep mistral-vibe for wrapped installs.
     detectCmd: 'vibe',

@@ -44,6 +44,8 @@ const ANTIGRAVITY_COMPOSER_READY = new RegExp(
 // Copilot's composer row: a rule then `❯` at column 1. Its trust menu draws `❯ 1. Yes` inside a box, never after a rule row.
 // Evidence: Copilot CLI 1.0.107 draws this at ~1.2-2.4s, then animates its loading spinner and mascot past 4s.
 const COPILOT_COMPOSER_READY = new RegExp(`─{8}${SGR_RUN}\\r*\\n${SGR_RUN}❯`)
+// Kimi Code draws its welcome card and composer as rounded boxes in one frame; its trust menu draws square rules.
+const KIMI_COMPOSER_BOX_TOP = /╭─{8,}/
 const DECSET_ALT_SCREEN = '\x1b[?1049h'
 const DECRST_ALT_SCREEN = '\x1b[?1049l'
 
@@ -121,6 +123,12 @@ const DRAFT_PASTE_READY_SIGNALS: Record<SingleSignal, DraftPasteReadySignalSpec>
     markerAnchors: [{ enter: DECSET_ALT_SCREEN, exit: DECRST_ALT_SCREEN }],
     marker: COPILOT_COMPOSER_READY,
     // Keep the quiet fallback for a build or platform whose composer row differs.
+    quietAnchor: DECSET_BRACKETED_PASTE
+  },
+  // Kimi stays silent for ~0.75s after the shell hands off, then drops input pasted before its alt-screen takeover.
+  'kimi-composer-prompt': {
+    markerAnchors: [{ enter: DECSET_ALT_SCREEN, exit: DECRST_ALT_SCREEN }],
+    marker: KIMI_COMPOSER_BOX_TOP,
     quietAnchor: DECSET_BRACKETED_PASTE
   },
   'render-quiet-after-bracketed-paste': {

@@ -75,6 +75,7 @@ export const PairingWorkspaceDispatchTargetSchema = lazyZodSchema(() =>
       dispatchId: z.string().uuid(),
       worktreeId: z.string().min(1).max(512),
       sessionId: z.string().min(1).max(256).nullable(),
+      ptyId: z.string().min(1).max(1024).nullable().optional(),
       branchName: z.string().max(256).nullable(),
       worktreeName: z.string().min(1).max(256),
       action: z.enum(['inspect', 'modify'])

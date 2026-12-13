@@ -139,6 +139,7 @@ export async function projectNativeWorkerRow(
     runId: dispatchCtx?.run_id ?? '',
     worktreeId: worker.worktree_id,
     sessionId: dispatchCtx?.assignee_orca_session_id ?? null,
+    ptyId: worker.agent_terminal_handle,
     phase,
     stageLabel: worker.stage || null,
     summaryText: task?.result ?? null,

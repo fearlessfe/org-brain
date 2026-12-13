@@ -105,6 +105,7 @@ export async function readDesktopLedgerTarget(input: {
   activeEntry: ActiveHostEntry | undefined
   credentials: DesktopExecutionHostCredentialStore
   dispatchesDirectory: string
+  localDispatchExecutor: LocalDispatchNativeExecutor | undefined
 }): Promise<LocalDispatchResolvedTarget | null> {
   if (input.disposed || input.session.kind !== 'signed-in') {
     return null
@@ -117,7 +118,20 @@ export async function readDesktopLedgerTarget(input: {
     return null
   }
   const ledgerPath = path.join(input.dispatchesDirectory, hostId, 'ledger.json')
-  return await createLocalDispatchLedgerStore(ledgerPath).resolveTarget(input.dispatchId)
+  const ledger = createLocalDispatchLedgerStore(ledgerPath)
+  const target = await ledger.resolveTarget(input.dispatchId)
+  if (!target || target.sessionId || !input.localDispatchExecutor) {
+    return target
+  }
+  const entry = await ledger.get(input.dispatchId)
+  if (!entry?.nativeDispatchId) {
+    return target
+  }
+  const snapshot = await input.localDispatchExecutor.observeDispatch(
+    entry.nativeDispatchId,
+    entry.action
+  )
+  return { ...target, ptyId: snapshot?.ptyId ?? null }
 }
 
 export function createEntryStopTracker(stopEntry: (entry: ActiveHostEntry) => Promise<boolean>): {

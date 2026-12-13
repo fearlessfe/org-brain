@@ -1,4 +1,5 @@
 import { WorkspaceContent } from './WorkspaceContent'
+import { AssistantLocalSessionPane } from './AssistantLocalSessionPane'
 import { JieshengWelcome } from './JieshengIntroduction'
 import { ArrowLeft, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { useTranslate } from '@/i18n/use-translate'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import {
   ProjectAssistantProvider,
@@ -61,6 +63,8 @@ function AssistantViewContent({
   const t = useTranslate()
   const state = useAssistantState(store)
   useTranslation()
+  // Why a media query and not `lg:flex-row`: a later plugin stylesheet redefines `.flex-col` and would win.
+  const sideBySide = useMediaQuery('(min-width: 64rem)')
   if (state.session.kind !== 'ready') {
     return (
       <main className="p-6">
@@ -134,12 +138,25 @@ function AssistantViewContent({
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-2 pb-4">
           {state.selectedProject ? (
-            <WorkspaceContent
-              key={state.selectedProject.id}
-              store={store}
-              state={state}
-              account={account}
-            />
+            <div
+              className="flex min-h-0 min-w-0 flex-1"
+              style={{ flexDirection: sideBySide ? 'row' : 'column' }}
+            >
+              <WorkspaceContent
+                key={state.selectedProject.id}
+                store={store}
+                state={state}
+                account={account}
+              />
+              {state.localSessionPane && (
+                <AssistantLocalSessionPane
+                  key={state.localSessionPane.dispatchId}
+                  target={state.localSessionPane}
+                  store={store}
+                  state={state}
+                />
+              )}
+            </div>
           ) : (
             <>
               <div className="flex shrink-0 justify-end">{account}</div>

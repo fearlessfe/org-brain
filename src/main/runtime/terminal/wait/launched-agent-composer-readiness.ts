@@ -28,6 +28,7 @@ import {
   type AntigravityAnnouncementDismissRuntime
 } from './antigravity-announcement-dismiss'
 import { waitForCarriedWorkerReady } from './carried-worker-prompt-readiness'
+import { waitForComposerMarkerStart } from './composer-marker-start'
 
 export type LaunchedAgentReadinessLane = 'composer-marker' | 'tui-idle'
 
@@ -150,7 +151,7 @@ export async function waitForWorkerStartComposer(
   signal?: AbortSignal
 ): Promise<RuntimeTerminalWait> {
   if (getLaunchedAgentReadinessLane(agent) === 'composer-marker') {
-    return runtime.waitForFreshWorkerComposer(handle, agent, timeoutMs, signal && { signal })
+    return waitForComposerMarkerStart(runtime, handle, agent, timeoutMs, signal)
   }
   if (!workerStartReadsComposerMarker(agent)) {
     return waitForLaunchTuiIdle(runtime, handle, agent, timeoutMs, signal)

@@ -154,6 +154,9 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
     },
     setOpenInspection: (openInspection: AssistantState['openInspection']) =>
       set({ openInspection }),
+    openLocalSessionPane: (localSessionPane: NonNullable<AssistantState['localSessionPane']>) =>
+      set({ localSessionPane }),
+    closeLocalSessionPane: () => set({ localSessionPane: null }),
     setInspectionDraft: (key: string, checks: DeliveryCheckDraft[] | null) => {
       const next = { ...get().inspectionDrafts }
       if (checks === null) {

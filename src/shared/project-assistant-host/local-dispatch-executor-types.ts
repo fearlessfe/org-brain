@@ -25,6 +25,7 @@ export type LocalDispatchNativeWorkerSnapshot = {
   runId: string
   worktreeId: string | null
   sessionId: string | null
+  ptyId?: string | null
   phase: LocalDispatchNativeWorkerPhase
   stageLabel: string | null
   summaryText: string | null

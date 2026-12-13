@@ -11,21 +11,9 @@ import { AssistantMarkdown } from './AssistantMarkdown'
 import { Button } from '@/components/ui/button'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { useTranslate } from '@/i18n/use-translate'
-import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
-import { useAppStore } from '@/store'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
-
-async function revealDispatchWorktree(worktreeId: string, onSettled: () => void): Promise<void> {
-  try {
-    if (!activateAndRevealWorktree(worktreeId, { providesInitialSurface: true })) {
-      await useAppStore.getState().fetchAllWorktrees()
-      activateAndRevealWorktree(worktreeId, { providesInitialSurface: true })
-    }
-  } finally {
-    onSettled()
-  }
-}
+import { revealDispatchWorktree } from './reveal-dispatch-worktree'
 
 export function LocalDispatchCard({
   dispatch,
@@ -78,12 +66,23 @@ export function LocalDispatchCard({
     }
   }, [dispatch.id, dispatch.projectId, dispatch.status, dispatch.updatedAt, isRequester])
 
-  const openNativeWorktree = async () => {
+  const openLocalSession = () => {
     if (!localTarget || openingSession) {
       return
     }
-    setOpeningSession(true)
-    await revealDispatchWorktree(localTarget.worktreeId, () => setOpeningSession(false))
+    // A chat session has no terminal to mirror, so only it still opens its worktree.
+    if (localTarget.sessionId) {
+      setOpeningSession(true)
+      void revealDispatchWorktree(localTarget.worktreeId, () => setOpeningSession(false))
+      return
+    }
+    store.openLocalSessionPane({
+      dispatchId: dispatch.id,
+      projectId: dispatch.projectId,
+      worktreeId: localTarget.worktreeId,
+      worktreeName: localTarget.worktreeName,
+      agent: agentLabel
+    })
   }
 
   const statusText = localDispatchStatusText(dispatch, t)
@@ -223,9 +222,7 @@ export function LocalDispatchCard({
             size="sm"
             variant="outline"
             disabled={openingSession}
-            onClick={() => {
-              void openNativeWorktree()
-            }}
+            onClick={openLocalSession}
           >
             <ExternalLink className="size-3.5" />
             {t('projectAssistant.dispatchOpenLocalSession', 'Open local session')}
