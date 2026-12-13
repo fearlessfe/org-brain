@@ -9,7 +9,9 @@ import {
   supportsRoomChatQueue,
   type TurnMode
 } from '@orca-cloud/project-assistant-contract'
+import { AssistantComposerTextarea } from './AssistantComposerTextarea'
 import { AssistantLocalExecutionBar } from './AssistantLocalExecutionBar'
+import { callableRoomCliAgents, startsWithRoomCliDirective } from './assistant-agent-mention'
 import { pastedImageFiles } from './assistant-image-preparation'
 import { AssistantDraftImages, useAssistantDraftImages } from './AssistantMessageImages'
 import { Button } from '@/components/ui/button'
@@ -23,8 +25,8 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
+import { selectEligibleV2Host } from '@/store/project-assistant/assistant-local-dispatches'
 import { isActiveTurn, type AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 export function AssistantComposer({
@@ -93,6 +95,7 @@ export function AssistantComposer({
     state.session.value.kind === 'signed-in' &&
     state.selectedProject?.status === 'active'
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
+  const agentHost = canRunCli ? selectEligibleV2Host(state).selectedHost : null
   const submit = async (message = text) => {
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
     if (
@@ -239,7 +242,7 @@ export function AssistantComposer({
           void draftImages.addFiles(files)
         }}
       />
-      <div className="flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
+      <div className="relative flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -270,12 +273,12 @@ export function AssistantComposer({
               {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
             {canRunCli &&
-              (['codex', 'kimi', 'agy'] as const).map((agent) => (
+              callableRoomCliAgents(agentHost).map((agent) => (
                 <DropdownMenuItem
                   key={agent}
                   onSelect={() =>
                     setText((current) =>
-                      /^@(host|codex|kimi|agy)\b/i.test(current.trimStart())
+                      startsWithRoomCliDirective(current.trimStart())
                         ? `${current}\n@${agent} `
                         : `@${agent} ${current}`
                     )
@@ -301,16 +304,16 @@ export function AssistantComposer({
           </TooltipTrigger>
           <TooltipContent>{t('projectAssistant.attachImage', 'Attach image')}</TooltipContent>
         </Tooltip>
-        <Textarea
-          variant="composer"
+        <AssistantComposerTextarea
           id={id}
-          rows={1}
-          placeholder={t('projectAssistant.sendMessage', 'Send a message')}
-          required={images.length === 0}
-          maxLength={48000}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={setText}
           disabled={readOnly}
+          required={images.length === 0}
+          placeholder={t('projectAssistant.sendMessage', 'Send a message')}
+          mentionEnabled={canRunCli}
+          agents={callableRoomCliAgents(agentHost)}
+          hostLabel={agentHost?.label ?? null}
           onPaste={(event) => {
             const pasted = pastedImageFiles(event.clipboardData?.items)
             if (pasted.length > 0) {
@@ -318,12 +321,7 @@ export function AssistantComposer({
               void draftImages.addFiles(pasted)
             }
           }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              void submit()
-            }
-          }}
+          onEnter={() => void submit()}
         />
         <Tooltip>
           <TooltipTrigger asChild>

@@ -1,6 +1,8 @@
 import {
+  CapabilitiesSchema,
   ConversationSchema,
   MessageSchema,
+  OperationSchemas,
   ProjectSchema,
   type WorkspaceRepositoryItem
 } from '@orca-cloud/project-assistant-contract'
@@ -100,6 +102,69 @@ export const candidatesDialogOpen = defineFixture({
       (btn) => btn.textContent?.includes('Select & add') || btn.textContent?.includes('选择并添加')
     )
     addBtn?.click()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+})
+
+function buildAgentBridge() {
+  return {
+    ...buildDemoBridge(),
+    getCapabilities: async () =>
+      ok(
+        CapabilitiesSchema.parse({
+          contractVersion: 1,
+          capabilitiesVersion: 1,
+          model: {
+            kind: 'supported',
+            revision: 'pi-room-chat-v1:glm-5.4:images-v1:local-dispatch-v1:room-cli-v2'
+          },
+          memory: { kind: 'supported', revision: 'tencent-agent-memory-v1' },
+          semanticRecall: { kind: 'unsupported', reason: 'Recall is managed by the Proxy' },
+          multiUser: { kind: 'supported', revision: 'project-room-contributions-v1' }
+        })
+      ),
+    listExecutionHosts: async () =>
+      ok(
+        OperationSchemas.listExecutionHosts.output.parse({
+          hosts: [
+            {
+              id: 'a0000000-0000-4000-8000-000000000010',
+              label: 'Orca Desktop (fixture-mini)',
+              lastSeen: '2026-12-13T00:00:00Z',
+              capabilities: {
+                agents: ['codex', 'claude', 'kimi'],
+                checkedAt: '2026-12-13T00:00:00Z',
+                hostKind: 'desktop',
+                dispatchProtocolV2: true,
+                readyRepositoryIds: ['a0000000-0000-4000-8000-000000000001']
+              }
+            }
+          ]
+        })
+      )
+  }
+}
+
+export const agentMention = defineFixture({
+  width: 1180,
+  render: () => (
+    <div className="h-[680px] w-full border border-border">
+      <ProjectAssistantView bridge={buildAgentBridge()} />
+    </div>
+  ),
+  interact: async (frame) => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const textarea = frame.querySelector<HTMLTextAreaElement>('textarea[role=combobox]')
+    if (!textarea) {
+      throw new Error('composer textarea not rendered')
+    }
+    textarea.focus()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      textarea,
+      '@'
+    )
+    textarea.setSelectionRange(1, 1)
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
 })

@@ -40,8 +40,11 @@ const hostAction = z.discriminatedUnion('kind', [
     .extend({
       kind: z.literal('poll'),
       capabilities: HostCapabilitiesSchema.optional(),
-      roomAgents: z.array(RoomCliAgentSchema).max(3).optional(),
-      roomStageAgents: z.array(RoomCliAgentSchema).max(3).optional(),
+      roomAgents: z.array(RoomCliAgentSchema).max(RoomCliAgentSchema.options.length).optional(),
+      roomStageAgents: z
+        .array(RoomCliAgentSchema)
+        .max(RoomCliAgentSchema.options.length)
+        .optional(),
       activeRunIds: z.array(id).max(32).optional()
     })
     .strict(),

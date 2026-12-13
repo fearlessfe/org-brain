@@ -108,6 +108,8 @@ export async function runRoomCliStage(
         throw new Error(`CLI exited with ${String(code)}`)
       }
       answer = (await readCodexAnswer(output, 192000)).trim()
+    } else if (stage.agent !== 'kimi' && stage.agent !== 'agy') {
+      throw new Error(`${stage.agent} runs through a local dispatch, not a room CLI stage`)
     } else {
       await runProjectAcpTask(
         cwd,

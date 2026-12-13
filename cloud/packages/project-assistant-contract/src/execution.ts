@@ -66,7 +66,9 @@ export type ReworkStart = z.infer<typeof ReworkStartSchema>
 const id = z.string().uuid()
 export const LegacyExecutionAgents = ['codex', 'claude', 'kimi'] as const
 export const ExecutionAgentSchema = z.enum([...LegacyExecutionAgents, 'pi'])
-export const RoomCliAgentSchema = z.enum(['codex', 'kimi', 'agy'])
+// `agy` is the retired room-stage name; the rest are agents a local dispatch can run.
+export const RoomCliAgents = ['codex', 'kimi', 'claude', 'pi', 'agy'] as const
+export const RoomCliAgentSchema = z.enum(RoomCliAgents)
 export const HostCapabilitiesSchema = z
   .object({
     rework: z.literal(true).optional(),
@@ -223,12 +225,23 @@ export const RoomCliIntentSchema = z
   .strict()
 export type RoomCliIntent = z.infer<typeof RoomCliIntentSchema>
 
+const ROOM_CLI_AGENT_PATTERN = RoomCliAgents.join('|')
+const ROOM_CLI_DIRECTIVE = new RegExp(`^@(${ROOM_CLI_AGENT_PATTERN})\\b\\s*(.*)$`, 'i')
+const NATURAL_ROOM_CLI_REQUEST = new RegExp(
+  `^(?:请(?:帮我)?|帮我|我想)?(?:调用|使用|用|让)\\s*(?=(?:${ROOM_CLI_AGENT_PATTERN})\\b)|^(?:please\\s+)?(?:use|run)\\s+(?=(?:${ROOM_CLI_AGENT_PATTERN})\\b)`,
+  'i'
+)
+const NATURAL_ROOM_CLI_STAGE_SEPARATOR = new RegExp(
+  `[,，；;]\\s*(?:(?:然后|再|最后|then)\\s*)?(?:(?:调用|使用|用|让)\\s*)?(?=(?:${ROOM_CLI_AGENT_PATTERN})\\b)`,
+  'gi'
+)
+
 // Only an explicit invocation in the current user's message starts a CLI.
 export function parseRoomCliRequest(text: string) {
   const lines = text.trim().split(/\r?\n/)
   const host = /^@host\s+(.+)$/i.exec(lines[0] ?? '')
   if (host) lines.shift()
-  if (!/^@(codex|kimi|agy)\b/i.test(lines[0] ?? '')) return null
+  if (!ROOM_CLI_DIRECTIVE.test(lines[0] ?? '')) return null
   return parseStageLines(lines, host?.[1]?.trim())
 }
 
@@ -237,14 +250,9 @@ export function suggestRoomCliRequest(text: string) {
   const host = /^@host\s+(.+)$/i.exec(lines[0] ?? '')
   if (host) lines.shift()
   const message = lines.join('\n')
-  const natural =
-    /^(?:请(?:帮我)?|帮我|我想)?(?:调用|使用|用|让)\s*(?=(?:codex|kimi|agy)\b)|^(?:please\s+)?(?:use|run)\s+(?=(?:codex|kimi|agy)\b)/i
-  if (!natural.test(message)) return null
-  const directives = ('@' + message.replace(natural, ''))
-    .replace(
-      /[,，；;]\s*(?:(?:然后|再|最后|then)\s*)?(?:(?:调用|使用|用|让)\s*)?(?=(?:codex|kimi|agy)\b)/gi,
-      '\n@'
-    )
+  if (!NATURAL_ROOM_CLI_REQUEST.test(message)) return null
+  const directives = ('@' + message.replace(NATURAL_ROOM_CLI_REQUEST, ''))
+    .replace(NATURAL_ROOM_CLI_STAGE_SEPARATOR, '\n@')
     .split('\n')
   return parseStageLines(directives, host?.[1]?.trim())
 }
@@ -252,7 +260,7 @@ export function suggestRoomCliRequest(text: string) {
 function parseStageLines(directives: string[], host?: string) {
   const stages: z.infer<typeof RoomCliStagesSchema> = []
   for (const line of directives) {
-    const directive = /^@(codex|kimi|agy)\b\s*(.*)$/i.exec(line)
+    const directive = ROOM_CLI_DIRECTIVE.exec(line)
     if (directive) {
     stages.push({
       agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),

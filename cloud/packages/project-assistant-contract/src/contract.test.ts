@@ -13,7 +13,11 @@ import {
   ProjectInvitationSchema,
   ProjectMemberRoleSchema,
   ProjectSchema,
+  RoomCliAgents,
+  RoomCliIntentSchema,
+  parseRoomCliRequest,
   SubmitTurnSchema,
+  suggestRoomCliRequest,
   SseEventIdSchema,
   formatSseEventId,
   TurnEventSchema,
@@ -65,6 +69,32 @@ describe('project assistant wire boundary', () => {
         subject: id
       }).success
     ).toBe(false)
+  })
+  it('parses an @directive for every agent a local dispatch can run, and no other', () => {
+    for (const agent of RoomCliAgents) {
+      expect(parseRoomCliRequest(`@${agent} 分析登录超时`)).toEqual({
+        host: undefined,
+        stages: [{ agent, instruction: '分析登录超时' }]
+      })
+    }
+    expect(
+      RoomCliIntentSchema.parse({
+        ...parseRoomCliRequest('@host Orca Desktop (mini)\n@codex 分析原因\n补充说明\n@claude 按方案修改'),
+        version: 2
+      })
+    ).toEqual({
+      version: 2,
+      host: 'Orca Desktop (mini)',
+      stages: [
+        { agent: 'codex', instruction: '分析原因\n补充说明' },
+        { agent: 'claude', instruction: '按方案修改' }
+      ]
+    })
+    expect(suggestRoomCliRequest('请使用 claude 分析原因')).toEqual({
+      host: undefined,
+      stages: [{ agent: 'claude', instruction: '分析原因' }]
+    })
+    expect(parseRoomCliRequest('@gemini 分析原因')).toBeNull()
   })
   it('requires expected attempt and context versions for destructive or concurrent actions', () => {
     for (const operation of ['cancelTurn', 'retryTurn'] as const) {
