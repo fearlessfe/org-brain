@@ -5,7 +5,7 @@ import { AssistantComposerTextarea } from './AssistantComposerTextarea'
 type Agent = 'codex' | 'kimi' | 'claude'
 const agents: readonly Agent[] = ['codex', 'kimi', 'claude']
 
-function Draft({ callable, hostLabel }: { callable: readonly Agent[]; hostLabel: string | null }) {
+function Draft({ callable }: { callable: readonly Agent[] }) {
   const [value, setValue] = useState('')
   return (
     <div className="flex h-44 items-end p-3">
@@ -19,7 +19,6 @@ function Draft({ callable, hostLabel }: { callable: readonly Agent[]; hostLabel:
           placeholder="Send a message"
           mentionEnabled
           agents={callable}
-          hostLabel={hostLabel}
           onPaste={() => {}}
           onEnter={() => {}}
         />
@@ -45,7 +44,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
 
 export const agentList = defineFixture({
   width: 720,
-  render: () => <Draft callable={agents} hostLabel="Orca Desktop (mr-pengdeMac-Mini.local)" />,
+  render: () => <Draft callable={agents} />,
   interact: async (frame) => {
     typeInto(frame, '@')
     await settle()
@@ -54,7 +53,7 @@ export const agentList = defineFixture({
 
 export const agentListFiltered = defineFixture({
   width: 720,
-  render: () => <Draft callable={agents} hostLabel="Orca Desktop (mr-pengdeMac-Mini.local)" />,
+  render: () => <Draft callable={agents} />,
   interact: async (frame) => {
     typeInto(frame, '@c')
     await settle()
@@ -63,7 +62,7 @@ export const agentListFiltered = defineFixture({
 
 export const agentListNone = defineFixture({
   width: 720,
-  render: () => <Draft callable={[]} hostLabel={null} />,
+  render: () => <Draft callable={[]} />,
   interact: async (frame) => {
     typeInto(frame, '@')
     await settle()
@@ -72,7 +71,7 @@ export const agentListNone = defineFixture({
 
 export const agentPickedMidSentence = defineFixture({
   width: 720,
-  render: () => <Draft callable={agents} hostLabel="Orca Desktop (mr-pengdeMac-Mini.local)" />,
+  render: () => <Draft callable={agents} />,
   interact: async (frame) => {
     typeInto(frame, 'please fix the login page @')
     await settle()

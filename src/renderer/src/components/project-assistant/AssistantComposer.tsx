@@ -313,7 +313,6 @@ export function AssistantComposer({
           placeholder={t('projectAssistant.sendMessage', 'Send a message')}
           mentionEnabled={canRunCli}
           agents={callableRoomCliAgents(agentHost)}
-          hostLabel={agentHost?.label ?? null}
           onPaste={(event) => {
             const pasted = pastedImageFiles(event.clipboardData?.items)
             if (pasted.length > 0) {

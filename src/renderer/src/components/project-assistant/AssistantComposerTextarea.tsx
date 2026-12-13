@@ -25,8 +25,7 @@ export function AssistantComposerTextarea({
   onPaste,
   onEnter,
   mentionEnabled,
-  agents,
-  hostLabel
+  agents
 }: {
   id: string
   value: string
@@ -38,7 +37,6 @@ export function AssistantComposerTextarea({
   onEnter: () => void
   mentionEnabled: boolean
   agents: readonly RoomCliAgent[]
-  hostLabel: string | null
 }) {
   const t = useTranslate()
   const listId = `${id}-agents`
@@ -94,18 +92,11 @@ export function AssistantComposerTextarea({
           aria-label={t('projectAssistant.agentMentionHeadingNoHost', 'Local agents')}
           className="absolute inset-x-0 bottom-[calc(100%+6px)] z-50 overflow-hidden rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-floating"
         >
-          <div className="px-2 pt-1 pb-0.5 text-2xs text-muted-foreground">
-            {hostLabel
-              ? t('projectAssistant.agentMentionHeading', 'Local agents on {{host}}', {
-                  host: hostLabel
-                })
-              : t('projectAssistant.agentMentionHeadingNoHost', 'Local agents')}
-          </div>
           {matches.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">
               {t(
                 'projectAssistant.agentMentionNone',
-                'No local agent is available. Open Orca Desktop with a repository of this project ready.'
+                'No local agent is available. Open Orca Desktop with a repository of this project ready and an agent switched on.'
               )}
             </div>
           ) : (

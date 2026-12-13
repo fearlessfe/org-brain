@@ -1763,7 +1763,6 @@
     "projectAssistant.addRepository",
     "projectAssistant.agentAvailabilityUnknown",
     "projectAssistant.agentCheckTime",
-    "projectAssistant.agentMentionHeading",
     "projectAssistant.agentMentionHeadingNoHost",
     "projectAssistant.agentMentionNone",
     "projectAssistant.attachImage",
