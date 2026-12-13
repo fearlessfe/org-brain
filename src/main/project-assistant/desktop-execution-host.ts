@@ -1,4 +1,6 @@
 import path from 'node:path'
+import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
+import { isTuiAgentEnabled } from '../../shared/agent-launch/catalog/tui-agent-selection'
 import type { LocalDispatchNativeExecutor } from '../../shared/project-assistant-host'
 import type {
   DesktopExecutionHostStatus,
@@ -63,6 +65,7 @@ export function createDesktopExecutionHost(input: {
   getReadyRepositories(scope: WorkspaceProjectScope): Promise<ReadyWorkspaceRepository[]>
   localDispatchExecutor?: LocalDispatchNativeExecutor
   onRunRevoked?: (event: DesktopRunRevokedEvent) => void
+  getDisabledTuiAgents?(): readonly TuiAgent[] | null | undefined
 }): DesktopExecutionHost {
   const normalizedApiOrigin = normalizeApiOrigin(input.apiOrigin)
   const baseDirectory = path.join(input.userDataPath, 'project-assistant', input.serviceKey)
@@ -74,7 +77,10 @@ export function createDesktopExecutionHost(input: {
     apiOrigin: normalizedApiOrigin,
     serviceKey: input.serviceKey
   })
-  const getTools = createAgentProbeCache(60_000)
+  // A switched-off agent is neither offered nor run, the same as for terminal launches.
+  const getTools = createAgentProbeCache(60_000, (agent) =>
+    isTuiAgentEnabled(agent, input.getDisabledTuiAgents?.())
+  )
   const hostLabel = defaultDesktopHostLabel()
 
   let currentSession: PublicSession = { kind: 'signed-out' }

@@ -181,7 +181,8 @@ export function registerProjectAssistantDesktop(): void {
         localDispatchExecutor: createDesktopLocalDispatchExecutor(
           () => mainProcessState.core.runtime,
           `${configuration.apiUrl}${API_PREFIX}/execution-context/mcp`
-        )
+        ),
+        getDisabledTuiAgents: () => mainProcessState.store?.getSettings().disabledTuiAgents
       })
       executionHost = host
       setDesktopWorkspaceExecutionHostResolver((params) => host.resolvePairingHost(params))

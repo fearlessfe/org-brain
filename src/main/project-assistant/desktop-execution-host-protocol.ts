@@ -83,27 +83,32 @@ export function trackBoundedSet(set: Set<string>, id: string): void {
   set.add(id)
 }
 
-export function createAgentProbeCache(ttlMs: number): () => Promise<ProbedExecutionTools> {
+export function createAgentProbeCache(
+  ttlMs: number,
+  isAgentEnabled: (agent: ExecutionAgent) => boolean = () => true
+): () => Promise<ProbedExecutionTools> {
   let cached: { tools: ProbedExecutionTools; checkedAtMs: number } | null = null
   return async () => {
     const now = Date.now()
-    if (cached && now - cached.checkedAtMs < ttlMs) {
-      return cached.tools
+    if (!cached || now - cached.checkedAtMs >= ttlMs) {
+      const [detected, agy] = await Promise.all([
+        Promise.all(
+          LegacyExecutionAgents.map(async (agent) =>
+            (await resolveExecutableCommandAsync(agent).catch(() => null)) ? agent : null
+          )
+        ),
+        resolveExecutableCommandAsync('agy').catch(() => null)
+      ])
+      cached = {
+        tools: {
+          agents: detected.filter((agent): agent is ExecutionAgent => agent !== null),
+          agyInstalled: Boolean(agy)
+        },
+        checkedAtMs: now
+      }
     }
-    const [detected, agy] = await Promise.all([
-      Promise.all(
-        LegacyExecutionAgents.map(async (agent) =>
-          (await resolveExecutableCommandAsync(agent).catch(() => null)) ? agent : null
-        )
-      ),
-      resolveExecutableCommandAsync('agy').catch(() => null)
-    ])
-    const tools: ProbedExecutionTools = {
-      agents: detected.filter((agent): agent is ExecutionAgent => agent !== null),
-      agyInstalled: Boolean(agy)
-    }
-    cached = { tools, checkedAtMs: now }
-    return tools
+    // Read per call: the agent's switch in settings can change within the TTL.
+    return { ...cached.tools, agents: cached.tools.agents.filter(isAgentEnabled) }
   }
 }
 
