@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DeliverableSubmissionSchema } from './deliverables.js'
 import { GitRepositorySchema } from './execution.js'
 import {
   MessageIdSchema,
@@ -33,7 +34,14 @@ export const WorkActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('request-changes'), reason: note }).strict(),
   z.object({ kind: z.literal('create-task') }).strict(),
   z.object({ kind: z.literal('start') }).strict(),
-  z.object({ kind: z.literal('submit'), artifact: note, evidence: note }).strict(),
+  z
+    .object({
+      kind: z.literal('submit'),
+      artifact: note,
+      evidence: note,
+      deliverables: z.array(DeliverableSubmissionSchema).max(20).optional()
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('inspect'),

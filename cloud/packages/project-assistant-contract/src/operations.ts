@@ -6,6 +6,7 @@ import {
 } from './execution.js'
 import { ContributionReviewOperations } from './contribution-review.js'
 import { PlanWorkOperations } from './plan-work.js'
+import { ProjectDeliverableOperations } from './deliverables.js'
 import { z } from 'zod'
 import { ExecutionCheckoutSchema } from './execution.js'
 import { MemoryIndexStatusSchema } from './memory-status.js'
@@ -65,7 +66,8 @@ export const SubmitTurnSchema = z
   })
   .strict()
   .refine(
-    (input) => input.text.trim().length > 0 || (input.images !== undefined && input.images.length > 0),
+    (input) =>
+      input.text.trim().length > 0 || (input.images !== undefined && input.images.length > 0),
     'Message is empty'
   )
 export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSchema.optional() })
@@ -77,6 +79,7 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
 
 export const OperationSchemas = {
   ...PlanWorkOperations,
+  ...ProjectDeliverableOperations,
   ...ProjectExecutionOperations,
   ...LocalDispatchOperations,
   ...ContributionReviewOperations,

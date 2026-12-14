@@ -238,6 +238,20 @@ export function createProjectAssistantBridge(
     ),
     getPlanWork: op('getPlanWork', s.getPlanWork),
     updatePlanWork: op('updatePlanWork', s.updatePlanWork),
+    createProjectDeliverable: op('createProjectDeliverable', s.createProjectDeliverable),
+    createProjectDeliverableRevision: op(
+      'createProjectDeliverableRevision',
+      s.createProjectDeliverableRevision
+    ),
+    completeProjectDeliverableUpload: op(
+      'completeProjectDeliverableUpload',
+      s.completeProjectDeliverableUpload
+    ),
+    listProjectDeliverables: op('listProjectDeliverables', s.listProjectDeliverables),
+    getProjectDeliverablePreview: op(
+      'getProjectDeliverablePreview',
+      s.getProjectDeliverablePreview
+    ),
     getPlanVersion: op('getPlanVersion', s.getPlanVersion),
     getSnapshot: op('getSnapshot', s.getSnapshot),
     watchTurn: watch({

@@ -1,16 +1,20 @@
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
+import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
+import { SubmittedDeliverables } from './PlanDeliverables'
 import { AssistantSourceButton } from './AssistantContext'
 import { DeliverableText } from './PlanDeliverable'
 import { planWorkLabel } from './plan-work-labels'
 
 export function PlanWorkActivity({
   event,
-  store
+  store,
+  state
 }: {
   event: OperationOutput<'getPlanWork'>['events'][number]
   store: ProjectAssistantStore
+  state: AssistantState
 }) {
   const t = useTranslate()
   const intlLocale = useIntlLocale()
@@ -45,6 +49,9 @@ export function PlanWorkActivity({
           <p className="whitespace-pre-wrap break-words">
             <DeliverableText text={a.evidence} />
           </p>
+          {a.deliverables && (
+            <SubmittedDeliverables items={a.deliverables} state={state} store={store} />
+          )}
         </>
       )}
       {a.kind === 'inspect' && (

@@ -139,6 +139,23 @@ export async function persistPlanWorkAction(
       action.kind === 'start' ? input.contextVersion : null
     ]
   )
+  if (action.kind === 'submit') {
+    for (const [position, deliverable] of (action.deliverables ?? []).entries()) {
+      await client.query(
+        `INSERT INTO project_assistant.plan_work_submission_deliverables(
+          plan_id,submission_revision,deliverable_id,revision_id,position,role)
+         VALUES($1,$2,$3,$4,$5,$6)`,
+        [
+          planId,
+          next.revision,
+          deliverable.deliverableId,
+          deliverable.revisionId,
+          position,
+          deliverable.role
+        ]
+      )
+    }
+  }
   if (action.kind === 'approve' || (action.kind === 'inspect' && next.stage === 'accepted')) {
     await client.query(
       'INSERT INTO project_assistant.contribution_draft_jobs(plan_id,revision) VALUES($1,$2)',
@@ -157,7 +174,12 @@ export function createPlanWorkDomain(pool: Pool) {
         domainTransaction(pool, async (client) => {
           const input = parseCommand(schemas.getPlanWork.input, raw)
           const plan = await requirePlan({ client, identity, planId: input.planId, lock: 'shared' })
-          const project = await requireProject({ client, identity, projectId: plan.projectId, lock: 'shared' })
+          const project = await requireProject({
+            client,
+            identity,
+            projectId: plan.projectId,
+            lock: 'shared'
+          })
           const roles = await readPlanRoles(client, plan.id, project.owner)
           const state = await readPlanWorkState(client, plan.id)
           await requirePlanRoom(
@@ -166,7 +188,9 @@ export function createPlanWorkDomain(pool: Pool) {
             state.version || plan.currentVersion,
             identity.subject
           )
-          const delivery = input.includeDeliverySnapshot ? 'r.git_delivery' : "(r.git_delivery - 'snapshotSha')"
+          const delivery = input.includeDeliverySnapshot
+            ? 'r.git_delivery'
+            : "(r.git_delivery - 'snapshotSha')"
           const gitDelivery = input.includeDeliveryRepository
             ? `(${delivery} || jsonb_strip_nulls(jsonb_build_object('repositoryUrl',r.checkout->>'repositoryUrl')))`
             : delivery
@@ -250,6 +274,34 @@ export function createPlanWorkDomain(pool: Pool) {
             response: schemas.updatePlanWork.output,
             authorizeReplay: async () => {},
             execute: async () => {
+              if (action.kind === 'submit' && action.deliverables?.length) {
+                const ids = action.deliverables.map((item) => item.revisionId)
+                if (
+                  new Set(action.deliverables.map((item) => item.deliverableId)).size !==
+                  action.deliverables.length
+                ) {
+                  fail('invalid-input')
+                }
+                const available = await client.query(
+                  `SELECT d.id AS "deliverableId",r.id AS "revisionId"
+                   FROM project_assistant.project_deliverables d
+                   JOIN project_assistant.project_deliverable_revisions r
+                     ON r.deliverable_id=d.id AND r.status='ready'
+                   WHERE d.project_id=$1 AND (d.plan_id IS NULL OR d.plan_id=$2)
+                     AND r.id=ANY($3::uuid[])`,
+                  [project.id, planId, ids]
+                )
+                const valid = new Set(
+                  available.rows.map((item) => `${item.deliverableId}:${item.revisionId}`)
+                )
+                if (
+                  action.deliverables.some(
+                    (item) => !valid.has(`${item.deliverableId}:${item.revisionId}`)
+                  )
+                ) {
+                  fail('invalid-input')
+                }
+              }
               const state = await readPlanWorkState(client, planId)
               if (input.expectedRevision !== state.revision)
                 fail('version-conflict', state.revision)

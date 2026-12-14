@@ -98,10 +98,24 @@ async function previousInspection(client: PoolClient, task: Task) {
   if (submitted.kind !== 'submit' || inspected.kind !== 'inspect') return null
   const failed = inspected.checks.filter((check) => !check.passed)
   if (!failed.length) return null
+  const deliverables = submitted.deliverables?.length
+    ? (
+        await client.query(
+          `SELECT d.title,r.id AS "revisionId",r.revision,r.file_name AS "fileName",
+             r.media_type AS "mediaType",r.sha256,left(r.text_content,12000) AS "textExcerpt"
+           FROM project_assistant.plan_work_submission_deliverables s
+           JOIN project_assistant.project_deliverables d ON d.id=s.deliverable_id
+           JOIN project_assistant.project_deliverable_revisions r ON r.id=s.revision_id
+           WHERE s.plan_id=$1 AND s.submission_revision=$2 ORDER BY s.position`,
+          [task.plan.id, task.submission]
+        )
+      ).rows
+    : []
   return {
     submission: task.submission,
     artifact: submitted.artifact,
     evidence: submitted.evidence,
+    ...(deliverables.length ? { deliverables } : {}),
     failedChecks: failed.map((check) => ({
       criterion: check.criterion,
       note: check.note.slice(0, 1000)
@@ -256,7 +270,9 @@ export function createExecutionContext(options: { pool: Pool; issuer: string; me
             const rework = await previousInspection(client, task)
             return {
               ...(rework ? { rework } : {}),
-              ...(snapshot?.parent && { piParent: { runId: snapshot.parent, submission: snapshot.submission } }),
+              ...(snapshot?.parent && {
+                piParent: { runId: snapshot.parent, submission: snapshot.submission }
+              }),
               ...(Object.keys(checkout).length ? { checkout } : {}),
               taskId: task.task,
               attempt: task.revision,

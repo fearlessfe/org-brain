@@ -73,6 +73,7 @@ export type AssistantState = {
   plans: Resource<OperationOutput<'listPlans'>>
   planVersions: Resource<OperationOutput<'listPlanVersions'>>
   planWork: Resource<OperationOutput<'getPlanWork'> & { planId: PlanId }>
+  deliverables: Resource<OperationOutput<'listProjectDeliverables'> & { planId: PlanId }>
   contributionReview: Resource<
     OperationOutput<'getContributionReview'> & {
       planId: PlanId
@@ -119,6 +120,7 @@ export function projectScopedInitialState() {
     plans: { kind: 'idle' as const },
     planVersions: { kind: 'idle' as const },
     planWork: { kind: 'idle' as const },
+    deliverables: { kind: 'idle' as const },
     contributionReview: { kind: 'idle' as const },
     workEvidence: { kind: 'idle' as const },
     reviewMessages: { kind: 'idle' as const },

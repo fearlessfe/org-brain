@@ -7,6 +7,10 @@ import {
 export { isMultiMemberExecutionEnabled }
 import { loadIdentityConfig, type IdentityConfig } from './identity/supabase-identity.js'
 import {
+  loadDeliverableStorageConfig,
+  type DeliverableStorageConfig
+} from './deliverables/storage-config.js'
+import {
   loadCloudSecretConfiguration,
   type CloudSecretConfiguration
 } from './cloud-secrets/secret-configuration.js'
@@ -37,6 +41,7 @@ export type BackendConfig =
       databaseUrl: string
       identity: IdentityConfig
       secrets?: CloudSecretConfiguration
+      deliverableStorage?: DeliverableStorageConfig
     } & ReturnType<typeof loadRuntimeComponents>)
 
 function readDatabaseUrl(value: unknown, field: string): string {
@@ -54,9 +59,11 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
   ]
   const components = loadRuntimeComponents(env)
   const secrets = loadCloudSecretConfiguration(env)
+  const deliverableStorage = loadDeliverableStorageConfig(env)
   if (!fields.some((field) => env[field] !== undefined)) {
     if (
       secrets ||
+      deliverableStorage ||
       components.officialMemory ||
       [components.model, components.realtime].some((part) => part.kind === 'enabled')
     )
@@ -73,6 +80,7 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
     ),
     identity: loadIdentityConfig(env),
     ...(secrets ? { secrets } : {}),
+    ...(deliverableStorage ? { deliverableStorage } : {}),
     ...components
   }
 }

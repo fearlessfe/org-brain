@@ -1,3 +1,7 @@
+import { createProjectDeliverableDomain } from './deliverables/project-deliverables.js'
+import { createLocalDeliverableObjectStorage } from './deliverables/local-object-storage.js'
+import { createS3DeliverableObjectStorage } from './deliverables/s3-object-storage.js'
+import { createLocalDeliverableObjectRoutes } from './deliverables/local-object-routes.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createLocalDispatchMcpContext } from './project-domain/local-dispatch-mcp-context.js'
 import { createProjectExecution } from './project-domain/project-execution.js'
@@ -58,6 +62,12 @@ export function createProjectAssistantBackend(options: {
   publisherRequest?: typeof fetch
 }) {
   const { pool, config } = options
+  const deliverableStorage =
+    config.deliverableStorage?.kind === 'local'
+      ? createLocalDeliverableObjectStorage(config.deliverableStorage)
+      : config.deliverableStorage?.kind === 's3'
+        ? createS3DeliverableObjectStorage(config.deliverableStorage)
+        : undefined
   const secretConfiguration = config.secrets
   const requestServerName =
     secretConfiguration?.serverName ?? new URL(config.identity.issuer).hostname
@@ -284,6 +294,11 @@ export function createProjectAssistantBackend(options: {
         : undefined
   })
   return {
+    deliverables: createProjectDeliverableDomain(pool, deliverableStorage),
+    deliverableObjects:
+      config.deliverableStorage?.kind === 'local'
+        ? createLocalDeliverableObjectRoutes(config.deliverableStorage)
+        : undefined,
     execution: createProjectExecution({
       pool,
       issuer: config.identity.issuer,

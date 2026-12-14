@@ -271,5 +271,11 @@ export const migrations: readonly Migration[] = [
       new URL('./sql/043-local-dispatch-audit-immutable.sql', import.meta.url),
       'utf8'
     )
+  },
+  {
+    version: 44,
+    name: 'project-deliverables',
+    checksum: '8458a4608380710926e740c5b12a7b376f3813a8f66b912e5abe5f47a857e2b3',
+    sql: readFileSync(new URL('./sql/044-project-deliverables.sql', import.meta.url), 'utf8')
   }
 ]

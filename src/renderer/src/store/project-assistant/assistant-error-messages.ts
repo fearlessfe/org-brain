@@ -1,4 +1,6 @@
 export const assistantErrorMessages = {
+  deliverableUploadRejected: 'Storage rejected the upload',
+  deliverableUploadUnreachable: 'Upload could not reach storage',
   featureUnavailable: 'This feature is not available on the connected service yet.',
   invalidCliStages:
     'Use 1–8 CLI stages and give each stage an instruction of up to 12,000 characters.',

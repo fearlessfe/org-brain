@@ -45,6 +45,12 @@
 
 配置生效后，新提交的普通聊天按房间排队。Workspace Agent 和方案生成使用原有执行流程。停用前先排空已入队的 Pi 对话，保留房间存储供再次启用。
 
+## 项目成果物存储
+
+迁移 044 增加项目成果物、不可变版本和任务提交关联。生产使用 S3 兼容私有桶，并同时配置 `PROJECT_ASSISTANT_DELIVERABLE_S3_ENDPOINT`、`..._BUCKET`、`..._REGION`、`..._ACCESS_KEY_ID`、`..._SECRET_ACCESS_KEY`；临时凭证可另配 `..._SESSION_TOKEN`。桶必须允许桌面来源对签名 URL 执行 PUT/GET，并允许视频 Range 读取；凭据只进入服务端，公开访问保持关闭。
+
+本地开发可改配 `PROJECT_ASSISTANT_DELIVERABLE_LOCAL_ROOT`、`PROJECT_ASSISTANT_DELIVERABLE_PUBLIC_URL` 和至少 32 字符的 `PROJECT_ASSISTANT_DELIVERABLE_SIGNING_SECRET`。根目录是仅服务账号可读写的持久目录，公开 URL 必须指向同一业务服务。两套配置互斥；未配置时仍保留成果记录读取，但上传返回 `unsupported-capability`。前置代理不得对本地适配器的上传路径套用普通 JSON 请求的 body 上限。
+
 ## migration 私有配置
 
 migration 文件只能包含 `PROJECT_ASSISTANT_MIGRATION_DATABASE_URL`。服务启动不读取该变量，迁移入口没有 runtime URL 回退。角色拥有业务 schema 和迁移权限，凭据不得进入长期进程。

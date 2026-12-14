@@ -1,3 +1,4 @@
+import { createDeliverableRoutes } from './deliverables/routes.js'
 import { executionHostRoutes } from './http/execution-host.js'
 import { createContributionRoutes } from './http/contribution-routes.js'
 import { executionContextMcp } from './http/execution-context-mcp.js'
@@ -39,6 +40,7 @@ export function createApp(backend?: ProjectAssistantBackend) {
   )
   if (backend) {
     app.route('/', executionContextMcp(backend.executionContext))
+    if (backend.deliverableObjects) app.route('/', backend.deliverableObjects)
     app.route('/', executionContextMcp(backend.localDispatchContext, '/room-cli/mcp'))
     app.post(API_PREFIX + '/room-cli/start', async (c) => {
       c.header('Cache-Control', 'no-store')
@@ -50,6 +52,7 @@ export function createApp(backend?: ProjectAssistantBackend) {
       return c.json(result.value)
     })
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
+    app.route('/', createDeliverableRoutes({ domain: backend.deliverables, authBoundary }))
     if (backend.officialControl)
       app.route(
         '/',

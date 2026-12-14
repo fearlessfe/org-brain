@@ -3,6 +3,7 @@ import {
   type ConversationId,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
+import { createAssistantDeliverables } from './assistant-deliverables'
 import type { AssistantRuntime } from './assistant-runtime'
 import { projectScopedInitialState } from './assistant-state'
 import { createProjectSubscription } from './assistant-project-subscription'
@@ -144,6 +145,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     )
   }
   const work = createAssistantPlanWork(runtime)
+  const deliverables = createAssistantDeliverables(runtime)
   const teamWork = createAssistantTeamWork(runtime, work.loadPlanWork, () => {
     void members.loadRoomMembersIfReady()
   })
@@ -274,6 +276,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadPlans,
     loadPlanVersions,
     ...work,
+    ...deliverables,
     ...teamWork,
     ...members,
     ...localDispatches,

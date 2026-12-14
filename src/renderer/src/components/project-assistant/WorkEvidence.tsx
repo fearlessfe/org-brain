@@ -26,6 +26,7 @@ export function WorkEvidence({
           toggle()
           if (!open) {
             void store.loadWorkEvidence(planId, revision)
+            void store.loadDeliverables(planId)
           }
         }}
       >
@@ -41,7 +42,7 @@ export function WorkEvidence({
             value.revision === revision &&
             value.event && (
               <ol>
-                <PlanWorkActivity event={value.event} store={store} />
+                <PlanWorkActivity event={value.event} store={store} state={state} />
               </ol>
             )
           }

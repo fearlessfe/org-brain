@@ -230,6 +230,26 @@ export function createWorkspaceClient(input: {
     ),
     getPlanWork: operation('getPlanWork', OperationSchemas.getPlanWork),
     updatePlanWork: operation('updatePlanWork', OperationSchemas.updatePlanWork),
+    createProjectDeliverable: operation(
+      'createProjectDeliverable',
+      OperationSchemas.createProjectDeliverable
+    ),
+    createProjectDeliverableRevision: operation(
+      'createProjectDeliverableRevision',
+      OperationSchemas.createProjectDeliverableRevision
+    ),
+    completeProjectDeliverableUpload: operation(
+      'completeProjectDeliverableUpload',
+      OperationSchemas.completeProjectDeliverableUpload
+    ),
+    listProjectDeliverables: operation(
+      'listProjectDeliverables',
+      OperationSchemas.listProjectDeliverables
+    ),
+    getProjectDeliverablePreview: operation(
+      'getProjectDeliverablePreview',
+      OperationSchemas.getProjectDeliverablePreview
+    ),
     getPlanVersion: operation('getPlanVersion', OperationSchemas.getPlanVersion),
     getSnapshot: operation('getSnapshot', OperationSchemas.getSnapshot),
     watchTurn: createTurnWatcher(owner, http),

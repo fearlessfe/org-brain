@@ -3715,6 +3715,8 @@
   },
   "projectAssistant": {
     "conversationChanged": "The conversation changed.",
+    "deliverableUploadRejected": "Storage rejected the upload",
+    "deliverableUploadUnreachable": "Upload could not reach storage",
     "invalidCliStages": "Use 1–8 CLI stages and give each stage an instruction of up to 12,000 characters.",
     "planWork": {
       "accepted": "Accepted",

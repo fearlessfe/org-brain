@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import type {
   OperationOutput,
   PlanVersion,
-  WorkAction
+  WorkAction,
+  DeliverableSubmission
 } from '@orca-cloud/project-assistant-contract'
 import type { ConnectionCopyResult } from '@/store/project-assistant/connection-clipboard'
 import { ConnectionCopyFeedback } from './ConnectionCopyFeedback'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import { PlanDeliverables } from './PlanDeliverables'
 import { DeliveryInspectionDialog } from './DeliveryInspectionDialog'
 import { PublishedDeliverablePicker } from './PublishedDeliverablePicker'
 import { WorkTextField as Field, WorkChoice as Choice } from './PlanWorkFields'
@@ -35,6 +37,7 @@ export function AssistantPlanWork(props: Props) {
   useEffect(() => {
     void store.loadPlanWork()
     void store.loadReviews()
+    void store.loadDeliverables(version.planId)
   }, [store, version.planId, version.version, state.planSelection?.version])
   const work = state.planWork
   if (work.kind === 'error' && ['unsupported-capability', 'not-found'].includes(work.error.code)) {
@@ -65,6 +68,7 @@ function WorkForm({
   const [reason, setReason] = useState('')
   const [criteria, setCriteria] = useState('')
   const [artifact, setArtifact] = useState('')
+  const [deliverables, setDeliverables] = useState<DeliverableSubmission[]>([])
   const [evidence, setEvidence] = useState('')
   const [source, setSource] = useState('')
   const [dimension, setDimension] = useState<Review['dimension']>('risk')
@@ -213,6 +217,14 @@ function WorkForm({
               dismiss={() => setConnection(null)}
             />
           )}
+          <PlanDeliverables
+            planId={version.planId}
+            state={state}
+            store={store}
+            readOnly={readOnly}
+            selected={deliverables}
+            change={setDeliverables}
+          />
           <Field title={planWorkLabel('artifact')} value={artifact} set={setArtifact} />
           <PublishedDeliverablePicker value={artifact} change={setArtifact} disabled={disabled} />
           <Field title={planWorkLabel('evidence')} value={evidence} set={setEvidence} />
@@ -220,8 +232,16 @@ function WorkForm({
             size="sm"
             disabled={disabled || !artifact.trim() || !evidence.trim()}
             onClick={async () => {
-              if (await act({ kind: 'submit', artifact, evidence })) {
+              if (
+                await act({
+                  kind: 'submit',
+                  artifact,
+                  evidence,
+                  ...(deliverables.length ? { deliverables } : {})
+                })
+              ) {
                 setArtifact('')
+                setDeliverables([])
                 setEvidence('')
               }
             }}
@@ -324,7 +344,7 @@ function WorkForm({
       <h4>{planWorkLabel('history')}</h4>
       <ol>
         {data.events.map((event) => (
-          <PlanWorkActivity key={event.revision} event={event} store={store} />
+          <PlanWorkActivity key={event.revision} event={event} store={store} state={state} />
         ))}
       </ol>
       {data.nextBefore !== null && (

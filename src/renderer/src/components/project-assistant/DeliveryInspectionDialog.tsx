@@ -20,6 +20,7 @@ import { DialogCancel } from '@/components/ui/dialog-parts'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantError, AssistantResource } from './AssistantFeedback'
+import { SubmittedDeliverables } from './PlanDeliverables'
 import { DeliveryWorktreeReview } from './DeliveryWorktreeReview'
 import { DeliverableText } from './PlanDeliverable'
 import { WorkTextField } from './PlanWorkFields'
@@ -128,6 +129,20 @@ export function DeliveryInspectionDialog({
             <dd className="whitespace-pre-wrap break-words">
               <DeliverableText text={delivery.evidence} />
             </dd>
+            {delivery.deliverables && (
+              <>
+                <dt className="font-medium">
+                  {t('projectAssistant.deliverables', 'Deliverables')}
+                </dt>
+                <dd>
+                  <SubmittedDeliverables
+                    items={delivery.deliverables}
+                    state={state}
+                    store={store}
+                  />
+                </dd>
+              </>
+            )}
           </dl>
         ) : (
           <AssistantResource resource={state.workEvidence} retry={() => void loadDelivery()}>
