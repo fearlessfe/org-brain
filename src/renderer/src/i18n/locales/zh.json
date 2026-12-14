@@ -31618,6 +31618,8 @@
     "deliveryRevision": "方案 v{{version}} · 第 {{submission}} 号提交",
     "deliveryTooLong": "请缩短交付说明后再添加此交付物。",
     "deliveryUnavailable": "当前无法查看这次提交。",
+    "dispatchStageInputAccepted": "已下发到本地 Agent",
+    "dispatchStageTurnStarted": "本地 Agent 正在处理",
     "dispatchLocalSessionClose": "关闭本地会话",
     "dispatchLocalSessionEnded": "这个本地会话已结束。",
     "dispatchLocalSessionLoadFailed": "无法加载本地会话。",

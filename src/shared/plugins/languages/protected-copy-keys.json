@@ -1828,6 +1828,8 @@
     "projectAssistant.dispatchRedactedSummary",
     "projectAssistant.dispatchRetry",
     "projectAssistant.dispatchShareToRoom",
+    "projectAssistant.dispatchStageInputAccepted",
+    "projectAssistant.dispatchStageTurnStarted",
     "projectAssistant.dispatchStatusAwaitingApproval",
     "projectAssistant.dispatchStatusAwaitingConfirmation",
     "projectAssistant.dispatchStatusAwaitingInput",

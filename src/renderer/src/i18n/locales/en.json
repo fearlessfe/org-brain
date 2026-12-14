@@ -33984,6 +33984,8 @@
     "dispatchStatusQueued": "Queued",
     "dispatchStatusStarting": "Starting worktree…",
     "dispatchStatusRunning": "Running locally…",
+    "dispatchStageInputAccepted": "Task sent to local agent",
+    "dispatchStageTurnStarted": "Local agent is working",
     "dispatchStatusAwaitingApproval": "Awaiting local approval",
     "dispatchStatusAwaitingInput": "Awaiting input in local session",
     "dispatchStatusRecoveryPending": "Reconnecting local host…",

@@ -25,7 +25,10 @@ export function localDispatchStatusText(dispatch: LocalDispatchRecord, t: Transl
     case 'starting':
       return t('projectAssistant.dispatchStatusStarting', 'Starting worktree…')
     case 'running':
-      return dispatch.stageLabel || t('projectAssistant.dispatchStatusRunning', 'Running locally…')
+      return (
+        localDispatchStageText(dispatch.stageLabel, t) ??
+        t('projectAssistant.dispatchStatusRunning', 'Running locally…')
+      )
     case 'awaiting-approval':
       return t('projectAssistant.dispatchStatusAwaitingApproval', 'Awaiting local approval')
     case 'awaiting-input':
@@ -47,6 +50,20 @@ export function localDispatchStatusText(dispatch: LocalDispatchRecord, t: Transl
     case 'failed':
       return t('projectAssistant.dispatchStatusFailed', 'Failed')
   }
+}
+
+// Host stages are internal identifiers; only these two say whether the agent has begun.
+function localDispatchStageText(
+  stageLabel: string | null | undefined,
+  t: Translate
+): string | null {
+  if (stageLabel === 'input_accepted') {
+    return t('projectAssistant.dispatchStageInputAccepted', 'Task sent to local agent')
+  }
+  if (stageLabel === 'turn_started') {
+    return t('projectAssistant.dispatchStageTurnStarted', 'Local agent is working')
+  }
+  return null
 }
 
 export function localDispatchActionAvailability(

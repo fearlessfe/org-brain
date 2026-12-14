@@ -9040,6 +9040,8 @@
     "dispatchStatusQueued": "排队中",
     "dispatchStatusStarting": "正在准备 Worktree…",
     "dispatchStatusRunning": "正在本地运行…",
+    "dispatchStageInputAccepted": "已下发到本地 Agent",
+    "dispatchStageTurnStarted": "本地 Agent 正在处理",
     "dispatchStatusAwaitingApproval": "等待本地审批",
     "dispatchStatusAwaitingInput": "等待本地会话输入",
     "dispatchStatusRecoveryPending": "正在重连本地主机…",
