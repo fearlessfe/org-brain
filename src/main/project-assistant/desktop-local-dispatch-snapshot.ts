@@ -55,6 +55,34 @@ async function computeWorktreeDiffStats(
   }
 }
 
+/** A preview needs the worker's PTY id, not its durable handle: only the process that minted a handle can resolve it, while the PTY outlives it in the daemon. */
+function liveWorkerPtyId(
+  runtime: OrcaRuntimeService,
+  db: OrchestrationDb,
+  worker: WorkerDispatchRow
+): string | null {
+  const durable = worker.agent_terminal_handle
+  if (!durable) {
+    return null
+  }
+  try {
+    const bound = runtime.getTerminalPtyIdForHandle(durable)
+    if (bound !== null) {
+      return bound
+    }
+    const resource = db.getWorkerTerminalResourceByOwner(worker.dispatch_id)
+    const reminted = resource?.process_incarnation
+      ? runtime.resolveTerminalHandleByProcessIncarnation(
+          resource.process_incarnation,
+          resource.host_scope
+        )
+      : null
+    return reminted ? runtime.getTerminalPtyIdForHandle(reminted) : null
+  } catch {
+    return null
+  }
+}
+
 export async function projectNativeWorkerRow(
   runtime: OrcaRuntimeService,
   db: OrchestrationDb,
@@ -139,7 +167,7 @@ export async function projectNativeWorkerRow(
     runId: dispatchCtx?.run_id ?? '',
     worktreeId: worker.worktree_id,
     sessionId: dispatchCtx?.assignee_orca_session_id ?? null,
-    ptyId: worker.agent_terminal_handle,
+    ptyId: liveWorkerPtyId(runtime, db, worker),
     phase,
     stageLabel: worker.stage || null,
     summaryText: task?.result ?? null,
