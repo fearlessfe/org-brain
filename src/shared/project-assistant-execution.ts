@@ -8,8 +8,17 @@ export async function listExecutionHosts(bridge: ProjectAssistantBridge, project
     projectId,
     includeCapabilities: true,
     includeRework: true,
-    includeProtocolCapabilities: true
+    includeProtocolCapabilities: true,
+    includeVerification: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.listExecutionHosts({
+      projectId,
+      includeCapabilities: true,
+      includeRework: true,
+      includeProtocolCapabilities: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.listExecutionHosts({
       projectId,
@@ -29,8 +38,16 @@ export async function getPlanExecution(bridge: ProjectAssistantBridge, planId: P
   let result = await bridge.getPlanExecution({
     planId,
     includeCheckout: true,
-    includeRevocation: true
+    includeRevocation: true,
+    includeVerification: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.getPlanExecution({
+      planId,
+      includeCheckout: true,
+      includeRevocation: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.getPlanExecution({ planId, includeCheckout: true })
   }

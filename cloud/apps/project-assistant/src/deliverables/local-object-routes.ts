@@ -6,6 +6,7 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 import { verifyLocalDeliverableObjectToken } from './local-object-token.js'
 import {
   localDeliverableObjectPath,
@@ -19,6 +20,15 @@ export function createLocalDeliverableObjectRoutes(
   const app = new Hono()
   const route = `${API_PREFIX}/deliverable-objects/:reference`
 
+  // Only signed object URLs are cross-origin. These requests carry no session credentials.
+  app.use(
+    route,
+    cors({
+      origin: '*',
+      allowMethods: ['PUT', 'GET', 'HEAD'],
+      allowHeaders: ['Content-Type', 'Range']
+    })
+  )
   app.put(route, async (c) => {
     const objectKey = parseLocalDeliverableObjectReference(c.req.param('reference'))
     const grant =

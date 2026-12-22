@@ -277,5 +277,11 @@ export const migrations: readonly Migration[] = [
     name: 'project-deliverables',
     checksum: '8458a4608380710926e740c5b12a7b376f3813a8f66b912e5abe5f47a857e2b3',
     sql: readFileSync(new URL('./sql/044-project-deliverables.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 45,
+    name: 'plan-agent-verification',
+    checksum: '3402e02da1a28a346937a0d1b4161b0e5988d3acf945de762c78e0445d9a4628',
+    sql: readFileSync(new URL('./sql/045-plan-agent-verification.sql', import.meta.url), 'utf8')
   }
 ]

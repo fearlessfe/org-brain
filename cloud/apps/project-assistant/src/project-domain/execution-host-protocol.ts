@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import {
+  VerificationAgentSchema,
+  AgentVerificationSchema,
   ExecutionAgentSchema,
   GitDeliverySchema,
   HostCapabilitiesSchema,
@@ -40,6 +42,7 @@ const hostAction = z.discriminatedUnion('kind', [
     .extend({
       kind: z.literal('poll'),
       capabilities: HostCapabilitiesSchema.optional(),
+      supportsVerification: z.literal(true).optional(),
       roomAgents: z.array(RoomCliAgentSchema).max(RoomCliAgentSchema.options.length).optional(),
       roomStageAgents: z
         .array(RoomCliAgentSchema)
@@ -55,6 +58,7 @@ const hostAction = z.discriminatedUnion('kind', [
     .extend({
       kind: z.literal('complete'),
       gitDelivery: GitDeliverySchema.optional(),
+      verification: AgentVerificationSchema.optional(),
       runId: id,
       artifact: z.string().trim().min(1).max(4000),
       evidence: z.string().trim().min(1).max(4000)
@@ -69,6 +73,7 @@ const runRow = z.object({
   plan_id: PlanIdSchema,
   attempt: z.number(),
   agent: ExecutionAgentSchema,
+  verifier: VerificationAgentSchema.nullable(),
   actor: id,
   phase: z.string(),
   context_digest: z.string().nullable(),
@@ -208,9 +213,19 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
       room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END,
       room_stage_agents=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN $5::text[] ELSE room_stage_agents END,
+      supports_verification=COALESCE($6::boolean,supports_verification),
       capabilities=CASE WHEN $3 AND $4::jsonb IS NOT NULL THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
-          [digest, workerId, isPollLike, reportedCapabilities, reportedRoomAgents]
+          [
+            digest,
+            workerId,
+            isPollLike,
+            reportedCapabilities,
+            reportedRoomAgents,
+            v1Parsed?.success && v1Parsed.data.kind === 'poll'
+              ? !!v1Parsed.data.supportsVerification
+              : null
+          ]
         )
         if (!bind.rowCount) fail('not-found')
         if (v2Parsed?.success) {
@@ -249,6 +264,10 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           }
           const r = runRow.parse(rows.rows[0])
           if (
+            (r.verifier &&
+              (!action.supportsVerification ||
+                !action.capabilities?.agents.includes(r.agent) ||
+                !action.capabilities.agents.includes(r.verifier))) ||
             (r.rework_start && !action.capabilities?.rework) ||
             (r.agent === 'pi' && !action.capabilities?.agents.includes('pi'))
           ) {
@@ -290,6 +309,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             job: {
               runId: r.id,
               agent: r.agent,
+              ...(r.verifier && { verifier: r.verifier }),
               contextToken,
               supportsGitDelivery: true,
               supportsDeliverySnapshot: true,
@@ -313,6 +333,14 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           fail('room-access-revoked')
         const actor = IdentitySchema.parse({ ...hostOwner, subject: r.actor })
         const { project, plan } = await executionAccess(client, actor, r.plan_id, true)
+        if (action.kind === 'complete') {
+          if ((action.verification?.agent ?? null) !== r.verifier) fail('invalid-input')
+          if (action.verification) {
+            const evidence = `[${r.agent}] ${action.evidence}\n\n[${action.verification.agent}] ${action.verification.findings}`
+            if (evidence.length > 4000) fail('invalid-input')
+            action.evidence = evidence
+          }
+        }
         if (r.phase === 'failed' || r.phase === 'submitted') {
           if (
             (action.kind === 'complete' &&

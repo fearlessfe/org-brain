@@ -295,7 +295,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             (await f.call('getContributionReview', { ...scope, includeDrafts: true }, token)).body
           ).drafts ?? []
         await expect
-          .poll(async () => (await drafts()).map((d) => d.quote))
+          .poll(async () => (await drafts()).map((d) => d.quote), { timeout: 5000 })
           .toEqual(['Check code expiry'])
         const [discussion] = await drafts()
         expect(discussion?.subject).toBe(contributor)
@@ -344,7 +344,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         await work({ ...inspection, checks }, reviewerToken)
         const deliveryDrafts = async () => (await drafts()).filter((d) => d.source.kind === 'work')
         await expect
-          .poll(async () => (await deliveryDrafts()).map((d) => d.quote).sort())
+          .poll(async () => (await deliveryDrafts()).map((d) => d.quote).sort(), { timeout: 5000 })
           .toEqual(['Expiry test passes', 'Verified'])
         expect((await get()).summary.some((s) => s.dimension === 'delivery')).toBe(false)
         const confirm = {

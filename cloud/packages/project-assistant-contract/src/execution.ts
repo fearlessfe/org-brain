@@ -64,6 +64,13 @@ export const ReworkStartSchema = z.discriminatedUnion('kind', [
 export type ReworkStart = z.infer<typeof ReworkStartSchema>
 
 const id = z.string().uuid()
+export const VerificationAgentSchema = z.enum(['codex', 'claude'])
+export const AgentVerificationSchema = z
+  .object({
+    agent: VerificationAgentSchema,
+    findings: z.string().trim().min(1).max(1800)
+  })
+  .strict()
 export const LegacyExecutionAgents = ['codex', 'claude', 'kimi'] as const
 export const ExecutionAgentSchema = z.enum([...LegacyExecutionAgents, 'pi'])
 // `agy` is the retired room-stage name; the rest are agents a local dispatch can run.
@@ -83,6 +90,7 @@ const host = z
   .object({
     id,
     label: z.string(),
+    supportsVerification: z.boolean().optional(),
     lastSeen: TimestampSchema.nullable(),
     capabilities: HostCapabilitiesSchema.nullable().optional(),
     roomStageAgents: z
@@ -98,13 +106,20 @@ const run = z
     attempt: VersionSchema.min(1),
     hostId: id,
     agent: ExecutionAgentSchema,
+    verifier: VerificationAgentSchema.optional(),
     phase: z.enum(['queued', 'claimed', 'running', 'submitted', 'failed']),
     verdict: z.enum(['live', 'unverifiable', 'exited']),
     artifact: z.string().nullable(),
     evidence: z.string().nullable(),
     revocation: z
       .object({
-        code: z.enum(['forbidden', 'host-revoked', 'room-access-revoked', 'project-archived', 'run-revoked']),
+        code: z.enum([
+          'forbidden',
+          'host-revoked',
+          'room-access-revoked',
+          'project-archived',
+          'run-revoked'
+        ]),
         stopConfirmed: z.boolean()
       })
       .strict()
@@ -136,6 +151,7 @@ export const ProjectExecutionOperations = {
         workerIds: z.array(id).max(1024).optional(),
         includeCapabilities: z.literal(true).optional(),
         includeRework: z.literal(true).optional(),
+        includeVerification: z.literal(true).optional(),
         includeProtocolCapabilities: z.literal(true).optional()
       })
       .strict(),
@@ -152,6 +168,7 @@ export const ProjectExecutionOperations = {
         replaceRunId: id.optional(),
         hostId: id,
         agent: ExecutionAgentSchema,
+        verifier: VerificationAgentSchema.optional(),
         requestId: RequestIdSchema
       })
       .strict(),
@@ -173,6 +190,7 @@ export const ProjectExecutionOperations = {
       .object({
         planId: PlanIdSchema,
         includeCheckout: z.literal(true).optional(),
+        includeVerification: z.literal(true).optional(),
         includeRevocation: z.literal(true).optional()
       })
       .strict(),
@@ -262,10 +280,10 @@ function parseStageLines(directives: string[], host?: string) {
   for (const line of directives) {
     const directive = ROOM_CLI_DIRECTIVE.exec(line)
     if (directive) {
-    stages.push({
-      agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),
-      instruction: directive[2] ?? ''
-    })
+      stages.push({
+        agent: RoomCliAgentSchema.parse(directive[1]?.toLowerCase()),
+        instruction: directive[2] ?? ''
+      })
     } else {
       const previous = stages.at(-1)
       if (!previous) return null

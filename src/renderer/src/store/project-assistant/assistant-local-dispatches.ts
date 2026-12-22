@@ -1,5 +1,7 @@
 import {
   supportsLocalDispatch,
+  RoomCliIntentSchema,
+  type parseRoomCliRequest,
   type LocalDispatchRecord,
   type LocalExecutionGrant,
   type OperationInput
@@ -7,6 +9,14 @@ import {
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type { AssistantRuntime } from './assistant-runtime'
 import { connectionError, type LocalExecutionComposerConfig } from './assistant-state'
+
+export function resolveRoomIntent(
+  request: NonNullable<ReturnType<typeof parseRoomCliRequest>>,
+  state: ReturnType<AssistantRuntime['get']>
+) {
+  const hostId = request.host ? undefined : selectEligibleV2Host(state).selectedHost?.id
+  return RoomCliIntentSchema.safeParse({ ...request, version: 2, ...(hostId && { hostId }) })
+}
 
 export function resolveSubmitLocalExecutionGrant(
   input: OperationInput<'submitTurn'>,

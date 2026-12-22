@@ -40,6 +40,26 @@ export function planWorkIpcOperations(
       client.bridge.setPlanCheckout(parseInput(OperationSchemas.setPlanCheckout.input, raw)),
     getPlanExecution: (raw) =>
       client.bridge.getPlanExecution(parseInput(OperationSchemas.getPlanExecution.input, raw)),
+    createProjectDeliverable: (raw) =>
+      client.bridge.createProjectDeliverable(
+        parseInput(OperationSchemas.createProjectDeliverable.input, raw)
+      ),
+    createProjectDeliverableRevision: (raw) =>
+      client.bridge.createProjectDeliverableRevision(
+        parseInput(OperationSchemas.createProjectDeliverableRevision.input, raw)
+      ),
+    completeProjectDeliverableUpload: (raw) =>
+      client.bridge.completeProjectDeliverableUpload(
+        parseInput(OperationSchemas.completeProjectDeliverableUpload.input, raw)
+      ),
+    listProjectDeliverables: (raw) =>
+      client.bridge.listProjectDeliverables(
+        parseInput(OperationSchemas.listProjectDeliverables.input, raw)
+      ),
+    getProjectDeliverablePreview: (raw) =>
+      client.bridge.getProjectDeliverablePreview(
+        parseInput(OperationSchemas.getProjectDeliverablePreview.input, raw)
+      ),
     getPlanWork: (raw) =>
       client.bridge.getPlanWork(parseInput(OperationSchemas.getPlanWork.input, raw)),
     updatePlanWork: (raw) =>

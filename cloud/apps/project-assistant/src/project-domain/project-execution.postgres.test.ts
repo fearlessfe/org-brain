@@ -103,9 +103,9 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           hostId: host.hostId,
           agent: 'codex'
         }
-        expect(
-          (await f.call('dispatchPlanExecution', { ...dispatch, agent: 'pi' })).status
-        ).toBe(501)
+        expect((await f.call('dispatchPlanExecution', { ...dispatch, agent: 'pi' })).status).toBe(
+          501
+        )
         const [first, again] = await Promise.all([
           f.call('dispatchPlanExecution', dispatch),
           f.call('dispatchPlanExecution', dispatch)
@@ -117,7 +117,10 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const hostCall = (body: Record<string, unknown>, connection = host) =>
           fetch(f.base + connection.endpoint, {
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + connection.token, 'Content-Type': 'application/json' },
+            headers: {
+              Authorization: 'Bearer ' + connection.token,
+              'Content-Type': 'application/json'
+            },
             body: JSON.stringify({ workerId, ...body })
           })
         const a = await (await hostCall({ kind: 'poll' })).json()
@@ -142,7 +145,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const dispatched = JSON.parse((await firstContext.json()).result.content[0].text)
         expect(dispatched).not.toHaveProperty('checkout')
         const manual = OperationSchemas.connectExecutionAgent.output.parse(
-          (await f.call('connectExecutionAgent', { planId: plan.id, expectedRevision: revision })).body
+          (await f.call('connectExecutionAgent', { planId: plan.id, expectedRevision: revision }))
+            .body
         )
         const manualContext = await (await ctx(manual.token)).json()
         expect(JSON.parse(manualContext.result.content[0].text)).not.toHaveProperty('checkout')
@@ -203,9 +207,13 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           legacy.events.find((event) => event.revision === legacy.submission)?.gitDelivery
         ).not.toHaveProperty('snapshotSha')
         const rich = OperationSchemas.getPlanWork.output.parse(
-          (await f.call('getPlanWork', {
-            planId: plan.id, includeGitDelivery: true, includeDeliverySnapshot: true
-          })).body
+          (
+            await f.call('getPlanWork', {
+              planId: plan.id,
+              includeGitDelivery: true,
+              includeDeliverySnapshot: true
+            })
+          ).body
         )
         expect(
           rich.events.find((event) => event.revision === rich.submission)?.gitDelivery
@@ -400,7 +408,8 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(
           (await f.call('dispatchPlanExecution', { ...reassign, requestId: randomUUID() })).status
         ).toBe(409)
-        expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(409)
+        expect((await hostCall({ ...result, runId: oldJob.runId })).status).toBe(404)
+        expect((await hostCall({ ...result, runId: oldJob.runId }, executorHost)).status).toBe(409)
         const newRun = OperationSchemas.dispatchPlanExecution.output.parse(reassigned.body)
         expect((await (await hostCall({ kind: 'poll', capabilities })).json()).job.runId).toBe(
           newRun.runId
@@ -479,8 +488,12 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           resumedJob.runId
         )
         expect(
-          (await f.call('revokeExecutionHost', { projectId: project.id, hostId: replacementHost.hostId }))
-            .status
+          (
+            await f.call('revokeExecutionHost', {
+              projectId: project.id,
+              hostId: replacementHost.hostId
+            })
+          ).status
         ).toBe(200)
         expect(await (await hostCall({ kind: 'poll' }, replacementHost)).json()).toMatchObject({
           error: { code: 'host-revoked' }
@@ -493,6 +506,51 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             { runId: resumedJob.runId, phase: 'failed', verdict: 'unverifiable' },
             { runId: queued.runId, phase: 'failed', verdict: 'unverifiable' }
           ]
+        })
+        const pairPoll = {
+          kind: 'poll',
+          supportsVerification: true,
+          capabilities: { ...capabilities, agents: ['codex', 'claude'] }
+        }
+        const previouslyQueued = (await (await hostCall(pairPoll)).json()).job
+        await hostCall({
+          kind: 'fail',
+          runId: previouslyQueued.runId,
+          evidence: 'Switch to paired agents'
+        })
+        const team = {
+          ...dispatch,
+          planId: another.id,
+          requestId: randomUUID(),
+          expectedRevision: actions.length,
+          verifier: 'claude'
+        }
+        expect((await f.call('dispatchPlanExecution', team)).status).toBe(200)
+        const { job } = await (await hostCall(pairPoll)).json()
+        expect(job).toMatchObject({ agent: 'codex', verifier: 'claude' })
+        const delivery = {
+          kind: 'complete',
+          runId: job.runId,
+          artifact: 'report.md',
+          evidence: 'Implemented'
+        }
+        expect((await hostCall(delivery)).status).toBe(400)
+        const signedOff = {
+          ...delivery,
+          verification: { agent: 'claude', findings: 'Read report' }
+        }
+        expect((await hostCall(signedOff)).status).toBe(200)
+        expect((await hostCall(signedOff)).status).toBe(200)
+        expect(
+          (await f.call('getPlanExecution', { planId: another.id, includeVerification: true })).body
+        ).toMatchObject({
+          runs: expect.arrayContaining([
+            expect.objectContaining({
+              verifier: 'claude',
+              phase: 'submitted',
+              evidence: '[codex] Implemented\n\n[claude] Read report'
+            })
+          ])
         })
       } finally {
         await f.close()

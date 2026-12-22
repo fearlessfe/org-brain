@@ -58,6 +58,7 @@ export function PlanDispatchDialog({
   const [open, setOpen] = useState(false)
   const [hostId, setHostId] = useState('')
   const [agent, setAgent] = useState<Agent>()
+  const [verifier, setVerifier] = useState<Run['verifier']>()
   const [checkout, setCheckout] = useState<ExecutionCheckout>({})
   const [start, setStart] = useState<'' | 'fresh' | 'worktree' | 'commit'>('fresh')
   const previous = configuration?.previous
@@ -81,6 +82,14 @@ export function PlanDispatchDialog({
     start === 'worktree' && canResume ? available.find((item) => item === previousAgent) : undefined
   const selectedAgent =
     agent === undefined ? (defaultAgent ?? available[0]) : available.find((item) => item === agent)
+  const verifiers =
+    host?.supportsVerification && selectedAgent && selectedAgent !== 'pi'
+      ? available.filter(
+          (item): item is 'codex' | 'claude' =>
+            (item === 'codex' || item === 'claude') && item !== selectedAgent
+        )
+      : []
+  const missingVerifier = verifier !== undefined && !verifiers.includes(verifier)
   const busy = state.pending !== null
   const replaceable =
     hosts.canReassign && (run?.phase === 'queued' || run?.verdict === 'unverifiable')
@@ -115,6 +124,7 @@ export function PlanDispatchDialog({
           setCheckout(configuration?.effective ?? {})
           setStart(previousHost ? 'worktree' : previous && !run ? '' : 'fresh')
           setAgent(undefined)
+          setVerifier(undefined)
           store.clearError()
           void store.loadExecutionHosts()
         }
@@ -170,6 +180,7 @@ export function PlanDispatchDialog({
               )
             }
             setAgent(undefined)
+            setVerifier(undefined)
           }}
         />
         <WorkChoice
@@ -177,8 +188,41 @@ export function PlanDispatchDialog({
           value={selectedAgent ?? ''}
           disabled={busy || !host || available.length === 0}
           options={available.map((value) => ({ value, label: executionAgentNames[value] }))}
-          change={(value) => setAgent(available.find((item) => item === value))}
+          change={(value) => {
+            setAgent(available.find((item) => item === value))
+            setVerifier(undefined)
+          }}
         />
+        {(verifiers.length > 0 || missingVerifier) && (
+          <div className="space-y-1">
+            <WorkChoice
+              title={t('projectAssistant.verificationAgent', 'Verification agent')}
+              value={verifier ?? 'none'}
+              disabled={busy}
+              options={[
+                {
+                  value: 'none',
+                  label: t('projectAssistant.noVerificationAgent', 'No second agent')
+                },
+                ...verifiers.map((value) => ({ value, label: executionAgentNames[value] }))
+              ]}
+              change={(value) => setVerifier(verifiers.find((item) => item === value))}
+            />
+            {verifier && (
+              <p className="text-xs text-muted-foreground">
+                {missingVerifier
+                  ? t(
+                      'projectAssistant.verifierUnavailable',
+                      'Choose an available verification agent.'
+                    )
+                  : t(
+                      'projectAssistant.verificationHint',
+                      'After execution, this agent checks the files against the acceptance criteria. The assigned person makes the final decision.'
+                    )}
+              </p>
+            )}
+          </div>
+        )}
         {configuration && (
           <>
             {previous && !run && (
@@ -290,6 +334,7 @@ export function PlanDispatchDialog({
           <Button
             disabled={
               busy ||
+              missingVerifier ||
               !eligibleStart ||
               (start === 'fresh' && !ExecutionCheckoutSchema.safeParse(checkout).success) ||
               !host ||
@@ -297,7 +342,7 @@ export function PlanDispatchDialog({
               (!!run && !replaceable)
             }
             onClick={async () => {
-              if (!host || !selectedAgent || !start || !eligibleStart) {
+              if (!host || !selectedAgent || !start || !eligibleStart || missingVerifier) {
                 return
               }
               if (
@@ -306,6 +351,7 @@ export function PlanDispatchDialog({
                   expectedRevision: revision,
                   hostId: host.id,
                   agent: selectedAgent,
+                  ...(verifier && { verifier }),
                   ...(configuration && {
                     start,
                     ...(start === 'fresh' ? { checkout } : { previousRunId: previous?.runId })

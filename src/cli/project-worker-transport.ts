@@ -216,7 +216,7 @@ export function buildWorkerPollBody(
   const reportActive = state.includeProtocolCapabilities && state.capabilities
   return {
     kind: 'poll' as const,
-    ...(reportActive && { activeRunIds: activeRunIds.slice(0, 32) }),
+    ...(reportActive && { supportsVerification: true, activeRunIds: activeRunIds.slice(0, 32) }),
     ...(state.advertiseRoom &&
       state.capabilities && {
         roomStageAgents: [

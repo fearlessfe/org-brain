@@ -244,11 +244,13 @@ export function createLocalDispatchHostController(input: {
         const readyIds = cycleInput.readyRepositories
           .filter((r) => Boolean(r.localRepoId))
           .map((r) => r.cloudRepositoryId)
+        // CLI plan tasks can also run in the paired folder without a mapped repository.
+        const canRunPlans = hostKind === 'cli' || readyIds.length > 0
         const pollRes = await input.protocol.pollDispatches({
           capabilities: {
-            agents: readyIds.length > 0 ? cycleInput.agents : [],
+            agents: canRunPlans ? cycleInput.agents : [],
             checkedAt: new Date(nowFn()).toISOString(),
-            ...(readyIds.length > 0 ? { rework: true } : {}),
+            ...(canRunPlans ? { rework: true } : {}),
             hostKind,
             dispatchProtocolV2: true,
             readyRepositoryIds: readyIds.slice(0, 100)

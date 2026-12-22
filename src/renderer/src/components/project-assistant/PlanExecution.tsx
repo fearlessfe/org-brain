@@ -143,7 +143,8 @@ export function PlanExecution({ state, store, version, work, canDispatch, active
               {page.runs.map((run) => (
                 <li className="space-y-1 border-t border-border pt-2" key={run.runId}>
                   <p>
-                    {executionAgentNames[run.agent]} ·{' '}
+                    {executionAgentNames[run.agent]}
+                    {run.verifier && ` → ${executionAgentNames[run.verifier]}`} ·{' '}
                     {hosts.kind === 'ready'
                       ? (hosts.value.hosts.find((h) => h.id === run.hostId)?.label ?? run.hostId)
                       : run.hostId}{' '}

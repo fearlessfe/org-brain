@@ -256,7 +256,9 @@ export function buildPollBody(input: {
     workerId: input.workerId,
     kind: 'poll',
     ...(input.protocolTier < 2 && roomStageAgents ? { roomStageAgents } : {}),
-    ...(input.protocolTier === 0 ? { activeRunIds: (input.activeRunIds ?? []).slice(0, 32) } : {}),
+    ...(input.protocolTier === 0
+      ? { supportsVerification: true, activeRunIds: (input.activeRunIds ?? []).slice(0, 32) }
+      : {}),
     capabilities
   }
 }

@@ -95,7 +95,7 @@ export function createProjectExecution(options: {
             : ', capabilities'
           : ''
         const result = await client.query(
-          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${capabilitiesSelect}${stageSelect}
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeVerification ? ',supports_verification AS "supportsVerification"' : ''}${capabilitiesSelect}${stageSelect}
         FROM project_assistant.execution_hosts WHERE project_id=$1 AND subject=$2 AND NOT revoked AND expires_at>clock_timestamp() AND ($3::uuid[] IS NULL OR (worker_id=ANY($3) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
           [input.projectId, identity.subject, input.workerIds ?? null]
         )
@@ -145,6 +145,8 @@ export function createProjectExecution(options: {
             const work = await activeAttempt(client, input.planId)
             if (!work || work.revision !== input.expectedRevision)
               fail('version-conflict', work?.revision)
+            if (input.verifier && (input.verifier === input.agent || input.agent === 'pi'))
+              fail('invalid-input')
             const host = await client.query<{
               subject: string
               revoked: boolean
@@ -153,11 +155,12 @@ export function createProjectExecution(options: {
               rework: boolean
             }>(
               `SELECT subject, revoked, (expires_at > clock_timestamp()) AS live,
-                 (capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3 AS supported,
+                 ((capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3)
+                 AND ($4::text IS NULL OR (supports_verification AND (capabilities->'agents') ? $4)) AS supported,
                  COALESCE(capabilities->>'rework' = 'true', false) AS rework
                FROM project_assistant.execution_hosts
                WHERE id = $1 AND project_id = $2`,
-              [input.hostId, project.id, input.agent]
+              [input.hostId, project.id, input.agent, input.verifier ?? null]
             )
             const hostRow = host.rows[0]
             if (!hostRow) fail('not-found')
@@ -166,7 +169,7 @@ export function createProjectExecution(options: {
             if (!hostRow.live) fail('not-found')
             const old = (
               await client.query(
-                `SELECT id,host_id,agent,checkout,rework_start FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
+                `SELECT id,host_id,agent,verifier,checkout,rework_start FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
                 [input.planId, work.attempt]
               )
             ).rows[0]
@@ -186,6 +189,7 @@ export function createProjectExecution(options: {
               if (
                 old.host_id !== input.hostId ||
                 old.agent !== input.agent ||
+                old.verifier !== (input.verifier ?? null) ||
                 (input.checkout && !isDeepStrictEqual(old.checkout, input.checkout)) ||
                 (input.start && input.start !== (old.rework_start?.kind ?? 'fresh'))
               )
@@ -200,8 +204,8 @@ export function createProjectExecution(options: {
             )
             const runId = randomUUID()
             await client.query(
-              `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase,checkout,rework_start)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9)`,
+              `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase,checkout,rework_start,verifier)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10)`,
               [
                 runId,
                 project.id,
@@ -211,7 +215,8 @@ export function createProjectExecution(options: {
                 input.agent,
                 identity.subject,
                 checkout,
-                reworkStart
+                reworkStart,
+                input.verifier ?? null
               ]
             )
             await recordProjectChange({ client, projectId: project.id, kind: 'plan' })
@@ -225,7 +230,7 @@ export function createProjectExecution(options: {
         const { project } = await executionAccess(client, identity, input.planId, false)
         await convergeTimedOutRevokedRuns(client, { planId: input.planId })
         const result = await client.query(
-          `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.phase,r.artifact,r.evidence,
+          `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.verifier,r.phase,r.artifact,r.evidence,
         CASE WHEN r.verdict='live' AND (h.revoked OR h.expires_at<=clock_timestamp() OR r.last_observed<clock_timestamp()-interval '30 seconds')
         THEN 'unverifiable' ELSE r.verdict END AS verdict,r.revocation_reason,r.revoked_at IS NOT NULL AS revoked,
         r.revocation_stopped_at IS NOT NULL AS revocation_stopped
@@ -239,8 +244,9 @@ export function createProjectExecution(options: {
         )
         // Revocation is opt-in so strict clients that predate it keep parsing runs.
         const runs = result.rows.map(
-          ({ revocation_reason, revoked, revocation_stopped, ...run }) => ({
+          ({ revocation_reason, revoked, revocation_stopped, verifier, ...run }) => ({
             ...run,
+            ...(input.includeVerification && verifier && { verifier }),
             ...(input.includeRevocation &&
               revoked && {
                 revocation: {

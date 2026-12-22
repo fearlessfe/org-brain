@@ -1,4 +1,5 @@
 import { runRoomCliStage, serveRoomContextStdio } from './project-room-cli'
+import { verifyProjectDelivery } from './project-worker-verification'
 import { once } from 'node:events'
 import { dirname, join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -107,6 +108,9 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
           ? start.delivery.baseSha
           : await executionHead(task.cwd).catch(() => undefined)
         : undefined
+    if (job.verifier && (job.agent === 'pi' || job.agent === job.verifier)) {
+      throw new Error('Invalid verification assignment')
+    }
     if (job.agent === 'pi') {
       failure = 'Pi could not run the configured model or record its delivery.'
       const { runProjectPi } = await import('./project-execution-pi.js')
@@ -119,7 +123,7 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
       )
       return
     }
-    const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to 4000 characters each). Name the exact deliverable or changed files and the checks actually performed. ${baseSha ? 'If this work has an existing pull or merge request, include its HTTPS URL in an optional reviewUrl field.' : 'Include any existing review link in the artifact.'} Return the JSON only.`
+    const prompt = `${task.prompt}\nFinish with a single JSON object with two nonempty string fields, artifact and evidence (up to ${job.verifier ? 1800 : 4000} characters each). Name the exact deliverable or changed files and the checks actually performed. ${baseSha ? 'If this work has an existing pull or merge request, include its HTTPS URL in an optional reviewUrl field.' : 'Include any existing review link in the artifact.'} Return the JSON only.`
     session = await openExecutionMcpSession(connection)
     failure = 'The agent could not complete the requested task.'
     if (job.agent === 'kimi') {
@@ -181,6 +185,27 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
     failure = 'The agent did not return a valid deliverable and verification report.'
     const reportFields = parseDeliveryReport(report)
     const { artifact, evidence, reviewUrl } = reportFields
+    const sessionSecret = new URL(session.endpoint).pathname.slice(1)
+    if (report.includes(connection.token) || report.includes(sessionSecret)) {
+      throw new Error('Task credential in report')
+    }
+    session.close()
+    session = undefined
+    if (job.verifier) {
+      failure = `The ${job.verifier} verification did not finish. No delivery was submitted.`
+    }
+    const verification = job.verifier
+      ? await verifyProjectDelivery({
+          agent: job.verifier,
+          connection,
+          journal,
+          cwd: task.cwd,
+          report: { artifact, evidence }
+        })
+      : undefined
+    if (verification && evidence.length + verification.findings.length > 3970) {
+      throw new Error('Combined report exceeds limit')
+    }
     const url = DeliveryReviewUrlSchema.safeParse(reviewUrl)
     const gitDelivery = baseSha
       ? await readGitDelivery(
@@ -196,12 +221,12 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
           ? `Worktree: ${task.cwd}\n${artifact}`.slice(0, 4000)
           : artifact,
       evidence,
+      ...(verification && { verification }),
       gitDelivery
     }
     if (
-      JSON.stringify(reportFields).includes(connection.token) ||
       JSON.stringify(payload).includes(connection.token) ||
-      JSON.stringify(payload).includes(new URL(session.endpoint).pathname.slice(1))
+      JSON.stringify(payload).includes(sessionSecret)
     ) {
       throw new Error('Task credential in report')
     }

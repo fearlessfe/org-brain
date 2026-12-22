@@ -4,7 +4,6 @@ import {
   isWorkspaceAgentConversation,
   parseRoomCliRequest,
   suggestRoomCliRequest,
-  RoomCliIntentSchema,
   supportsMessageImages,
   supportsRoomCli,
   type ApiError,
@@ -13,7 +12,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { AssistantRuntime } from './assistant-runtime'
 import type { AssistantCatalog } from './assistant-catalog'
-import { resolveSubmitLocalExecutionGrant } from './assistant-local-dispatches'
+import { resolveSubmitLocalExecutionGrant, resolveRoomIntent } from './assistant-local-dispatches'
 import { isActiveTurn, safely } from './assistant-state'
 
 const turnError = (code: ApiError['code'], message: string) =>
@@ -178,7 +177,7 @@ export function createAssistantTurns(
             capabilities.value.model.revision.endsWith(':room-cli-v1'))
         const ambiguousLegacyChat =
           input.mode.kind === 'chat' && mayInferCli && suggestRoomCliRequest(input.text)
-        const cli = request ? RoomCliIntentSchema.safeParse({ ...request, version: 2 }) : null
+        const cli = request ? resolveRoomIntent(request, get()) : null
         if (
           ambiguousLegacyChat ||
           (request &&

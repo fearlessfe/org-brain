@@ -17,6 +17,8 @@ import {
   writeDesktopRunProcessJournal
 } from './desktop-execution-host-process-journal'
 import {
+  optionalVerification,
+  VerificationAgentSchema,
   ExecutionAgentSchema,
   GitDeliverySchema,
   ReworkStartSchema,
@@ -32,6 +34,7 @@ export const ExecutionHostJobSchema = lazyZodSchema(() =>
     z.object({
       runId: z.string().uuid(),
       agent: z.enum(ExecutionAgentSchema.options),
+      verifier: z.enum(VerificationAgentSchema.options).optional(),
       start: z
         .custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success)
         .optional(),
@@ -64,6 +67,7 @@ export const ExecutionHostReceiptSchema = lazyZodSchema(() =>
         kind: z.literal('complete'),
         artifact: z.string().trim().min(1).max(4000),
         evidence: z.string().trim().min(1).max(4000),
+        verification: optionalVerification(),
         gitDelivery: z
           .custom<GitDelivery>((value) => GitDeliverySchema.safeParse(value).success)
           .optional()

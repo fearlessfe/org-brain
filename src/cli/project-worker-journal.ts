@@ -4,6 +4,8 @@ import { link, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:
 import { join } from 'node:path'
 import {
   ReworkStartSchema,
+  optionalVerification,
+  VerificationAgentSchema,
   ExecutionAgentSchema,
   GitDeliverySchema,
   type ReworkStart,
@@ -30,6 +32,7 @@ export const workerConnection = hostConnection.extend({
 export const planJobSchema = z.object({
   runId: z.string().uuid(),
   agent: z.enum(ExecutionAgentSchema.options),
+  verifier: z.enum(VerificationAgentSchema.options).optional(),
   start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
   supportsGitDelivery: z.literal(true).optional(),
   supportsDeliverySnapshot: z.literal(true).optional(),
@@ -51,6 +54,7 @@ export const receiptSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('room-result'), answer: z.string().min(1).max(48000) }),
   deliverableSchema.extend({
     kind: z.literal('complete'),
+    verification: optionalVerification(),
     gitDelivery: z
       .custom<GitDelivery>((value) => GitDeliverySchema.safeParse(value).success)
       .optional()
