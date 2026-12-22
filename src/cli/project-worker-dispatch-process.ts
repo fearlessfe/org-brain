@@ -92,6 +92,7 @@ export function buildCliAgentInvocation(input: {
   executionPolicy: StartNativeLocalDispatchInput['executionPolicy']
   taskPrompt: string
   outputFile: string
+  taskSession?: string
   mcpConfigFile?: string | null
   contextMcpEndpoint?: string | null
   hasContextToken?: boolean
@@ -119,6 +120,14 @@ export function buildCliAgentInvocation(input: {
           '-c',
           'mcp_servers={}',
           ...codexContextArgs,
+          ...(input.taskSession
+            ? [
+                '-c',
+                `mcp_servers.orca_task.url=${JSON.stringify(input.taskSession)}`,
+                '-c',
+                'mcp_servers.orca_task.required=true'
+              ]
+            : []),
           '--output-last-message',
           input.outputFile,
           '--',
@@ -132,14 +141,23 @@ export function buildCliAgentInvocation(input: {
         args: [
           '-p',
           '--strict-mcp-config',
-          ...(input.mcpConfigFile ? ['--mcp-config', input.mcpConfigFile] : []),
+          ...(input.taskSession
+            ? [
+                '--mcp-config',
+                JSON.stringify({
+                  mcpServers: { orca_task: { type: 'http', url: input.taskSession } }
+                })
+              ]
+            : input.mcpConfigFile
+              ? ['--mcp-config', input.mcpConfigFile]
+              : []),
           '--settings',
           '{"disableAllHooks":true}',
           '--permission-mode',
           'plan',
           '--tools',
           'Read,Glob,Grep',
-          ...(input.hasContextToken && input.mcpConfigFile
+          ...(input.taskSession || (input.hasContextToken && input.mcpConfigFile)
             ? ['--allowedTools', ...CLAUDE_CONTEXT_MCP_TOOLS]
             : []),
           '--',

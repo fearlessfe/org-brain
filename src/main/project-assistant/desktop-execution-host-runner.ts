@@ -16,41 +16,12 @@ import {
   posixGroupExists,
   writeDesktopRunProcessJournal
 } from './desktop-execution-host-process-journal'
-import {
-  optionalVerification,
-  VerificationAgentSchema,
-  ExecutionAgentSchema,
-  GitDeliverySchema,
-  ReworkStartSchema,
-  type GitDelivery,
-  type ReworkStart
-} from './project-execution-contract-bridge'
+import { executionWorkerSchemas } from './project-execution-contract-bridge'
 
 // Cloud permits reassignment after 30s without an observation heartbeat.
 const OBSERVATION_LEASE_MS = 30_000
 
-export const ExecutionHostJobSchema = lazyZodSchema(() =>
-  z.union([
-    z.object({
-      runId: z.string().uuid(),
-      agent: z.enum(ExecutionAgentSchema.options),
-      verifier: z.enum(VerificationAgentSchema.options).optional(),
-      start: z
-        .custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success)
-        .optional(),
-      supportsGitDelivery: z.literal(true).optional(),
-      supportsDeliverySnapshot: z.literal(true).optional(),
-      contextToken: z.string().regex(/^[a-f0-9]{64}$/),
-      room: z.undefined().optional()
-    }),
-    z.object({
-      runId: z.string().uuid(),
-      contextToken: z.string().regex(/^[a-f0-9]{64}$/),
-      room: z.literal(true),
-      roomProtocol: z.literal(2)
-    })
-  ])
-)
+export const ExecutionHostJobSchema = lazyZodSchema(() => executionWorkerSchemas().jobSchema)
 export type ExecutionHostJob = z.infer<typeof ExecutionHostJobSchema>
 
 export const ExecutionHostPollResponseSchema = lazyZodSchema(() =>
@@ -59,22 +30,8 @@ export const ExecutionHostPollResponseSchema = lazyZodSchema(() =>
   })
 )
 
-export const ExecutionHostReceiptSchema = lazyZodSchema(() =>
-  z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('room-result'), answer: z.string().min(1).max(48000) }),
-    z
-      .object({
-        kind: z.literal('complete'),
-        artifact: z.string().trim().min(1).max(4000),
-        evidence: z.string().trim().min(1).max(4000),
-        verification: optionalVerification(),
-        gitDelivery: z
-          .custom<GitDelivery>((value) => GitDeliverySchema.safeParse(value).success)
-          .optional()
-      })
-      .strict(),
-    z.object({ kind: z.literal('fail'), evidence: z.string().min(1).max(4000) })
-  ])
+export const ExecutionHostReceiptSchema = lazyZodSchema(
+  () => executionWorkerSchemas().receiptSchema
 )
 export type ExecutionHostReceipt = z.infer<typeof ExecutionHostReceiptSchema>
 

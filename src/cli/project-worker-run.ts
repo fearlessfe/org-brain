@@ -1,3 +1,4 @@
+import { parallelProgress } from '../main/project-assistant/project-execution-contract-bridge'
 import { once } from 'node:events'
 import { uptime } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -236,7 +237,16 @@ export async function processLegacyWorkerJobStep(input: {
   if (heartbeat !== null || !active) {
     const obs = await postWorkerControl(
       connection,
-      { kind: 'observe', runId: effectiveJob.runId, verdict },
+      {
+        kind: 'observe',
+        runId: effectiveJob.runId,
+        verdict,
+        ...(!effectiveJob.room &&
+          effectiveJob.parallel && {
+            progress:
+              (await readJournal(join(directory, 'progress.json'), parallelProgress())) ?? undefined
+          })
+      },
       signal,
       fetchImpl
     )

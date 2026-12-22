@@ -101,12 +101,8 @@ export async function callExecutionContext(
   return envelope.result.content[0].text
 }
 
-export async function prepareExecutionTask(
-  connection: TaskConnection,
-  cwd: string,
-  start?: ExecutionStart
-) {
-  const task = z
+export async function readExecutionTask(connection: TaskConnection) {
+  return z
     .object({
       checkout: z
         .object({ repositoryUrl: z.string().min(1), branch: z.string().min(1) })
@@ -133,6 +129,14 @@ export async function prepareExecutionTask(
       entries: z.array(z.object({ ref: z.string(), category: z.string(), excerpt: z.string() }))
     })
     .parse(JSON.parse(await callExecutionContext(connection, 'get_task_context', {})))
+}
+
+export async function prepareExecutionTask(
+  connection: TaskConnection,
+  cwd: string,
+  start?: ExecutionStart
+) {
+  const task = await readExecutionTask(connection)
   const workingDirectory = await executionWorktree(cwd, task.checkout, undefined, start)
   const prompt = [
     ...(workingDirectory !== cwd

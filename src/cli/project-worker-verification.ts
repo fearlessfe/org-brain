@@ -1,3 +1,5 @@
+import { openExecutionMcpSession } from './project-execution-mcp-session'
+import { deliverableSchema, writeJournal } from './project-worker-journal'
 import { z } from 'zod'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -29,10 +31,60 @@ export async function verifyProjectDelivery(input: {
     'Use the language of the task. Respond in plain text in at most 1800 characters. Human acceptance is separate.',
     JSON.stringify({ title: context.title, criteria: context.criteria, report: input.report })
   ].join('\n')
-  const outputFile = join(input.journal, 'verification.txt')
+  const findings = await runReadOnlyAgent({
+    agent: input.agent,
+    connection: input.connection,
+    cwd: input.cwd,
+    taskPrompt,
+    outputFile: join(input.journal, 'verification.txt')
+  })
+  return AgentVerificationSchema.parse({ agent: input.agent, findings })
+}
+
+export class MissingTaskContext extends Error {}
+
+type ReadOnlyInput = {
+  connection: TaskConnection
+  agent: 'codex' | 'claude'
+  cwd: string
+  taskPrompt: string
+  outputFile: string
+}
+
+export async function runReadOnlyAgent(input: ReadOnlyInput) {
+  const session = await openExecutionMcpSession(input.connection)
+  try {
+    const answer = await executeReadOnly(input, session.endpoint)
+    if (!session.toolsRead.has('get_task_context')) {
+      throw new MissingTaskContext('The agent could not read its task context.')
+    }
+    if (
+      answer.includes(input.connection.token) ||
+      answer.includes(new URL(session.endpoint).pathname.slice(1))
+    ) {
+      throw new Error('Credential in agent output')
+    }
+    return answer
+  } finally {
+    session.close()
+    await writeJournal(
+      `${input.outputFile}.tools.json`,
+      { agent: input.agent, tools: [...session.toolsRead] },
+      false
+    )
+  }
+}
+
+async function executeReadOnly(input: ReadOnlyInput, taskSession: string) {
+  const { outputFile } = input
+  const taskPrompt = [
+    'First call the orca_task MCP tool get_task_context. This call is required. Use search_project_context and read_context_source for additional evidence. Do not include tool details or secrets in your response.',
+    input.taskPrompt
+  ].join('\n')
   const { args } = buildCliAgentInvocation({
     agent: input.agent,
     executionPolicy: 'read-only',
+    taskSession,
     taskPrompt,
     outputFile
   })
@@ -61,6 +113,21 @@ export async function verifyProjectDelivery(input: {
   if (code !== 0) {
     throw new Error('Verification agent failed')
   }
-  const findings = input.agent === 'codex' ? await readCodexAnswer(outputFile, 8192) : output
-  return AgentVerificationSchema.parse({ agent: input.agent, findings })
+  return (input.agent === 'codex' ? await readCodexAnswer(outputFile, 8192) : output).trim()
+}
+const agentReportSchema = deliverableSchema.extend({ reviewUrl: z.string().max(2048).nullish() })
+
+export function parseDeliveryReport(text: string) {
+  const end = text.trimEnd().replace(/```$/, '').trimEnd()
+  for (let i = end.lastIndexOf('{'); i >= 0; i = i > 0 ? end.lastIndexOf('{', i - 1) : -1) {
+    if (!/^\{\s*"(?:artifact|evidence|reviewUrl)"\s*:/.test(end.slice(i))) {
+      continue
+    }
+    try {
+      return agentReportSchema.parse(JSON.parse(end.slice(i)))
+    } catch {
+      // Braces inside a quoted report field can precede the final delimiter.
+    }
+  }
+  throw new Error('The agent did not return a valid deliverable and verification report.')
 }

@@ -1,3 +1,9 @@
+import {
+  ParallelJobSchema,
+  ParallelPlanSchema,
+  VerificationAgentSchema
+} from './parallel-delivery.js'
+export * from './parallel-delivery.js'
 import { z } from 'zod'
 
 import {
@@ -64,7 +70,6 @@ export const ReworkStartSchema = z.discriminatedUnion('kind', [
 export type ReworkStart = z.infer<typeof ReworkStartSchema>
 
 const id = z.string().uuid()
-export const VerificationAgentSchema = z.enum(['codex', 'claude'])
 export const AgentVerificationSchema = z
   .object({
     agent: VerificationAgentSchema,
@@ -91,6 +96,7 @@ const host = z
     id,
     label: z.string(),
     supportsVerification: z.boolean().optional(),
+    supportsParallel: z.boolean().optional(),
     lastSeen: TimestampSchema.nullable(),
     capabilities: HostCapabilitiesSchema.nullable().optional(),
     roomStageAgents: z
@@ -107,6 +113,7 @@ const run = z
     hostId: id,
     agent: ExecutionAgentSchema,
     verifier: VerificationAgentSchema.optional(),
+    parallel: ParallelJobSchema.optional(),
     phase: z.enum(['queued', 'claimed', 'running', 'submitted', 'failed']),
     verdict: z.enum(['live', 'unverifiable', 'exited']),
     artifact: z.string().nullable(),
@@ -152,6 +159,7 @@ export const ProjectExecutionOperations = {
         includeCapabilities: z.literal(true).optional(),
         includeRework: z.literal(true).optional(),
         includeVerification: z.literal(true).optional(),
+        includeParallel: z.literal(true).optional(),
         includeProtocolCapabilities: z.literal(true).optional()
       })
       .strict(),
@@ -169,6 +177,7 @@ export const ProjectExecutionOperations = {
         hostId: id,
         agent: ExecutionAgentSchema,
         verifier: VerificationAgentSchema.optional(),
+        parallel: ParallelPlanSchema.optional(),
         requestId: RequestIdSchema
       })
       .strict(),
@@ -191,6 +200,7 @@ export const ProjectExecutionOperations = {
         planId: PlanIdSchema,
         includeCheckout: z.literal(true).optional(),
         includeVerification: z.literal(true).optional(),
+        includeParallel: z.literal(true).optional(),
         includeRevocation: z.literal(true).optional()
       })
       .strict(),

@@ -1,3 +1,4 @@
+import { parallelProgress } from './project-execution-contract-bridge'
 import path from 'node:path'
 import {
   postHostAction,
@@ -136,7 +137,17 @@ export async function executeExecutionJobStep(input: {
   if (heartbeat !== null || !entry.activeRun) {
     const obsRes = await postHostAction(
       credential,
-      { kind: 'observe', runId: job.runId, verdict },
+      {
+        kind: 'observe',
+        runId: job.runId,
+        verdict,
+        ...(!job.room &&
+          job.parallel && {
+            progress:
+              (await readJournal(path.join(journalDir, 'progress.json'), parallelProgress())) ??
+              undefined
+          })
+      },
       false,
       entry.controller.signal
     )

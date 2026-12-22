@@ -2,15 +2,7 @@ import { workerRegistrationsPath } from '../shared/project-worker-registration'
 import { createHash, randomUUID } from 'node:crypto'
 import { link, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  ReworkStartSchema,
-  optionalVerification,
-  VerificationAgentSchema,
-  ExecutionAgentSchema,
-  GitDeliverySchema,
-  type ReworkStart,
-  type GitDelivery
-} from '../main/project-assistant/project-execution-contract-bridge'
+import { executionWorkerSchemas } from '../main/project-assistant/project-execution-contract-bridge'
 import { z } from 'zod'
 import { getDefaultUserDataPath } from './runtime/profile/metadata'
 import {
@@ -29,38 +21,8 @@ export const workerConnection = hostConnection.extend({
   hostKind: z.literal('cli').optional(),
   dispatchProtocolV2: z.boolean().optional()
 })
-export const planJobSchema = z.object({
-  runId: z.string().uuid(),
-  agent: z.enum(ExecutionAgentSchema.options),
-  verifier: z.enum(VerificationAgentSchema.options).optional(),
-  start: z.custom<ReworkStart>((value) => ReworkStartSchema.safeParse(value).success).optional(),
-  supportsGitDelivery: z.literal(true).optional(),
-  supportsDeliverySnapshot: z.literal(true).optional(),
-  contextToken: z.string().regex(/^[a-f0-9]{64}$/)
-})
-export const jobSchema = z.union([
-  planJobSchema.extend({ room: z.undefined().optional() }),
-  planJobSchema
-    .pick({ runId: true, contextToken: true })
-    .extend({ room: z.literal(true), roomProtocol: z.literal(2) })
-])
-export const deliverableSchema = z
-  .object({
-    artifact: z.string().trim().min(1).max(4000),
-    evidence: z.string().trim().min(1).max(4000)
-  })
-  .strict()
-export const receiptSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('room-result'), answer: z.string().min(1).max(48000) }),
-  deliverableSchema.extend({
-    kind: z.literal('complete'),
-    verification: optionalVerification(),
-    gitDelivery: z
-      .custom<GitDelivery>((value) => GitDeliverySchema.safeParse(value).success)
-      .optional()
-  }),
-  z.object({ kind: z.literal('fail'), evidence: z.string().min(1).max(4000) })
-])
+export const { planJobSchema, jobSchema, deliverableSchema, receiptSchema } =
+  executionWorkerSchemas()
 export const supervisorInput = z.object({
   cwd: z.string(),
   journal: z.string(),

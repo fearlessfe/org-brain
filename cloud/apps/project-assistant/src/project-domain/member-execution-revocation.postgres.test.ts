@@ -15,7 +15,16 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
   'AC-3 multi-member execution host isolation and 5-source active revocation',
   () => {
     it('lets non-owner members pair and run v2 local dispatches on own host, isolates hosts, and revokes on all 5 triggers', async () => {
-      const f = await createBackendHttpFixture()
+      const memberSubject = randomUUID()
+      const email = 'member@example.test'
+      const owner = randomUUID()
+      const f = await createBackendHttpFixture({
+        owner,
+        directoryUsers: [
+          { id: owner, email: 'owner@example.test' },
+          { id: memberSubject, email }
+        ]
+      })
       const listener = await f.database.pool.connect()
       const notifications: Array<{ channel: string; payload?: string }> = []
       listener.on('notification', (msg) =>
@@ -24,7 +33,6 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       await listener.query('LISTEN orca_execution_revocation')
 
       try {
-        const memberSubject = randomUUID()
         const memberToken = await fixtureToken(f.secret, memberSubject)
         const postHost = (
           connection: { endpoint: string; token: string },
@@ -509,7 +517,13 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         expect(execClaim.runId).toBe(execDispatch.runId)
         expect((await postExecMcp(execClaim.contextToken)).status).toBe(200)
         const manualGrant = OperationSchemas.connectExecutionAgent.output.parse(
-          (await f.call('connectExecutionAgent', { planId: plan.id }, memberToken)).body
+          (
+            await f.call(
+              'connectExecutionAgent',
+              { planId: plan.id, expectedRevision: actions.length },
+              memberToken
+            )
+          ).body
         )
         expect((await postExecMcp(manualGrant.token)).status).toBe(200)
 
@@ -539,7 +553,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             await f.call('createProjectInvitation', {
               projectId: project.id,
               requestId: randomUUID(),
-              target: { kind: 'token', maxUses: 1 },
+              target: { kind: 'email', email },
               role: 'member',
               conversationIds: []
             })

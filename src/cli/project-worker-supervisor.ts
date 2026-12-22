@@ -1,5 +1,6 @@
+import { runParallelDelivery } from './project-worker-parallel'
 import { runRoomCliStage, serveRoomContextStdio } from './project-room-cli'
-import { verifyProjectDelivery } from './project-worker-verification'
+import { parseDeliveryReport, verifyProjectDelivery } from './project-worker-verification'
 import { once } from 'node:events'
 import { dirname, join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -13,38 +14,16 @@ import {
   resolveExecutionAgentCommand
 } from './project-execution-agent'
 import { DeliveryReviewUrlSchema } from '../main/project-assistant/project-execution-contract-bridge'
-import { z } from 'zod'
+import type { z } from 'zod'
 import {
   ExecutionCheckoutError,
   type ExecutionStart,
   executionHead,
   readGitDelivery
 } from './project-execution-worktree'
-import {
-  deliverableSchema,
-  supervisorInput,
-  readJournal,
-  receiptSchema,
-  writeJournal
-} from './project-worker-journal'
+import { supervisorInput, readJournal, receiptSchema, writeJournal } from './project-worker-journal'
 
-const agentReportSchema = deliverableSchema.extend({ reviewUrl: z.string().max(2048).nullish() })
-
-export function parseDeliveryReport(text: string) {
-  const end = text.trimEnd().replace(/```$/, '').trimEnd()
-  for (let i = end.lastIndexOf('{'); i >= 0; i = i > 0 ? end.lastIndexOf('{', i - 1) : -1) {
-    if (!/^\{\s*"(?:artifact|evidence|reviewUrl)"\s*:/.test(end.slice(i))) {
-      continue
-    }
-    try {
-      return agentReportSchema.parse(JSON.parse(end.slice(i)))
-    } catch {
-      // Braces inside a quoted report field can precede the final delimiter.
-    }
-  }
-  throw new Error('The agent did not return a valid deliverable and verification report.')
-}
-
+export { parseDeliveryReport } from './project-worker-verification'
 export async function superviseProjectJob(input: z.infer<typeof supervisorInput>) {
   const { job, journal, cwd, endpoint } = input
   if (
@@ -84,6 +63,26 @@ export async function superviseProjectJob(input: z.infer<typeof supervisorInput>
         failure = failure.slice(0, 512) || 'CLI stage failed.'
         throw error
       }
+      return
+    }
+    if (job.parallel) {
+      if (
+        !job.verifier ||
+        job.agent === job.verifier ||
+        job.start ||
+        job.parallel.plan.sections[0].agent !== job.agent
+      ) {
+        throw new Error('Invalid parallel job')
+      }
+      const result = await runParallelDelivery({
+        cwd,
+        journal,
+        connection,
+        runId: job.runId,
+        verifier: job.verifier,
+        parallel: job.parallel
+      })
+      await writeJournal(join(journal, 'result.json'), result, false)
       return
     }
     let start: ExecutionStart | undefined
@@ -271,7 +270,7 @@ async function main() {
   process.stdin.setEncoding('utf8')
   for await (const chunk of process.stdin) {
     raw += String(chunk)
-    if (raw.length > 16384) {
+    if (raw.length > 65536) {
       throw new Error('Invalid execution job')
     }
   }

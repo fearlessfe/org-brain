@@ -3,6 +3,8 @@ import { checkoutDefaults, previousCheckout, resolveDispatchCheckout } from './d
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
   API_PREFIX,
+  ParallelJobSchema,
+  type ParallelJob,
   ProjectExecutionOperations as ops,
   type Identity
 } from '@orca-cloud/project-assistant-contract'
@@ -13,6 +15,7 @@ import { domainTransaction } from '../postgres/domain-transaction.js'
 import { recordProjectChange } from '../project-notifications/project-changes.js'
 import { domainResult, fail } from './domain-error.js'
 import { requireProject } from './project-access.js'
+import { readPlanWorkState } from './plan-work.js'
 import { activeAttempt, executionAccess, hostDigest } from './execution-access.js'
 import { withOperationReceipt } from './operation-receipts.js'
 import { createExecutionHostProtocol } from './execution-host-protocol.js'
@@ -95,7 +98,7 @@ export function createProjectExecution(options: {
             : ', capabilities'
           : ''
         const result = await client.query(
-          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeVerification ? ',supports_verification AS "supportsVerification"' : ''}${capabilitiesSelect}${stageSelect}
+          `SELECT id,label,to_char(last_seen AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastSeen"${input.includeVerification ? ',supports_verification AS "supportsVerification"' : ''}${input.includeParallel ? ',supports_parallel AS "supportsParallel"' : ''}${capabilitiesSelect}${stageSelect}
         FROM project_assistant.execution_hosts WHERE project_id=$1 AND subject=$2 AND NOT revoked AND expires_at>clock_timestamp() AND ($3::uuid[] IS NULL OR (worker_id=ANY($3) AND last_seen>clock_timestamp()-interval '30 seconds')) ORDER BY label,id`,
           [input.projectId, identity.subject, input.workerIds ?? null]
         )
@@ -151,10 +154,11 @@ export function createProjectExecution(options: {
               subject: string
               revoked: boolean
               live: boolean
+              supports_parallel: boolean
               supported: boolean
               rework: boolean
             }>(
-              `SELECT subject, revoked, (expires_at > clock_timestamp()) AS live,
+              `SELECT subject, revoked, supports_parallel, (expires_at > clock_timestamp()) AS live,
                  ((capabilities IS NULL AND $3 <> 'pi') OR (capabilities->'agents') ? $3)
                  AND ($4::text IS NULL OR (supports_verification AND (capabilities->'agents') ? $4)) AS supported,
                  COALESCE(capabilities->>'rework' = 'true', false) AS rework
@@ -169,7 +173,7 @@ export function createProjectExecution(options: {
             if (!hostRow.live) fail('not-found')
             const old = (
               await client.query(
-                `SELECT id,host_id,agent,verifier,checkout,rework_start FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
+                `SELECT id,host_id,agent,verifier,parallel_job,checkout,rework_start FROM project_assistant.execution_runs WHERE plan_id=$1 AND attempt=$2 AND phase<>'failed'`,
                 [input.planId, work.attempt]
               )
             ).rows[0]
@@ -189,6 +193,7 @@ export function createProjectExecution(options: {
               if (
                 old.host_id !== input.hostId ||
                 old.agent !== input.agent ||
+                !isDeepStrictEqual(old.parallel_job?.plan, input.parallel) ||
                 old.verifier !== (input.verifier ?? null) ||
                 (input.checkout && !isDeepStrictEqual(old.checkout, input.checkout)) ||
                 (input.start && input.start !== (old.rework_start?.kind ?? 'fresh'))
@@ -202,10 +207,42 @@ export function createProjectExecution(options: {
               input,
               hostRow.rework
             )
+            let parallel: ParallelJob | null = null
+            if (input.parallel) {
+              if (!hostRow.supports_parallel) fail('unsupported-capability')
+              const { sections, retryOf } = input.parallel
+              const state = await readPlanWorkState(client, input.planId)
+              if (
+                !input.verifier ||
+                sections[0]?.agent !== input.agent ||
+                sections.length !== state.criteria.length ||
+                reworkStart ||
+                Object.keys(checkout).length
+              )
+                fail('invalid-input')
+              parallel = {
+                plan: input.parallel,
+                progress: sections.map(() => ({ state: 'waiting' }))
+              }
+              if (retryOf) {
+                const previous = await client.query(
+                  `SELECT parallel_job FROM project_assistant.execution_runs
+                   WHERE id=$1 AND plan_id=$2 AND attempt=$3 AND host_id=$4 AND actor=$5 AND phase='failed'
+                   AND revoked_at IS NULL AND verdict='exited'`,
+                  [retryOf, input.planId, work.attempt, input.hostId, identity.subject]
+                )
+                const source = ParallelJobSchema.safeParse(previous.rows[0]?.parallel_job)
+                if (!source.success || !isDeepStrictEqual(source.data.plan.sections, sections))
+                  fail('version-conflict')
+                parallel.progress = source.data.progress.map((item) =>
+                  item.state === 'done' ? item : { state: 'waiting' }
+                )
+              }
+            }
             const runId = randomUUID()
             await client.query(
-              `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase,checkout,rework_start,verifier)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10)`,
+              `INSERT INTO project_assistant.execution_runs(id,project_id,plan_id,attempt,host_id,agent,actor,phase,checkout,rework_start,verifier,parallel_job)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11)`,
               [
                 runId,
                 project.id,
@@ -216,7 +253,8 @@ export function createProjectExecution(options: {
                 identity.subject,
                 checkout,
                 reworkStart,
-                input.verifier ?? null
+                input.verifier ?? null,
+                parallel
               ]
             )
             await recordProjectChange({ client, projectId: project.id, kind: 'plan' })
@@ -230,7 +268,7 @@ export function createProjectExecution(options: {
         const { project } = await executionAccess(client, identity, input.planId, false)
         await convergeTimedOutRevokedRuns(client, { planId: input.planId })
         const result = await client.query(
-          `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.verifier,r.phase,r.artifact,r.evidence,
+          `SELECT r.id AS "runId",r.attempt,r.host_id AS "hostId",r.agent,r.verifier,r.parallel_job,r.phase,r.artifact,r.evidence,
         CASE WHEN r.verdict='live' AND (h.revoked OR h.expires_at<=clock_timestamp() OR r.last_observed<clock_timestamp()-interval '30 seconds')
         THEN 'unverifiable' ELSE r.verdict END AS verdict,r.revocation_reason,r.revoked_at IS NOT NULL AS revoked,
         r.revocation_stopped_at IS NOT NULL AS revocation_stopped
@@ -244,8 +282,9 @@ export function createProjectExecution(options: {
         )
         // Revocation is opt-in so strict clients that predate it keep parsing runs.
         const runs = result.rows.map(
-          ({ revocation_reason, revoked, revocation_stopped, verifier, ...run }) => ({
+          ({ revocation_reason, revoked, revocation_stopped, verifier, parallel_job, ...run }) => ({
             ...run,
+            ...(input.includeParallel && parallel_job && { parallel: parallel_job }),
             ...(input.includeVerification && verifier && { verifier }),
             ...(input.includeRevocation &&
               revoked && {

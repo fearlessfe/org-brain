@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import { createHmac } from 'node:crypto'
 import {
+  ParallelJobSchema,
+  ParallelProgressSchema,
+  parallelDocument,
+  sectionLimit,
+  type ParallelJob,
+  type ParallelProgress,
   VerificationAgentSchema,
   AgentVerificationSchema,
   ExecutionAgentSchema,
@@ -42,6 +48,7 @@ const hostAction = z.discriminatedUnion('kind', [
     .extend({
       kind: z.literal('poll'),
       capabilities: HostCapabilitiesSchema.optional(),
+      supportsParallel: z.literal(true).optional(),
       supportsVerification: z.literal(true).optional(),
       roomAgents: z.array(RoomCliAgentSchema).max(RoomCliAgentSchema.options.length).optional(),
       roomStageAgents: z
@@ -52,11 +59,17 @@ const hostAction = z.discriminatedUnion('kind', [
     })
     .strict(),
   worker
-    .extend({ kind: z.literal('observe'), runId: id, verdict: z.enum(['live', 'unverifiable']) })
+    .extend({
+      kind: z.literal('observe'),
+      progress: ParallelProgressSchema.optional(),
+      runId: id,
+      verdict: z.enum(['live', 'unverifiable'])
+    })
     .strict(),
   worker
     .extend({
       kind: z.literal('complete'),
+      progress: ParallelProgressSchema.optional(),
       gitDelivery: GitDeliverySchema.optional(),
       verification: AgentVerificationSchema.optional(),
       runId: id,
@@ -65,7 +78,12 @@ const hostAction = z.discriminatedUnion('kind', [
     })
     .strict(),
   worker
-    .extend({ kind: z.literal('fail'), runId: id, evidence: z.string().trim().min(1).max(4000) })
+    .extend({
+      kind: z.literal('fail'),
+      progress: ParallelProgressSchema.optional(),
+      runId: id,
+      evidence: z.string().trim().min(1).max(4000)
+    })
     .strict()
 ])
 const runRow = z.object({
@@ -74,6 +92,7 @@ const runRow = z.object({
   attempt: z.number(),
   agent: ExecutionAgentSchema,
   verifier: VerificationAgentSchema.nullable(),
+  parallel_job: ParallelJobSchema.nullable(),
   actor: id,
   phase: z.string(),
   context_digest: z.string().nullable(),
@@ -85,6 +104,28 @@ const runRow = z.object({
   revocation_reason: z.string().nullable().optional(),
   revoked_at: z.unknown().nullable().optional()
 })
+
+function validateProgress(job: ParallelJob, progress: ParallelProgress) {
+  if (progress.length !== job.plan.sections.length) fail('invalid-input')
+  progress.forEach((item, i) => {
+    const previous = job.progress[i]
+    if (
+      !previous ||
+      (previous.state !== 'waiting' &&
+        (item.state === 'waiting' ||
+          previous.startedAt !== item.startedAt ||
+          (previous.state !== 'running' && !isDeepStrictEqual(previous, item))))
+    )
+      fail('version-conflict')
+    if (item.state === 'done' && item.text.length > sectionLimit(progress.length))
+      fail('invalid-input')
+    if (
+      item.state !== 'waiting' &&
+      job.plan.sections[i]?.dependsOn.some((n) => progress[n]?.state !== 'done')
+    )
+      fail('invalid-input')
+  })
+}
 
 async function notify(client: PoolClient, projectId: z.infer<typeof ProjectIdSchema>) {
   await recordProjectChange({ client, projectId, kind: 'plan' })
@@ -213,6 +254,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           `UPDATE project_assistant.execution_hosts SET worker_id=$2,last_seen=clock_timestamp(),
       room_stage_seen=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN clock_timestamp() ELSE room_stage_seen END,
       room_stage_agents=CASE WHEN $3 AND $5::text[] IS NOT NULL THEN $5::text[] ELSE room_stage_agents END,
+      supports_parallel=COALESCE($7::boolean,supports_parallel),
       supports_verification=COALESCE($6::boolean,supports_verification),
       capabilities=CASE WHEN $3 AND $4::jsonb IS NOT NULL THEN $4::jsonb ELSE capabilities END
     WHERE digest=$1 AND NOT revoked AND expires_at>clock_timestamp() AND (worker_id IS NULL OR worker_id=$2)`,
@@ -224,6 +266,9 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             reportedRoomAgents,
             v1Parsed?.success && v1Parsed.data.kind === 'poll'
               ? !!v1Parsed.data.supportsVerification
+              : null,
+            v1Parsed?.success && v1Parsed.data.kind === 'poll'
+              ? !!v1Parsed.data.supportsParallel
               : null
           ]
         )
@@ -264,6 +309,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           }
           const r = runRow.parse(rows.rows[0])
           if (
+            (r.parallel_job && !action.supportsParallel) ||
             (r.verifier &&
               (!action.supportsVerification ||
                 !action.capabilities?.agents.includes(r.agent) ||
@@ -309,6 +355,7 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
             job: {
               runId: r.id,
               agent: r.agent,
+              ...(r.parallel_job && { parallel: r.parallel_job }),
               ...(r.verifier && { verifier: r.verifier }),
               contextToken,
               supportsGitDelivery: true,
@@ -333,10 +380,23 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           fail('room-access-revoked')
         const actor = IdentitySchema.parse({ ...hostOwner, subject: r.actor })
         const { project, plan } = await executionAccess(client, actor, r.plan_id, true)
+        const job = r.parallel_job
+        if (action.progress) {
+          if (!job) fail('invalid-input')
+          validateProgress(job, action.progress)
+        }
         if (action.kind === 'complete') {
+          if (
+            job &&
+            (!action.progress ||
+              action.progress.some((item) => item.state !== 'done') ||
+              action.artifact !== parallelDocument(job.plan, action.progress) ||
+              action.gitDelivery)
+          )
+            fail('invalid-input')
           if ((action.verification?.agent ?? null) !== r.verifier) fail('invalid-input')
           if (action.verification) {
-            const evidence = `[${r.agent}] ${action.evidence}\n\n[${action.verification.agent}] ${action.verification.findings}`
+            const evidence = `[${job ? 'codex + claude' : r.agent}] ${action.evidence}\n\n[${action.verification.agent}] ${action.verification.findings}`
             if (evidence.length > 4000) fail('invalid-input')
             action.evidence = evidence
           }
@@ -359,6 +419,12 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           (await activeAttempt(client, r.plan_id))?.attempt !== r.attempt
         )
           fail('version-conflict')
+        if (job && action.progress && !isDeepStrictEqual(job.progress, action.progress)) {
+          await client.query(
+            'UPDATE project_assistant.execution_runs SET parallel_job=$2 WHERE id=$1',
+            [r.id, { plan: job.plan, progress: action.progress }]
+          )
+        }
         if (action.kind === 'observe') {
           const phase = action.verdict === 'live' ? 'running' : r.phase
           await client.query(

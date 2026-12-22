@@ -1,3 +1,4 @@
+import { listExecutionHosts } from '../../../src/shared/project-assistant-execution'
 import type {
   OperationOutput,
   ProjectAssistantBridge,
@@ -85,42 +86,6 @@ export class WorkspaceDeviceAccountError extends Error {
 
 export type DeviceExecutionHost = OperationOutput<'listExecutionHosts'>['hosts'][number]
 
-const CLOUD_HOST_CAPABILITY_ATTEMPTS = [
-  {
-    includeCapabilities: true,
-    includeRework: true,
-    includeProtocolCapabilities: true
-  },
-  {
-    includeCapabilities: true,
-    includeRework: true
-  },
-  { includeCapabilities: true },
-  {}
-] as const
-
-async function listCloudHostsForDesktop(
-  bridge: ProjectAssistantBridge,
-  projectId: ProjectId,
-  t: Translate
-): Promise<readonly DeviceExecutionHost[]> {
-  for (const flags of CLOUD_HOST_CAPABILITY_ATTEMPTS) {
-    const result = await bridge.listExecutionHosts({ projectId, ...flags })
-    if (result.kind === 'ok') {
-      return result.value.hosts
-    }
-    if (result.error.code !== 'invalid-input') {
-      throw new Error(result.error.message)
-    }
-  }
-  throw new Error(
-    t(
-      'home.workspaceDeviceCliUnavailable',
-      'This workspace service cannot run a local agent on the selected computer.'
-    )
-  )
-}
-
 export async function resolveDeviceExecutionHosts({
   client,
   bridge,
@@ -175,7 +140,11 @@ export async function resolveDeviceExecutionHosts({
     case 'unavailable':
       return []
     case 'ready': {
-      const hosts = await listCloudHostsForDesktop(bridge, projectId, t)
+      const result = await listExecutionHosts(bridge, projectId)
+      if (result.kind === 'error') {
+        throw new Error(result.error.message)
+      }
+      const { hosts } = result.value
       const matched = hosts.find((host) => host.id === desktopHost.hostId)
       return matched ? [matched] : []
     }

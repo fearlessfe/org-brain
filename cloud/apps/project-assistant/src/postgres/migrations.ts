@@ -283,5 +283,11 @@ export const migrations: readonly Migration[] = [
     name: 'plan-agent-verification',
     checksum: '3402e02da1a28a346937a0d1b4161b0e5988d3acf945de762c78e0445d9a4628',
     sql: readFileSync(new URL('./sql/045-plan-agent-verification.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 46,
+    name: 'parallel-delivery',
+    checksum: 'b78289b883de596f8e7eab2caee03e5dca7d4097f5990de2b27a2682670a13b2',
+    sql: readFileSync(new URL('./sql/046-parallel-delivery.sql', import.meta.url), 'utf8')
   }
 ]

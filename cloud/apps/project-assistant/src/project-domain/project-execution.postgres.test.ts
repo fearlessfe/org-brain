@@ -432,7 +432,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const another = await anotherPlan()
         if (!another) throw Error('Second plan missing')
         const actions: WorkAction[] = [
-          { kind: 'approve', criteria: ['Independent result'], reason: 'Approved' },
+          { kind: 'approve', criteria: ['Scope', 'Risks', 'Summary'], reason: 'Approved' },
           { kind: 'create-task' },
           { kind: 'start' }
         ]
@@ -510,6 +510,7 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
         const pairPoll = {
           kind: 'poll',
           supportsVerification: true,
+          supportsParallel: true,
           capabilities: { ...capabilities, agents: ['codex', 'claude'] }
         }
         const previouslyQueued = (await (await hostCall(pairPoll)).json()).job
@@ -525,6 +526,66 @@ describe.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
           expectedRevision: actions.length,
           verifier: 'claude'
         }
+        const sections = [
+          { agent: 'codex', dependsOn: [] },
+          { agent: 'claude', dependsOn: [] },
+          { agent: 'codex', dependsOn: [0, 1] }
+        ]
+        const dispatchSections = async (retryOf?: string) => {
+          const response = await f.call('dispatchPlanExecution', {
+            ...team,
+            requestId: randomUUID(),
+            start: 'fresh',
+            checkout: {},
+            parallel: { sections, retryOf }
+          })
+          expect(response.status).toBe(200)
+          return (await (await hostCall(pairPoll)).json()).job
+        }
+        const initial = await dispatchSections()
+        const startedAt = '2026-01-01T00:00:00.000Z'
+        const done = {
+          state: 'done',
+          startedAt,
+          finishedAt: '2026-01-01T00:01:00.000Z',
+          text: 'Scope'
+        }
+        const failed = { state: 'failed', startedAt, reason: 'Agent exited' }
+        const waiting = { state: 'waiting' }
+        const incomplete = {
+          runId: initial.runId,
+          kind: 'complete',
+          artifact: 'Partial',
+          evidence: 'Partial',
+          verification: { agent: 'claude', findings: 'Partial' }
+        }
+        expect((await hostCall({ ...incomplete, progress: [done, failed, done] })).status).toBe(400)
+        expect((await hostCall({ ...incomplete, progress: [done, failed, waiting] })).status).toBe(
+          400
+        )
+        expect(
+          (
+            await hostCall({
+              kind: 'fail',
+              runId: initial.runId,
+              progress: [done, failed, waiting],
+              evidence: 'Partial'
+            })
+          ).status
+        ).toBe(200)
+        const sectionRetry = await dispatchSections(initial.runId)
+        expect(sectionRetry.parallel.progress).toEqual([done, waiting, waiting])
+        expect(
+          (
+            await hostCall({
+              kind: 'observe',
+              runId: sectionRetry.runId,
+              verdict: 'live',
+              progress: [waiting, waiting, waiting]
+            })
+          ).status
+        ).toBe(409)
+        await hostCall({ kind: 'fail', runId: sectionRetry.runId, evidence: 'Stopped' })
         expect((await f.call('dispatchPlanExecution', team)).status).toBe(200)
         const { job } = await (await hostCall(pairPoll)).json()
         expect(job).toMatchObject({ agent: 'codex', verifier: 'claude' })

@@ -6,6 +6,7 @@ import type { TaskConnection } from './project-execution-agent'
 /** Only this process holds the upstream bearer. Its loopback capability expires when the agent exits. */
 export async function openExecutionMcpSession(connection: TaskConnection) {
   const path = `/${randomBytes(32).toString('hex')}`
+  const toolsRead = new Set<string>()
   const closed = new AbortController()
   const server = createServer((req, res) => {
     const respond = async () => {
@@ -32,6 +33,7 @@ export async function openExecutionMcpSession(connection: TaskConnection) {
         }
         chunks.push(buffer)
       }
+      const body = Buffer.concat(chunks)
       const reply = await fetch(connection.endpoint, {
         method: 'POST',
         redirect: 'error',
@@ -41,9 +43,27 @@ export async function openExecutionMcpSession(connection: TaskConnection) {
           'Content-Type': 'application/json',
           Accept: 'application/json, text/event-stream'
         },
-        body: Buffer.concat(chunks)
+        body
       })
       const payload = Buffer.from(await reply.arrayBuffer())
+      if (
+        reply.ok &&
+        payload.length &&
+        reply.headers.get('content-type')?.includes('application/json')
+      ) {
+        const request = JSON.parse(body.toString('utf8'))
+        if (
+          request?.method === 'tools/call' &&
+          ['get_task_context', 'search_project_context', 'read_context_source'].includes(
+            request.params?.name
+          )
+        ) {
+          const result = JSON.parse(payload.toString('utf8'))?.result
+          if (result?.content?.[0]?.type === 'text' && result.content[0].text && !result.isError) {
+            toolsRead.add(request.params.name)
+          }
+        }
+      }
       res
         .writeHead(reply.status, {
           'Content-Type': reply.headers.get('content-type') ?? 'application/json',
@@ -63,6 +83,7 @@ export async function openExecutionMcpSession(connection: TaskConnection) {
   const address = new URL(`http://127.0.0.1:${listening.port}${path}`)
   return {
     endpoint: address.href,
+    toolsRead,
     close() {
       closed.abort()
       server.close()

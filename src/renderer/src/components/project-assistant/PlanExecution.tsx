@@ -1,3 +1,4 @@
+import { ParallelDispatch, ParallelProgress } from './PlanParallelDelivery'
 import { ChevronRight } from 'lucide-react'
 import { useBoundedHostRows } from '@/components/host-picker/use-bounded-host-rows'
 import { HostListSearchField } from '@/components/host-picker/HostListSearchField'
@@ -109,19 +110,47 @@ export function PlanExecution({ state, store, version, work, canDispatch, active
           {(items) => (
             <>
               {data.kind === 'ready' && data.value.planId === version.planId && (
-                <PlanDispatchDialog
-                  key={currentRun?.runId ?? version.planId}
-                  state={state}
-                  store={store}
-                  version={version}
-                  revision={work.revision}
-                  configuration={configuration}
-                  previousAgent={
-                    runs.find((item) => item.runId === configuration?.previous?.runId)?.agent
-                  }
-                  hosts={items}
-                  run={currentRun}
-                />
+                <div className="flex flex-wrap gap-2">
+                  <PlanDispatchDialog
+                    key={currentRun?.runId ?? version.planId}
+                    state={state}
+                    store={store}
+                    version={version}
+                    revision={work.revision}
+                    configuration={configuration}
+                    previousAgent={
+                      runs.find((item) => item.runId === configuration?.previous?.runId)?.agent
+                    }
+                    hosts={items}
+                    run={currentRun}
+                  />
+                  {!currentRun && (
+                    <>
+                      <ParallelDispatch
+                        key={work.revision}
+                        state={state}
+                        store={store}
+                        version={version}
+                        work={work}
+                        hosts={items.hosts}
+                      />
+                      {runs[0]?.parallel &&
+                        runs[0].attempt === latestStart &&
+                        runs[0].phase === 'failed' &&
+                        runs[0].verdict === 'exited' && (
+                          <ParallelDispatch
+                            key={runs[0].runId}
+                            state={state}
+                            store={store}
+                            version={version}
+                            work={work}
+                            hosts={items.hosts}
+                            retry={runs[0]}
+                          />
+                        )}
+                    </>
+                  )}
+                </div>
               )}
               {!items.hosts.length && (
                 <p className="text-xs text-muted-foreground">
@@ -143,7 +172,9 @@ export function PlanExecution({ state, store, version, work, canDispatch, active
               {page.runs.map((run) => (
                 <li className="space-y-1 border-t border-border pt-2" key={run.runId}>
                   <p>
-                    {executionAgentNames[run.agent]}
+                    {run.parallel
+                      ? t('projectAssistant.parallelPair', 'Codex + Claude Code')
+                      : executionAgentNames[run.agent]}
                     {run.verifier && ` → ${executionAgentNames[run.verifier]}`} ·{' '}
                     {hosts.kind === 'ready'
                       ? (hosts.value.hosts.find((h) => h.id === run.hostId)?.label ?? run.hostId)
@@ -173,6 +204,10 @@ export function PlanExecution({ state, store, version, work, canDispatch, active
                     {teamWorkLabel('attempt')} #{run.attempt} · {teamWorkLabel(run.verdict)} ·{' '}
                     {run.runId}
                   </p>
+                  <ParallelProgress
+                    run={run}
+                    criteria={run.attempt === latestStart ? work.criteria : undefined}
+                  />
                   {run.artifact && (
                     <p className="whitespace-pre-wrap break-words">
                       {teamWorkLabel('artifact')} · <DeliverableText text={run.artifact} />

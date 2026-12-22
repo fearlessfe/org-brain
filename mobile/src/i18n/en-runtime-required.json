@@ -1063,6 +1063,27 @@
       "pushCommits_other": "Push {{count}} commits"
     }
   },
+  "task": {
+    "approve": "Approve plan",
+    "commit": "Restore commit",
+    "create-task": "Create task",
+    "decision": "Decision",
+    "defer": "Defer",
+    "delivery": "Delivery",
+    "disputed": "Disputed",
+    "exceeds": "Exceeds expectations",
+    "fresh": "New checkout",
+    "inspection": "Inspection",
+    "insufficient": "Insufficient evidence",
+    "meets": "Meets expectations",
+    "needs-improvement": "Needs improvement",
+    "published": "Published",
+    "request-changes": "Request changes",
+    "risk": "Risk identification",
+    "self-review": "Self-review",
+    "withdrawn": "Withdrawn",
+    "worktree": "Continue in worktree"
+  },
   "tasks": {
     "detailCommentRenderers": {
       "comments_one": "{{count}} comment",

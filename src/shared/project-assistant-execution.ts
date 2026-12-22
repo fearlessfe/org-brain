@@ -1,4 +1,5 @@
 import type {
+  OperationInput,
   ProjectAssistantBridge,
   ProjectId,
   PlanId
@@ -9,8 +10,18 @@ export async function listExecutionHosts(bridge: ProjectAssistantBridge, project
     includeCapabilities: true,
     includeRework: true,
     includeProtocolCapabilities: true,
+    includeParallel: true,
     includeVerification: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.listExecutionHosts({
+      projectId,
+      includeCapabilities: true,
+      includeRework: true,
+      includeProtocolCapabilities: true,
+      includeVerification: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.listExecutionHosts({
       projectId,
@@ -39,8 +50,17 @@ export async function getPlanExecution(bridge: ProjectAssistantBridge, planId: P
     planId,
     includeCheckout: true,
     includeRevocation: true,
+    includeParallel: true,
     includeVerification: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.getPlanExecution({
+      planId,
+      includeCheckout: true,
+      includeRevocation: true,
+      includeVerification: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.getPlanExecution({
       planId,
@@ -55,4 +75,31 @@ export async function getPlanExecution(bridge: ProjectAssistantBridge, planId: P
     result = await bridge.getPlanExecution({ planId })
   }
   return result
+}
+
+export async function getPlanWorkWithDelivery(
+  bridge: ProjectAssistantBridge,
+  input: OperationInput<'getPlanWork'>
+) {
+  const withRepository = await bridge.getPlanWork({
+    ...input,
+    includeGitDelivery: true,
+    includeDeliverySnapshot: true,
+    includeDeliveryRepository: true
+  })
+  if (withRepository.kind !== 'error' || withRepository.error.code !== 'invalid-input') {
+    return withRepository
+  }
+  const snapshot = await bridge.getPlanWork({
+    ...input,
+    includeGitDelivery: true,
+    includeDeliverySnapshot: true
+  })
+  if (snapshot.kind !== 'error' || snapshot.error.code !== 'invalid-input') {
+    return snapshot
+  }
+  const result = await bridge.getPlanWork({ ...input, includeGitDelivery: true })
+  return result.kind === 'error' && result.error.code === 'invalid-input'
+    ? bridge.getPlanWork(input)
+    : result
 }

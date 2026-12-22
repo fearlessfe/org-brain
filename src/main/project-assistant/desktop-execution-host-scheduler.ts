@@ -127,7 +127,9 @@ export function createDesktopHostScheduler(input: {
         : { kind: 'run-revoked', code: res.code, message: res.message, runIds: res.runIds }
     }
     if (res.kind === 'retry-legacy') {
-      if (entry.protocolTier < 2) {
+      if (entry.includeParallel !== false) {
+        entry.includeParallel = false
+      } else if (entry.protocolTier < 2) {
         entry.protocolTier = entry.protocolTier === 0 ? 1 : 2
       }
       if (isPoll) {
@@ -188,6 +190,7 @@ export function createDesktopHostScheduler(input: {
         workerId: credential.workerId,
         tools,
         readyRepositoryIds: readyRepos.map((repo) => repo.cloudRepositoryId),
+        includeParallel: entry.includeParallel !== false,
         protocolTier: entry.protocolTier,
         activeRunIds: liveRunIds(entry),
         dispatchProtocolV2: v2Supported

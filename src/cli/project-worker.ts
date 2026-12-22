@@ -221,7 +221,7 @@ async function listenForJobs(
           break
         }
         if (error instanceof LegacyHostProtocol) {
-          applyLegacyCapabilityFallback(capState)
+          applyLegacyCapabilityFallback(capState, error)
           continue
         }
         if (error instanceof HostRevoked) {

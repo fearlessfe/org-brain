@@ -1,43 +1,26 @@
-import { useDeviceExecutionHosts, workspaceWorkerLabel } from './use-device-execution-hosts'
 import { useState } from 'react'
-import { Alert, ScrollView, Text, View } from 'react-native'
-import { useQuery } from '@tanstack/react-query'
-import type {
-  OperationOutput,
-  Plan,
-  Project,
-  ProjectAssistantBridge,
-  WorkAction
-} from '@orca-cloud/project-assistant-contract'
+import { ScrollView, Text, View } from 'react-native'
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
+import type { WorkAction } from '@orca-cloud/project-assistant-contract'
 import {
   getPlanExecution,
+  getPlanWorkWithDelivery,
   listExecutionHosts
 } from '../../../src/shared/project-assistant-execution'
-import { LegacyExecutionAgents } from '@orca-cloud/project-assistant-contract'
-import { MobileSegmentedControl } from '../components/controls/MobileSegmentedControl'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
+import { TaskDispatch } from './TaskDispatch'
+import { ExecutionResult, Inspection, WorkEvent, type ChangeWork } from './TaskActivity'
+import { TaskGroup, type TaskProps } from './TaskControls'
+import { TaskFiles } from './TaskFiles'
+import { TaskTeam } from './TaskTeam'
+import { TaskReviews } from './TaskReviews'
 
-const names = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi Code', pi: 'Pi' }
-type Agent = keyof typeof names
-export function WorkspaceTask({
-  bridge,
-  project,
-  plan,
-  subject,
-  apiOrigin,
-  pairedHostId
-}: {
-  bridge: ProjectAssistantBridge
-  project: Project
-  plan: Plan
-  subject: string
-  apiOrigin?: string
-  pairedHostId: string
-}) {
+export function WorkspaceTask(props: TaskProps) {
+  const { bridge, project, plan, subject } = props
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const { id: planId, currentVersion: version } = plan
@@ -46,9 +29,12 @@ export function WorkspaceTask({
     queryKey: ['plan', planId, version],
     queryFn: () => valueOf(bridge.getPlanVersion({ planId, version }))
   })
-  const work = useQuery({
+  const work = useInfiniteQuery({
     queryKey: ['work', planId],
-    queryFn: () => valueOf(bridge.getPlanWork({ planId })),
+    initialPageParam: undefined,
+    queryFn: ({ pageParam }: { pageParam?: number }) =>
+      valueOf(getPlanWorkWithDelivery(bridge, { planId, before: pageParam })),
+    getNextPageParam: (p) => p.nextBefore ?? undefined,
     refetchInterval: 5000
   })
   const execution = useQuery({
@@ -61,275 +47,236 @@ export function WorkspaceTask({
     queryFn: () => valueOf(listExecutionHosts(bridge, projectId)),
     enabled: Boolean(execution.data?.runs.length)
   })
-  const roles = useQuery({
+  const roles = useInfiniteQuery({
     queryKey: ['roles', planId, version],
-    queryFn: () => valueOf(bridge.getContributionReview({ projectId, planId, version })),
+    initialPageParam: undefined,
+    queryFn: ({ pageParam }: { pageParam?: number }) =>
+      valueOf(
+        bridge.getContributionReview({
+          projectId,
+          planId,
+          version,
+          before: pageParam,
+          includeDrafts: true
+        })
+      ),
+    getNextPageParam: (p) => p.nextBefore ?? undefined,
     refetchInterval: 15000
   })
+  const action = useWorkspaceAction()
+  const state = work.error ? undefined : work.data?.pages[0]
+  const team = roles.error ? undefined : roles.data?.pages[0]
   const write = project.status === 'active'
   const owner = subject === project.owner
-  const executor = write && (owner || (!roles.error && subject === roles.data?.executor))
-  const reviewer = write && (owner || (!roles.error && subject === roles.data?.reviewer))
-  const state = work.error ? undefined : work.data
-  const runPending = execution.data?.runs.some((r) =>
-    ['queued', 'claimed', 'running'].includes(r.phase)
-  )
-  const canDispatch = Boolean(
-    executor && state && state.version === version && state.stage === 'in-progress' && !runPending
-  )
-  const hosts = useDeviceExecutionHosts(bridge, projectId, pairedHostId, canDispatch, {
-    expectedSubject: subject,
-    apiOrigin
-  })
-  const [reason, setReason] = useState('')
-  const [criteria, setCriteria] = useState('')
-  const [hostId, setHost] = useState('')
-  const [agent, setAgent] = useState<Agent>()
-  const action = useWorkspaceAction()
-  const host = hosts.data?.length === 1 ? hosts.data[0] : hosts.data?.find((h) => h.id === hostId)
-  const available: readonly Agent[] =
-    host?.capabilities?.agents ?? (host ? LegacyExecutionAgents : [])
-  const selected = agent && available.includes(agent) ? agent : available[0]
+  const executor = write && (owner || subject === team?.executor)
+  const reviewer = write && (owner || subject === team?.reviewer)
+  const current = state?.version === version
+  const task = state && { ...props, work: state, action }
+  const runs = execution.error ? [] : (execution.data?.runs ?? [])
+  const latest = state?.events.find((e) => e.action.kind === 'start')?.revision
+  const running = runs.some((r) => ['queued', 'claimed', 'running'].includes(r.phase))
+  const canDeliver =
+    current &&
+    executor &&
+    state?.stage === 'in-progress' &&
+    !running &&
+    !execution.error &&
+    !!execution.data
   const change = (step: WorkAction) => {
     if (!state) {
-      return
+      return Promise.resolve(false)
     }
     const input = { planId, version, expectedRevision: state.revision, action: step }
-    void action.run(input, (requestId) => valueOf(bridge.updatePlanWork({ ...input, requestId })))
+    return action.run(input, (requestId) => valueOf(bridge.updatePlanWork({ ...input, requestId })))
   }
-  const config = execution.data?.configuration
-  const dispatch = () => {
-    if (
-      !host ||
-      !selected ||
-      !state ||
-      !executor ||
-      !execution.data ||
-      (config && config.revision !== state.revision)
-    ) {
-      return
-    }
-    const input = {
-      planId,
-      hostId: host.id,
-      agent: selected,
-      expectedRevision: state.revision,
-      ...(config && { checkout: config.effective, start: 'fresh' as const })
-    }
-    const folder =
-      input.checkout?.repositoryUrl ?? t('home.workspacePairedFolder', 'Paired working folder')
-    Alert.alert(
-      t('home.workspaceDispatch', 'Dispatch task'),
-      [
-        plan.title + ' · v' + version,
-        workspaceWorkerLabel(host, hosts.data ?? []) + ' · ' + names[selected],
-        folder,
-        input.checkout?.branch
-      ]
-        .filter(Boolean)
-        .join('\n'),
-      [
-        { text: t('common.cancel', 'Cancel'), style: 'cancel' },
-        {
-          text: t('home.workspaceDispatch', 'Dispatch task'),
-          onPress: () =>
-            void action.run(input, (requestId) =>
-              valueOf(bridge.dispatchPlanExecution({ ...input, requestId }))
-            )
-        }
-      ]
-    )
-  }
-  const lines = criteria
-    .split('\n')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const events = work.data?.pages.flatMap((p) => p.events) ?? []
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
       <QueryFeedback query={doc} />
-      {!doc.error && doc.data && (
-        <Text selectable style={styles.body}>
-          {doc.data.markdown}
-        </Text>
+      {!!doc.data && !doc.error && (
+        <TaskGroup label={t('task.plan', 'Plan') + ' v' + version}>
+          <Text selectable style={styles.body}>
+            {doc.data.markdown}
+          </Text>
+        </TaskGroup>
       )}
       <QueryFeedback query={work} />
-      {state && (
+      <QueryFeedback query={roles} />
+      {task && state && (
         <>
           <Text style={styles.title}>
             {t('home.workspaceTask', 'Task')} ·{' '}
             {t('home.workspaceStage.' + state.stage, state.stage)}
           </Text>
+          {team && (
+            <TaskTeam key={[team.executor, team.reviewer].join(':')} task={task} data={team} />
+          )}
+          {!!state.criteria.length && (
+            <TaskGroup
+              label={t('task.criteria', 'Acceptance criteria') + ' · ' + state.criteria.length}
+            >
+              {state.criteria.map((criterion, i) => (
+                <Text key={criterion} style={styles.body}>
+                  {i + 1}. {criterion}
+                </Text>
+              ))}
+            </TaskGroup>
+          )}
           {reviewer &&
-            (version > state.version || (!state.taskId && state.stage !== 'approved')) &&
+            (version > state.version ||
+              (!state.taskId && state.stage !== 'approved') ||
+              ['deferred', 'changes-requested'].includes(state.stage)) &&
             state.stage !== 'accepted' && (
-              <>
-                <TextField
-                  label={t('home.workspaceReason', 'Approval reason')}
-                  value={reason}
-                  onChangeText={setReason}
-                  maxLength={4000}
-                />
-                <TextField
-                  multiline
-                  label={t('home.workspaceCriteria', 'Acceptance criteria (one per line)')}
-                  value={criteria}
-                  onChangeText={setCriteria}
-                />
-                <Action
-                  label={t('home.workspaceApprove', 'Approve plan')}
-                  disabled={
-                    action.busy ||
-                    !reason.trim() ||
-                    !lines.length ||
-                    lines.length > 20 ||
-                    new Set(lines).size !== lines.length ||
-                    lines.some((line) => line.length > 500)
-                  }
-                  onPress={() => change({ kind: 'approve', reason, criteria: lines })}
-                />
-              </>
+              <Approval key={`approval-${version}`} disabled={action.busy} change={change} />
             )}
-          {executor && state.version === version && state.stage === 'approved' && (
+          {executor && current && state.stage === 'approved' && (
             <Action
               primary
               label={t('home.workspaceCreateTask', 'Create task')}
               disabled={action.busy}
-              onPress={() => change({ kind: 'create-task' })}
+              onPress={() => void change({ kind: 'create-task' })}
             />
           )}
-          {executor && state.version === version && ['ready', 'rework'].includes(state.stage) && (
+          {state.stage === 'rework' && state.events[0]?.action.kind === 'inspect' && (
+            <WorkEvent event={state.events[0]} task={task} />
+          )}
+          {executor && current && ['ready', 'rework'].includes(state.stage) && (
             <Action
               primary
               label={t('home.workspaceStart', 'Start work')}
               disabled={action.busy}
-              onPress={() => change({ kind: 'start' })}
+              onPress={() => void change({ kind: 'start' })}
             />
           )}
-          {executor &&
-            state.version === version &&
-            state.stage === 'in-progress' &&
-            !runPending && (
-              <>
-                <Text style={styles.title}>
-                  {t('home.workspaceComputer', 'Execution computer')}
-                </Text>
-                {hosts.offlineProblem ? (
-                  <Text accessibilityRole="alert" style={styles.error}>
-                    {hosts.offlineProblem}
-                  </Text>
-                ) : (
-                  <QueryFeedback query={hosts} />
-                )}
-                {!hosts.error &&
-                  hosts.data?.map((h) => (
-                    <Action
-                      key={h.id}
-                      primary={h.id === host?.id}
-                      label={workspaceWorkerLabel(h, hosts.data ?? [])}
-                      onPress={() => {
-                        setHost(h.id)
-                        setAgent(undefined)
-                      }}
-                    />
-                  ))}
-                {hosts.data?.length === 0 && (
-                  <Text style={styles.meta}>
-                    {t(
-                      'home.workspaceNoHosts',
-                      'Pair a computer in this workspace’s execution host settings and start orca project worker on that computer.'
-                    )}
-                  </Text>
-                )}
-                {available.length > 0 && (
-                  <MobileSegmentedControl
-                    selected={selected}
-                    onSelect={setAgent}
-                    segments={available.map((value) => ({ value, label: names[value] }))}
-                  />
-                )}
-                {host && !available.length && (
-                  <Text style={styles.meta}>
-                    {t('home.workspaceNoAgent', 'This computer reports no available agents.')}
-                  </Text>
-                )}
-                {config?.previous && (
-                  <Text style={styles.meta}>
-                    {t(
-                      'home.workspaceFresh',
-                      'This dispatch starts a new checkout from the base branch.'
-                    )}
-                  </Text>
-                )}
+          {canDeliver && execution.data && doc.data && !doc.error && (
+            <TaskDispatch task={task} execution={execution.data} markdown={doc.data.markdown} />
+          )}
+          {current && reviewer && state.stage === 'submitted' && (
+            <Inspection key={`inspect-${state.submission}`} task={task} change={change} />
+          )}
+          {action.error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {action.error.message}
+            </Text>
+          )}
+          <QueryFeedback query={execution} />
+          {runs.map((run, i) => {
+            const result = (
+              <ExecutionResult
+                run={run}
+                criteria={run.attempt === latest ? state.criteria : undefined}
+                host={
+                  historyHosts.data?.hosts.find((h) => h.id === run.hostId)?.label ?? run.hostId
+                }
+              />
+            )
+            return i === 0 && run.attempt === latest ? (
+              <View key={run.runId}>{result}</View>
+            ) : (
+              <TaskGroup
+                key={run.runId}
+                label={
+                  t('task.run', 'Execution') +
+                  ' #' +
+                  run.attempt +
+                  ' · ' +
+                  t('home.workspaceStage.' + run.phase, run.phase)
+                }
+              >
+                {result}
+              </TaskGroup>
+            )
+          })}
+          {state.taskId && (
+            <TaskFiles
+              key={`files-${state.revision}`}
+              task={task}
+              canSubmit={canDeliver}
+              change={change}
+              canUpload={executor && current && !running && state.stage !== 'accepted'}
+              run={runs[0]}
+            />
+          )}
+          {team && (
+            <TaskGroup label={t('task.reviews', 'Contribution review')}>
+              <TaskReviews
+                key={version}
+                task={task}
+                data={{ ...team, reviews: roles.data?.pages.flatMap((p) => p.reviews) ?? [] }}
+                events={events}
+              />
+              {roles.hasNextPage && (
                 <Action
-                  primary
-                  label={t('home.workspaceDispatch', 'Dispatch task')}
-                  disabled={
-                    action.busy ||
-                    !selected ||
-                    !host ||
-                    !!hosts.error ||
-                    !!execution.error ||
-                    !execution.data ||
-                    !!(config && config.revision !== state.revision)
-                  }
-                  onPress={dispatch}
+                  label={t('task.more', 'Load more')}
+                  disabled={roles.isFetchingNextPage}
+                  onPress={() => void roles.fetchNextPage()}
                 />
-              </>
-            )}
+              )}
+            </TaskGroup>
+          )}
+          {events.length > 0 && (
+            <TaskGroup label={t('task.activity', 'Activity')}>
+              {events.map((event) => (
+                <WorkEvent key={event.revision} task={task} event={event} />
+              ))}
+              {work.hasNextPage && (
+                <Action
+                  label={t('task.more', 'Load more')}
+                  disabled={work.isFetchingNextPage}
+                  onPress={() => void work.fetchNextPage()}
+                />
+              )}
+            </TaskGroup>
+          )}
         </>
-      )}
-      <QueryFeedback query={execution} />
-      {!execution.error &&
-        execution.data?.runs.map((r) => (
-          <ExecutionResult
-            key={r.runId}
-            run={r}
-            host={historyHosts.data?.hosts.find((h) => h.id === r.hostId)?.label ?? r.hostId}
-          />
-        ))}
-      {action.error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {action.error.message}
-        </Text>
       )}
     </ScrollView>
   )
 }
-function ExecutionResult({
-  run,
-  host
-}: {
-  run: OperationOutput<'getPlanExecution'>['runs'][number]
-  host: string
-}) {
-  const styles = useWorkspaceStyles()
+
+function Approval({ disabled, change }: { disabled: boolean; change: ChangeWork }) {
   const t = useMobileTranslation()
+  const [reason, setReason] = useState('')
+  const [criteria, setCriteria] = useState('')
+  const lines = criteria
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
   return (
-    <View style={styles.group}>
-      <Text style={styles.title}>
-        {names[run.agent]} · {host}
-      </Text>
-      <Text style={styles.meta}>
-        {t('home.workspaceStage.' + run.phase, run.phase)} · #{run.attempt} ·{' '}
-        {t('home.workspaceStage.' + run.verdict, run.verdict)}
-      </Text>
-      {run.revocation && (
-        <Text style={run.revocation.stopConfirmed ? styles.meta : styles.error}>
-          {run.revocation.stopConfirmed
-            ? t('home.workspaceRunStoppedAfterRevocation', 'Stopped after revocation')
-            : t('home.workspaceRunRevokedAwaitingStop', 'Revoked — waiting for local stop')}
-        </Text>
-      )}
-      {run.artifact && (
-        <Text selectable style={styles.body}>
-          {run.artifact}
-        </Text>
-      )}
-      {run.evidence && (
-        <Text selectable style={styles.body}>
-          {run.evidence}
-        </Text>
-      )}
-    </View>
+    <>
+      <TextField
+        label={t('home.workspaceReason', 'Approval reason')}
+        value={reason}
+        onChangeText={setReason}
+        maxLength={4000}
+      />
+      <TextField
+        multiline
+        label={t('home.workspaceCriteria', 'Acceptance criteria (one per line)')}
+        value={criteria}
+        onChangeText={setCriteria}
+      />
+      <Action
+        primary
+        label={t('home.workspaceApprove', 'Approve plan')}
+        disabled={
+          disabled ||
+          !reason.trim() ||
+          lines.length < 1 ||
+          lines.length > 20 ||
+          new Set(lines).size !== lines.length ||
+          lines.some((s) => s.length > 500)
+        }
+        onPress={() => void change({ kind: 'approve', criteria: lines, reason })}
+      />
+      {(['defer', 'request-changes'] as const).map((kind) => (
+        <Action
+          key={kind}
+          label={t('task.' + kind, kind)}
+          disabled={disabled || !reason.trim()}
+          onPress={() => void change({ kind, reason })}
+        />
+      ))}
+    </>
   )
 }

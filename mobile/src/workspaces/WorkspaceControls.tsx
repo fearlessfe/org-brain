@@ -12,6 +12,7 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
   meta: { fontSize: typography.metaSize, color: colors.textSecondary },
   error: { color: colors.statusRed },
   button: {
+    maxWidth: '100%',
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
@@ -40,10 +41,18 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle
   },
+  editor: { minHeight: 160, maxHeight: 280 },
   messageField: {
     maxHeight: 120
   },
   group: { gap: spacing.sm },
+  panel: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.control,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle
+  },
   imageGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

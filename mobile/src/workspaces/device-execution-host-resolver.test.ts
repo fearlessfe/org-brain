@@ -137,17 +137,6 @@ describe('resolveDeviceExecutionHosts', () => {
       t
     })
     expect(hosts).toEqual([mockHost(DESKTOP_HOST_ID, 'MacBook')])
-    expect(listExecutionHosts).toHaveBeenNthCalledWith(1, {
-      projectId: PROJECT_ID,
-      includeCapabilities: true,
-      includeRework: true,
-      includeProtocolCapabilities: true
-    })
-    expect(listExecutionHosts).toHaveBeenNthCalledWith(2, {
-      projectId: PROJECT_ID,
-      includeCapabilities: true,
-      includeRework: true
-    })
   })
 
   it('fails closed without calling pairing.projectWorkerIds when desktop is older, unavailable, or missing apiOrigin', async () => {

@@ -1,3 +1,4 @@
+import { RoomShare } from './TaskTeam'
 import { listWorkspaceProjects } from '../../../src/shared/project-assistant-repositories'
 import { JieshengIntroduction } from './JieshengIntroduction'
 import { useState } from 'react'
@@ -129,6 +130,8 @@ function Workspace({
     return true
   }
   useBackClaim(goBack)
+  const selectedPlan =
+    plan && (plans.data?.pages.flatMap((p) => p.items).find((p) => p.id === plan.id) ?? plan)
   const writable = project.status === 'active'
   return (
     <View style={styles.screen}>
@@ -144,6 +147,9 @@ function Workspace({
               : room.title
             : (plan?.title ?? project.name)}
         </Text>
+        {room && writable && project.owner === subject && !isWorkspaceAgentConversation(room) && (
+          <RoomShare key={room.id} project={project} bridge={bridge} conversationId={room.id} />
+        )}
       </View>
       {room ? (
         <WorkspaceConversation
@@ -155,13 +161,13 @@ function Workspace({
           apiOrigin={apiOrigin}
           writable={writable}
         />
-      ) : plan ? (
+      ) : selectedPlan ? (
         <WorkspaceTask
           pairedHostId={pairedHostId}
-          key={plan.id}
+          key={selectedPlan.id + ':' + selectedPlan.currentVersion}
           bridge={bridge}
           project={project}
-          plan={plans.data?.pages.flatMap((p) => p.items).find((p) => p.id === plan.id) ?? plan}
+          plan={selectedPlan}
           subject={subject}
           apiOrigin={apiOrigin}
         />

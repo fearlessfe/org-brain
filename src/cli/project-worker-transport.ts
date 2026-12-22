@@ -25,7 +25,11 @@ import {
 
 export const MAX_REVOKED_RUN_TRACKING = 500
 
-export class LegacyHostProtocol extends Error {}
+export class LegacyHostProtocol extends Error {
+  constructor(readonly rejectsHostKind: boolean) {
+    super('Unsupported execution host protocol')
+  }
+}
 
 export class HostRevoked extends Error {
   constructor(
@@ -109,7 +113,7 @@ export async function postWorkerControl(
     hasCapabilities: Boolean(body.capabilities)
   })
   if (classified.kind === 'legacy-protocol') {
-    throw new LegacyHostProtocol()
+    throw new LegacyHostProtocol(/\b(hostKind|dispatchProtocolV2)\b/.test(JSON.stringify(payload)))
   }
   if (classified.kind === 'host-revoked') {
     throw new HostRevoked(classified.code, classified.message, classified.explicitRevocation)
@@ -142,6 +146,7 @@ export function extractPolledJob(payload: unknown, revokedRuns: ReadonlySet<stri
 
 export type WorkerCapabilityState = {
   legacy: boolean
+  includeParallel: boolean
   includeProtocolCapabilities: boolean
   advertiseRoom: boolean
   nextRoomProbe: number
@@ -154,6 +159,7 @@ export type WorkerCapabilityState = {
 export function createWorkerCapabilityState(): WorkerCapabilityState {
   return {
     legacy: false,
+    includeParallel: true,
     includeProtocolCapabilities: true,
     advertiseRoom: true,
     nextRoomProbe: 0,
@@ -163,7 +169,16 @@ export function createWorkerCapabilityState(): WorkerCapabilityState {
   }
 }
 
-export function applyLegacyCapabilityFallback(state: WorkerCapabilityState): void {
+export function applyLegacyCapabilityFallback(
+  state: WorkerCapabilityState,
+  error: LegacyHostProtocol
+): void {
+  if (state.includeParallel) {
+    state.includeParallel = false
+    if (!error.rejectsHostKind) {
+      return
+    }
+  }
   if (state.includeProtocolCapabilities) {
     state.includeProtocolCapabilities = false
     state.capabilities = undefined
@@ -216,6 +231,7 @@ export function buildWorkerPollBody(
   const reportActive = state.includeProtocolCapabilities && state.capabilities
   return {
     kind: 'poll' as const,
+    ...(reportActive && state.includeParallel && { supportsParallel: true }),
     ...(reportActive && { supportsVerification: true, activeRunIds: activeRunIds.slice(0, 32) }),
     ...(state.advertiseRoom &&
       state.capabilities && {

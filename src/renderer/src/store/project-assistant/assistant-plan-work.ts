@@ -1,40 +1,10 @@
+import { getPlanWorkWithDelivery } from '../../../../shared/project-assistant-execution'
+export { getPlanWorkWithDelivery }
 import { translate } from '@/i18n/i18n'
 import { copyConnectionDetails, type ConnectionCopyResult } from './connection-clipboard'
-import type {
-  OperationInput,
-  ProjectAssistantBridge,
-  PlanVersion,
-  WorkAction
-} from '@orca-cloud/project-assistant-contract'
+import type { PlanVersion, WorkAction } from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type { AssistantRuntime } from './assistant-runtime'
-
-export async function getPlanWorkWithDelivery(
-  bridge: ProjectAssistantBridge,
-  input: OperationInput<'getPlanWork'>
-) {
-  const withRepository = await bridge.getPlanWork({
-    ...input,
-    includeGitDelivery: true,
-    includeDeliverySnapshot: true,
-    includeDeliveryRepository: true
-  })
-  if (withRepository.kind !== 'error' || withRepository.error.code !== 'invalid-input') {
-    return withRepository
-  }
-  const snapshot = await bridge.getPlanWork({
-    ...input,
-    includeGitDelivery: true,
-    includeDeliverySnapshot: true
-  })
-  if (snapshot.kind !== 'error' || snapshot.error.code !== 'invalid-input') {
-    return snapshot
-  }
-  const result = await bridge.getPlanWork({ ...input, includeGitDelivery: true })
-  return result.kind === 'error' && result.error.code === 'invalid-input'
-    ? bridge.getPlanWork(input)
-    : result
-}
 
 export function createAssistantPlanWork(runtime: AssistantRuntime) {
   const { get, set, bridge } = runtime

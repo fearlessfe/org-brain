@@ -51,6 +51,7 @@ export type ActiveHostEntry = {
   credential: StoredHostCredential | null
   controller: AbortController
   timer: ReturnType<typeof setTimeout> | null
+  includeParallel?: boolean
   protocolTier: 0 | 1 | 2
   activeRun: ActiveDesktopWorkerRun | null
   localDispatchController: LocalDispatchHostController | null
@@ -225,6 +226,7 @@ export function buildPollBody(input: {
   workerId: string
   tools: ProbedExecutionTools
   readyRepositoryIds: string[]
+  includeParallel?: boolean
   protocolTier: 0 | 1 | 2
   activeRunIds?: readonly string[]
   dispatchProtocolV2?: boolean
@@ -255,6 +257,7 @@ export function buildPollBody(input: {
   return {
     workerId: input.workerId,
     kind: 'poll',
+    ...(input.protocolTier === 0 && input.includeParallel && { supportsParallel: true }),
     ...(input.protocolTier < 2 && roomStageAgents ? { roomStageAgents } : {}),
     ...(input.protocolTier === 0
       ? { supportsVerification: true, activeRunIds: (input.activeRunIds ?? []).slice(0, 32) }
