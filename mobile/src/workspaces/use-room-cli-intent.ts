@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
   CapabilitiesSchema,
@@ -9,6 +10,7 @@ import {
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { valueOf } from './workspace-service'
 import { useDeviceExecutionHosts } from './use-device-execution-hosts'
 
 // The contract package builds with zod 3; z.infer from zod 4 on its schemas degrades to unknown.
@@ -56,9 +58,35 @@ export function useRoomCliIntent({
   )
   const [workerId, selectWorker] = useState<string>()
   const target = matches?.length === 1 ? matches[0] : matches?.find((host) => host.id === workerId)
+  const checkRepositories = Boolean(
+    request && !hasImages && roomCliSupported && target?.capabilities?.dispatchProtocolV2
+  )
+  const repositories = useQuery({
+    queryKey: ['room-cli-repositories', apiOrigin, subject, projectId],
+    enabled: checkRepositories,
+    queryFn: () => valueOf(bridge.listProjectRepositories({ projectId })),
+    refetchInterval: 10000
+  })
+  const [selection, setSelection] = useState<{ hostId: string; repositoryId: string }>()
+  const selectedId =
+    selection && selection.hostId === target?.id ? selection.repositoryId : undefined
+  const ready = new Set(target?.capabilities?.readyRepositoryIds)
+  const candidates = checkRepositories
+    ? (repositories.data?.items.filter((item) => ready.has(item.repositoryId)) ?? [])
+    : []
+  const repository = selectedId
+    ? candidates.find((item) => item.repositoryId === selectedId)
+    : candidates.length === 1
+      ? candidates[0]
+      : undefined
   const cli =
-    request && !hasImages && target
-      ? RoomCliIntentSchema.safeParse({ ...request, version: 2, hostId: target.id })
+    request && !hasImages && target && (!checkRepositories || repository)
+      ? RoomCliIntentSchema.safeParse({
+          ...request,
+          version: 2,
+          hostId: target.id,
+          repositoryId: repository?.repositoryId
+        })
       : null
   const legacyMayExecute =
     Boolean(suggested) &&
@@ -111,6 +139,38 @@ export function useRoomCliIntent({
     if (matches && matches.length > 1 && !target) {
       return t('home.workspaceWorkerAmbiguous', 'Choose a worker on this computer.')
     }
+    if (checkRepositories) {
+      if (repositories.error) {
+        return repositories.error.message
+      }
+      if (repositories.isPending) {
+        return null
+      }
+      if (!repositories.data.items.length) {
+        return t(
+          'home.workspaceAddRepository',
+          'This project has no repositories. Add one on your paired computer, then check again.'
+        )
+      }
+      if (!candidates.length) {
+        return t(
+          'home.workspaceConfirmRepository',
+          'No project repository is ready. Confirm a repository in Orca on your paired computer, then check again.'
+        )
+      }
+      if (selectedId && !repository) {
+        return t(
+          'home.workspaceRepositoryChanged',
+          'The selected repository is no longer ready. Which repository should I use instead?'
+        )
+      }
+      if (!repository) {
+        return t(
+          'home.workspaceChooseRepository',
+          'Multiple repositories are ready. Which one should I use?'
+        )
+      }
+    }
     return cli && !cli.success
       ? t('home.workspaceInvalidStages', 'Include an instruction for each requested agent.')
       : null
@@ -125,6 +185,22 @@ export function useRoomCliIntent({
     matches,
     target,
     selectWorker,
+    candidates,
+    repository,
+    selectRepository: (repositoryId: string) => {
+      if (target) {
+        setSelection({ hostId: target.id, repositoryId })
+      }
+    },
+    clearRepository: () => setSelection(undefined),
+    recheck:
+      checkRepositories && (repositories.error || (!repositories.isPending && !candidates.length))
+        ? () => {
+            void hosts.refetch()
+            void repositories.refetch()
+          }
+        : undefined,
+    checking: hosts.isFetching || repositories.isFetching,
     roomCli: cli?.success ? cli.data : undefined,
     cliProblem,
     executionBlocked

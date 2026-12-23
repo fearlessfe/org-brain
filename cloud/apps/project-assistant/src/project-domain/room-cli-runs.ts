@@ -79,17 +79,26 @@ async function createCompatLocalDispatchForRoomCli(
   const items = WorkspaceRepositoryItemsSchema.parse(projectRow.repository_items ?? [])
   const readySet = new Set(hostCaps.readyRepositoryIds ?? [])
   const readyItems = items.filter((item) => readySet.has(item.repositoryId))
-  const targetRepo =
-    items.length === 1 ? items[0] : readyItems.length === 1 ? readyItems[0] : undefined
+  const targetRepo = intent.repositoryId
+    ? readyItems.find((item) => item.repositoryId === intent.repositoryId)
+    : readyItems.length === 1
+      ? readyItems[0]
+      : undefined
   if (!targetRepo) {
-    throw new DomainError({
-      code: 'unsupported-capability',
-      retryable: false,
-      message:
-        items.length === 0
-          ? 'Configure at least one project repository before dispatching a local agent task.'
-          : 'Multiple repositories exist in this project. Use the composer local-execution mode so the assistant can route to a specific repository.'
-    })
+    let message: string
+    if (!items.length) {
+      message = 'Add a repository to this project before running a local agent.'
+    } else if (readyItems.length) {
+      message = intent.repositoryId
+        ? 'The selected repository is no longer ready. Which available repository should run this task?'
+        : 'Multiple repositories are ready. Which repository should run this task?'
+    } else {
+      message =
+        hostCaps.hostKind === 'cli'
+          ? 'Map a project repository on the selected worker with --repo <repository-id>=<path>, then retry.'
+          : 'Confirm a repository for this project on the selected computer in Orca Desktop, then retry.'
+    }
+    throw new DomainError({ code: 'unsupported-capability', retryable: false, message })
   }
 
   const primaryStage = intent.stages[0]

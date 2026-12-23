@@ -31,6 +31,7 @@ async function readLocalDispatchMcpContext(
       project_id: string
       conversation_id: string
       requested_by: string
+      uses_shared_room_context: boolean
       task_title: string
       task_prompt: string
       action: string
@@ -54,6 +55,7 @@ async function readLocalDispatchMcpContext(
          d.project_id,
          d.conversation_id,
          d.requested_by,
+         d.uses_shared_room_context,
          d.task_title,
          d.task_prompt,
          d.action,
@@ -112,19 +114,26 @@ async function readLocalDispatchMcpContext(
   if (!row.host_authorized || !row.host_live || !row.lease_live) fail('not-found')
   if (!command) return true
 
-  const contextEntries = await client.query<{ id: string; text: string }>(
-    `SELECT e.id, e.text
-     FROM project_assistant.projects p
-     JOIN project_assistant.context_entries e
-       ON e.project_id = p.id AND e.version = p.context_version
-     WHERE p.id = $1
-     ORDER BY e.position ASC`,
-    [row.project_id]
-  )
-  const sources = [
-    { ref: row.dispatch_id, text: `# ${row.task_title}\n\n${row.task_prompt}` },
-    ...contextEntries.rows.map((e) => ({ ref: e.id, text: e.text }))
-  ]
+  const sources = [{ ref: row.dispatch_id, text: `# ${row.task_title}\n\n${row.task_prompt}` }]
+  if (row.uses_shared_room_context) {
+    const entries = await client.query<{ ref: string; text: string }>(
+      `SELECT entry->>'id' AS ref, entry->>'text' AS text
+       FROM project_assistant.projects p
+       JOIN project_assistant.context_versions v
+         ON v.project_id = p.id AND v.version = p.context_version
+       CROSS JOIN LATERAL jsonb_array_elements(v.payload->'entries') WITH ORDINALITY AS e(entry, position)
+       WHERE p.id = $1 AND (
+         entry->'source'->>'kind' = 'manual' OR EXISTS (
+           SELECT 1 FROM project_assistant.messages m
+           WHERE m.id::text = entry->'source'->>'messageId' AND m.conversation_id = $2
+             AND NOT EXISTS (SELECT 1 FROM project_assistant.withdrawn_messages x WHERE x.message_id = m.id)
+         )
+       )
+       ORDER BY e.position`,
+      [row.project_id, row.conversation_id]
+    )
+    sources.push(...entries.rows)
+  }
   if (command === 'start' || command.name === 'get_task_context') {
     return {
       dispatchId: row.dispatch_id,

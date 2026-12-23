@@ -7,9 +7,15 @@ import {
   v2HostCapabilities
 } from '../../test-support/local-dispatch-fixture.js'
 
-it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
-  'routes explicit @agent room CLI turns onto async v2 local_agent_dispatches after retiring room_cli_stages',
-  async () => {
+it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
+  { explicit: false, repositories: ['https://github.com/acme/cli-v2.git'] },
+  {
+    explicit: true,
+    repositories: ['https://github.com/acme/cli-v2.git', 'https://github.com/acme/other.git']
+  }
+])(
+  'routes @agent only to a ready project repository (explicit selection: $explicit)',
+  async ({ explicit, repositories }) => {
     const f = await createBackendHttpFixture()
     try {
       const project = OperationSchemas.createProject.output.parse(
@@ -28,14 +34,15 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             requestId: randomUUID(),
             change: {
               kind: 'repositories',
-              repositories: ['https://github.com/acme/cli-v2.git']
+              repositories
             }
           })
         ).status
       ).toBe(200)
-      const repoId = OperationSchemas.listProjectRepositories.output.parse(
+      const repos = OperationSchemas.listProjectRepositories.output.parse(
         (await f.call('listProjectRepositories', { projectId: project.id })).body
-      ).items[0]!.repositoryId
+      ).items
+      const repoId = repos.at(-1)!.repositoryId
       const room = OperationSchemas.createConversation.output.parse(
         (
           await f.call('createConversation', {
@@ -64,7 +71,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       const v2Caps = v2HostCapabilities({
         agents: ['codex', 'kimi'],
         hostKind: 'cli',
-        readyRepositoryIds: [repoId]
+        readyRepositoryIds: repos.map((repo) => repo.repositoryId)
       })
       await post(host.endpoint, host.token, {
         kind: 'poll-dispatches',
@@ -74,8 +81,44 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       await post(other.endpoint, other.token, {
         kind: 'poll-dispatches',
         workerId: otherWorkerId,
-        capabilities: v2Caps
+        capabilities: { ...v2Caps, readyRepositoryIds: explicit ? [repos[0]!.repositoryId] : [] }
       })
+
+      const unreadyTurn = OperationSchemas.submitTurn.output.parse(
+        (
+          await f.call('submitTurn', {
+            requestId: randomUUID(),
+            conversationId: room.id,
+            mode: { kind: 'chat' },
+            text: '@codex check unready',
+            roomCli: {
+              version: 2,
+              hostId: other.hostId,
+              ...(explicit && { repositoryId: repoId }),
+              stages: [{ agent: 'codex', instruction: 'check unready' }]
+            }
+          })
+        ).body
+      )
+      await expect
+        .poll(
+          async () =>
+            OperationSchemas.getTurn.output.parse(
+              (await f.call('getTurn', { turnId: unreadyTurn.id })).body
+            ).attempt.state,
+          { timeout: 15000 }
+        )
+        .toMatchObject({ kind: 'failed', error: { code: 'unsupported-capability' } })
+      expect(
+        OperationSchemas.listConversationLocalDispatches.output.parse(
+          (
+            await f.call('listConversationLocalDispatches', {
+              projectId: project.id,
+              conversationId: room.id
+            })
+          ).body
+        ).items
+      ).toHaveLength(0)
 
       const turn = OperationSchemas.submitTurn.output.parse(
         (
@@ -86,6 +129,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
             roomCli: {
               version: 2,
               hostId: host.hostId,
+              ...(explicit && { repositoryId: repoId }),
               stages: [
                 { agent: 'codex', instruction: '出方案' },
                 { agent: 'kimi', instruction: '执行' }

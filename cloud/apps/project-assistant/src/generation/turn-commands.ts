@@ -118,6 +118,7 @@ export async function submitTurn(
         const intent = RoomCliIntentSchema.safeParse({
           ...parseRoomCliRequest(input.text),
           hostId: input.roomCli.hostId,
+          repositoryId: input.roomCli.repositoryId,
           version: 2
         })
         if (

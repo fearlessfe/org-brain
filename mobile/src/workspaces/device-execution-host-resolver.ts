@@ -146,7 +146,17 @@ export async function resolveDeviceExecutionHosts({
       }
       const { hosts } = result.value
       const matched = hosts.find((host) => host.id === desktopHost.hostId)
-      return matched ? [matched] : []
+      if (!matched) {
+        return []
+      }
+      if (!matched.capabilities?.dispatchProtocolV2) {
+        return [matched]
+      }
+      const ready = new Set(desktopHost.readyRepositoryIds)
+      const readyRepositoryIds = (matched.capabilities.readyRepositoryIds ?? []).filter((id) =>
+        ready.has(id)
+      )
+      return [{ ...matched, capabilities: { ...matched.capabilities, readyRepositoryIds } }]
     }
   }
 }

@@ -29,7 +29,7 @@ import {
   type PickedWorkspaceImage
 } from './workspace-image-picker'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
-import { workspaceWorkerLabel } from './use-device-execution-hosts'
+import { RoomCliOptions } from './RoomCliOptions'
 import { useRoomCliIntent } from './use-room-cli-intent'
 import { valueOf } from './workspace-service'
 
@@ -188,7 +188,7 @@ export function WorkspaceConversation({
     hasImages: images.length > 0,
     capabilities
   })
-  const { request, matches, target, selectWorker, roomCli, cliProblem, executionBlocked } = intent
+  const { roomCli, executionBlocked } = intent
   const localExecBlocked = !roomCli && localDispatches.localExecutionBlocked
   const busy = action.busy || pickingImages
   const showStop = running && (!canQueue || !hasDraft)
@@ -240,6 +240,7 @@ export function WorkspaceConversation({
         setSent({ id: next.id, previous: latest })
       })
     ) {
+      intent.clearRepository()
       localDispatches.setLocalExecMode('off')
       setText('')
       setImages([])
@@ -311,23 +312,7 @@ export function WorkspaceConversation({
               setImageError(null)
             }}
           />
-          {request && !images.length && matches && matches.length > 1 && (
-            <View style={styles.row}>
-              {matches.map((host) => (
-                <Action
-                  key={host.id}
-                  primary={target?.id === host.id}
-                  label={workspaceWorkerLabel(host, matches)}
-                  onPress={() => selectWorker(host.id)}
-                />
-              ))}
-            </View>
-          )}
-          {cliProblem && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {cliProblem}
-            </Text>
-          )}
+          <RoomCliOptions intent={intent} busy={busy} hasImages={images.length > 0} />
           {imageError && <Text style={styles.error}>{imageError}</Text>}
           {action.error && <Text style={styles.error}>{action.error.message}</Text>}
           <WorkspaceComposer

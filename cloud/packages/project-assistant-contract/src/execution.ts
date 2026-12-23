@@ -248,6 +248,7 @@ export const RoomCliIntentSchema = z
     version: z.literal(2),
     hostId: id.optional(),
     host: z.string().trim().min(1).max(160).optional(),
+    repositoryId: id.optional(),
     stages: RoomCliStagesSchema
   })
   .strict()
