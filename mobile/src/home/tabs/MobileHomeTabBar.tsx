@@ -32,6 +32,7 @@ export function MobileHomeTabBar(props: {
   const styles = useThemedStyles(stylesSheet)
   const labels: Record<HomeTabId, string> = {
     feed: t('home.tabs.feed', 'Feed'),
+    jiesheng: t('home.cloudWorkspaces', 'Jiesheng'),
     bots: t('home.tabs.bots', 'Bots'),
     agents: t('home.tabs.agents', 'Agents'),
     usage: t('home.tabs.usage', 'Usage'),
@@ -89,7 +90,7 @@ function TabButton(props: {
         <Icon size={24} color={tint} active={props.selected} />
         <TabBadge count={props.badge} />
       </View>
-      <Text style={[styles.label, { color: tint }]} numberOfLines={1}>
+      <Text style={[styles.label, { color: tint }]} numberOfLines={1} adjustsFontSizeToFit>
         {props.label}
       </Text>
     </Pressable>
@@ -154,14 +155,16 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderTopColor: colors.borderSubtle
   },
   tab: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 44,
     minHeight: 44,
     alignItems: 'center',
     gap: 3,
     paddingTop: 2
   },
   icon: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
-  label: type.tabLabel,
+  label: { ...type.tabLabel, maxWidth: '100%' },
   // Over the glyph's top-right shoulder, where the old badge sat.
   badgeAnchor: { position: 'absolute', top: -spacing.xs, left: 20 },
   badge: { position: 'relative', top: 0, right: 0 }

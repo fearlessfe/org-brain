@@ -16,6 +16,8 @@ import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { Action, useWorkspaceStyles } from './WorkspaceControls'
 import { resolveDeviceWorkspaceDispatchTarget } from './device-execution-host-resolver'
+import { useWorkspaceComputer, WorkspaceComputerPicker } from './WorkspaceComputer'
+import { useDeviceExecutionHosts } from './use-device-execution-hosts'
 import { resolveWorkspaceApiOrigin } from './workspace-api-origin'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
@@ -43,14 +45,12 @@ export function WorkspaceLocalDispatchCard({
   bridge,
   dispatch,
   viewerSubject,
-  pairedHostId,
   apiOrigin: explicitApiOrigin,
   writable
 }: {
   bridge: ProjectAssistantBridge
   dispatch: LocalDispatchRecord
   viewerSubject: string
-  pairedHostId: string
   apiOrigin?: string
   writable: boolean
 }) {
@@ -60,6 +60,8 @@ export function WorkspaceLocalDispatchCard({
   const cache = useQueryClient()
   const action = useWorkspaceAction()
   const openMobileSession = useOpenMobileSession()
+  const { computer } = useWorkspaceComputer()
+  const pairedHostId = computer?.id
   const { client, state: hostConnectionState } = useHostClient(pairedHostId)
   const [confirmingAbandonRetry, setConfirmingAbandonRetry] = useState(false)
   const isRequester = dispatch.requestedBy === viewerSubject
@@ -109,7 +111,13 @@ export function WorkspaceLocalDispatchCard({
   const statusLabel = localDispatchStatusText(dispatch, t)
   const actions = localDispatchActionAvailability(dispatch, isRequester, writable)
 
-  const resolvedTarget = targetQuery.data ?? null
+  const canRun = actions.confirm || actions.retry || actions.abandonRetry || actions.proposeFollowUp
+  const hosts = useDeviceExecutionHosts(bridge, dispatch.projectId, canRun, {
+    expectedSubject: viewerSubject,
+    apiOrigin
+  })
+  const matched = hosts.data?.some((host) => host.id === dispatch.hostId)
+  const resolvedTarget = hostConnectionState === 'connected' ? targetQuery.data : null
 
   return (
     <View style={cardStyles.card}>
@@ -175,12 +183,23 @@ export function WorkspaceLocalDispatchCard({
       {dispatch.errorMessage && <Text style={styles.error}>{dispatch.errorMessage}</Text>}
       {action.error && <Text style={styles.error}>{action.error.message}</Text>}
 
+      {canRun && !matched && (
+        <>
+          <WorkspaceComputerPicker disabled={action.busy} />
+          {computer && !hosts.isPending && (
+            <Text style={styles.meta}>
+              {hosts.problem ??
+                t('projectAssistant.dispatchComputer', 'Choose the computer for this task.')}
+            </Text>
+          )}
+        </>
+      )}
       <View style={styles.row}>
         {actions.confirm && (
           <>
             <Action
               primary
-              disabled={action.busy}
+              disabled={action.busy || !matched}
               label={t('projectAssistant.dispatchConfirmRun', 'Confirm & run locally')}
               onPress={() => {
                 void action.run(['confirm-dispatch', dispatch.id], async (requestId) => {
@@ -215,7 +234,7 @@ export function WorkspaceLocalDispatchCard({
           </>
         )}
 
-        {resolvedTarget && dispatch.status !== 'awaiting-confirmation' && (
+        {pairedHostId && resolvedTarget && dispatch.status !== 'awaiting-confirmation' && (
           <Action
             label={t('projectAssistant.dispatchOpenLocalSession', 'Open local session')}
             onPress={() => {
@@ -275,7 +294,7 @@ export function WorkspaceLocalDispatchCard({
             )}
             {actions.proposeFollowUp && (
               <Action
-                disabled={action.busy}
+                disabled={action.busy || !matched}
                 label={t('projectAssistant.dispatchProposeFix', 'Propose fix')}
                 onPress={() => {
                   void action.run(['propose-fix', dispatch.id], async (requestId) => {
@@ -306,7 +325,7 @@ export function WorkspaceLocalDispatchCard({
               <View style={styles.row}>
                 <Action
                   primary
-                  disabled={action.busy}
+                  disabled={action.busy || !matched}
                   label={t(
                     'projectAssistant.dispatchConfirmAbandonRetry',
                     'Confirm abandon & retry'
@@ -336,7 +355,7 @@ export function WorkspaceLocalDispatchCard({
             </View>
           ) : (
             <Action
-              disabled={action.busy}
+              disabled={action.busy || !matched}
               label={t('projectAssistant.dispatchAbandonAndRetry', 'Abandon & retry')}
               onPress={() => {
                 setConfirmingAbandonRetry(true)
@@ -346,7 +365,7 @@ export function WorkspaceLocalDispatchCard({
 
         {actions.retry && (
           <Action
-            disabled={action.busy}
+            disabled={action.busy || !matched}
             label={t('projectAssistant.dispatchRetry', 'Retry')}
             onPress={() => {
               void action.run(['retry-dispatch', dispatch.id], async (requestId) => {

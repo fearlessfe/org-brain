@@ -15,16 +15,13 @@ import type {
   TurnMode
 } from '@orca-cloud/project-assistant-contract'
 import { isActiveTurn, listRoomMessages } from '../../../src/shared/project-assistant-room-turn'
-import { TextField } from '../components/composer-input/TextField'
+import { WorkspaceComposer } from './WorkspaceComposer'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useKeyboardOcclusion } from '../platform/keyboard/keyboard-occlusion'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { WorkspaceConversationTranscript } from './WorkspaceConversationTranscript'
 import { WorkspaceDraftImageGrid } from './WorkspaceDraftImageGrid'
-import {
-  WorkspaceLocalExecutionBar,
-  useWorkspaceLocalDispatches
-} from './WorkspaceLocalExecutionBar'
+import { useWorkspaceLocalDispatches } from './use-workspace-local-dispatches'
 import {
   WorkspaceImagePermissionError,
   WorkspaceImageTooLargeError,
@@ -41,14 +38,12 @@ export function WorkspaceConversation({
   room,
   subject,
   apiOrigin,
-  writable,
-  pairedHostId
+  writable
 }: {
   bridge: ProjectAssistantBridge
   room: Conversation
   subject: string
   apiOrigin?: string
-  pairedHostId: string
   writable: boolean
 }) {
   const styles = useWorkspaceStyles()
@@ -131,7 +126,6 @@ export function WorkspaceConversation({
     bridge,
     projectId: room.projectId,
     conversationId,
-    pairedHostId,
     subject,
     apiOrigin,
     plan,
@@ -184,21 +178,43 @@ export function WorkspaceConversation({
     }
   }
   const hasDraft = text.trim().length > 0 || images.length > 0
-  const { request, matches, target, selectWorker, roomCli, cliProblem, executionBlocked } =
-    useRoomCliIntent({
-      bridge,
-      projectId: room.projectId,
-      pairedHostId,
-      subject,
-      apiOrigin,
-      plan,
-      text,
-      hasImages: images.length > 0,
-      capabilities
-    })
+  const intent = useRoomCliIntent({
+    bridge,
+    projectId: room.projectId,
+    subject,
+    apiOrigin,
+    plan,
+    text,
+    hasImages: images.length > 0,
+    capabilities
+  })
+  const { request, matches, target, selectWorker, roomCli, cliProblem, executionBlocked } = intent
   const localExecBlocked = !roomCli && localDispatches.localExecutionBlocked
+  const busy = action.busy || pickingImages
+  const showStop = running && (!canQueue || !hasDraft)
+  const canSend =
+    !showStop &&
+    !executionBlocked &&
+    !localExecBlocked &&
+    hasDraft &&
+    !busy &&
+    (!plan || !!title.trim())
+  const stop = () => {
+    const current = turn.data
+    if (current) {
+      void action.run(['stop', current.attempt.id], (requestId) =>
+        valueOf(
+          bridge.cancelTurn({
+            turnId: current.id,
+            expectedAttemptId: current.attempt.id,
+            requestId
+          })
+        )
+      )
+    }
+  }
   const send = async () => {
-    if (executionBlocked || localExecBlocked) {
+    if (!canSend) {
       return
     }
     if (images.length > 0 && capabilities.data && !supportsMessageImages(capabilities.data)) {
@@ -224,6 +240,7 @@ export function WorkspaceConversation({
         setSent({ id: next.id, previous: latest })
       })
     ) {
+      localDispatches.setLocalExecMode('off')
       setText('')
       setImages([])
       setImageError(null)
@@ -266,13 +283,12 @@ export function WorkspaceConversation({
             messages={messages}
             dispatches={dispatches}
             subject={subject}
-            pairedHostId={pairedHostId}
             apiOrigin={apiOrigin}
             writable={writable}
           />
         )}
         {running && (
-          <Text style={styles.body}>
+          <Text style={styles.chat}>
             {event?.attemptId === attempt && event?.event.kind === 'checkpoint'
               ? event.event.text
               : turn.data?.attempt.state.kind === 'queued'
@@ -287,15 +303,6 @@ export function WorkspaceConversation({
       </ScrollView>
       {writable && (
         <View style={styles.composer}>
-          {plan && (
-            <TextField
-              label={t('projectAssistant.planTitle', 'Plan title')}
-              value={title}
-              editable={!action.busy}
-              onChangeText={setTitle}
-              maxLength={200}
-            />
-          )}
           <WorkspaceDraftImageGrid
             images={images}
             busy={action.busy}
@@ -304,73 +311,6 @@ export function WorkspaceConversation({
               setImageError(null)
             }}
           />
-          {!plan && localDispatches.supported && (
-            <WorkspaceLocalExecutionBar
-              mode={localDispatches.localExecMode}
-              setMode={localDispatches.setLocalExecMode}
-              busy={action.busy}
-              problem={localDispatches.localExecutionProblem}
-            />
-          )}
-          <TextField
-            multiline
-            style={styles.messageField}
-            label={t('projectAssistant.message', 'Message')}
-            value={text}
-            editable={!action.busy}
-            onChangeText={setText}
-            maxLength={48000}
-          />
-          <View style={styles.row}>
-            <Action
-              label={t('projectAssistant.attachImage', 'Attach image')}
-              disabled={action.busy || pickingImages || images.length >= MAX_MESSAGE_IMAGES}
-              onPress={() => void attachImages()}
-            />
-            <Action
-              label={
-                plan
-                  ? t('projectAssistant.cancel', 'Cancel')
-                  : t('projectAssistant.generatePlan', 'Generate a plan')
-              }
-              disabled={action.busy || running}
-              onPress={() => setPlan(!plan)}
-            />
-            {running && turn.data && (!canQueue || !hasDraft) ? (
-              <Action
-                label={t('projectAssistant.stop', 'Stop')}
-                disabled={action.busy}
-                onPress={() => {
-                  const current = turn.data
-                  if (current) {
-                    void action.run(['stop', current.attempt.id], (requestId) =>
-                      valueOf(
-                        bridge.cancelTurn({
-                          turnId: current.id,
-                          expectedAttemptId: current.attempt.id,
-                          requestId
-                        })
-                      )
-                    )
-                  }
-                }}
-              />
-            ) : (
-              <Action
-                primary
-                label={t('projectAssistant.send', 'Send')}
-                disabled={
-                  executionBlocked ||
-                  localExecBlocked ||
-                  !hasDraft ||
-                  action.busy ||
-                  pickingImages ||
-                  (plan && !title.trim())
-                }
-                onPress={() => void send()}
-              />
-            )}
-          </View>
           {request && !images.length && matches && matches.length > 1 && (
             <View style={styles.row}>
               {matches.map((host) => (
@@ -390,6 +330,27 @@ export function WorkspaceConversation({
           )}
           {imageError && <Text style={styles.error}>{imageError}</Text>}
           {action.error && <Text style={styles.error}>{action.error.message}</Text>}
+          <WorkspaceComposer
+            text={text}
+            setText={setText}
+            plan={plan}
+            setPlan={setPlan}
+            title={title}
+            setTitle={setTitle}
+            local={localDispatches}
+            cli={!!intent.request}
+            busy={busy}
+            running={!!running}
+            canSend={canSend}
+            send={send}
+            stop={showStop ? stop : undefined}
+            attach={
+              images.length < MAX_MESSAGE_IMAGES &&
+              (!capabilities.data || supportsMessageImages(capabilities.data))
+                ? attachImages
+                : undefined
+            }
+          />
         </View>
       )}
     </View>

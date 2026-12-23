@@ -1,10 +1,16 @@
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import { spacing, radii, typography } from '../theme/mobile-theme'
+import { spacing, radii, type, typography } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 
 const workspaceStylesSheet = themedStyleSheet((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bgBase },
+  page: { flex: 1, backgroundColor: colors.groupedPage },
+  grow: { flexGrow: 1 },
+  list: { paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl },
+  tabs: { marginHorizontal: spacing.lg },
+  chat: { ...type.chatBody, color: colors.textPrimary },
+  ownChat: { ...type.chatBody, color: colors.bgBase },
   stack: { padding: spacing.lg, gap: spacing.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
   title: { fontSize: typography.titleSize, fontWeight: '600', color: colors.textPrimary },
@@ -32,19 +38,18 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     maxWidth: '90%',
     padding: spacing.md,
     gap: spacing.sm,
-    backgroundColor: colors.chatUserSurface,
-    borderRadius: radii.control
+    backgroundColor: colors.surfaceBright,
+    borderRadius: radii.surface
   },
   composer: {
     padding: spacing.md,
-    gap: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle
+    gap: spacing.sm
   },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  modeTitle: { flex: 1, ...type.rowTitle, color: colors.textPrimary },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  messageField: { flex: 1, borderRadius: radii.floating },
   editor: { minHeight: 160, maxHeight: 280 },
-  messageField: {
-    maxHeight: 120
-  },
   group: { gap: spacing.sm },
   panel: {
     gap: spacing.sm,

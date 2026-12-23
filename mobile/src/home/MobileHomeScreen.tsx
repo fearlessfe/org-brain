@@ -1,5 +1,5 @@
-import { useFocusEffect } from 'expo-router'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Alert, BackHandler, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -31,6 +31,7 @@ import { useOpenMobileHostEdit } from '../host-screen/identity/use-open-mobile-h
 import { mobileConnectionPathLabel } from '../transport/connection/mobile-connection-path-label'
 import { newWorkspaceOverlayHref } from '../new-workspace/new-workspace-overlay-route'
 import { handOffPastedPairingCode } from '../pairing/pasted-pairing-code'
+import { WorkspaceScreen } from '../workspaces/WorkspaceScreen'
 import { useMobileHomeData } from './use-mobile-home-data'
 import { useHomeSparePage } from './use-home-spare-page'
 import { HOME_TABS, type HomeTabId } from './tabs/home-tabs'
@@ -65,9 +66,15 @@ export function MobileHomeScreen() {
   const forceReconnectHost = useForceReconnect()
   const [actionTarget, setActionTarget] = useState<HostProfile | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<{ id: string; name: string } | null>(null)
-  const [tab, setTab] = useState<HomeTabId>('feed')
+  const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>()
+  const initialTab = requestedTab === 'jiesheng' ? 'jiesheng' : 'feed'
+  const [tab, setTab] = useState<HomeTabId>(initialTab)
+  const [projectOpen, setProjectOpen] = useState(false)
+  const inProject = tab === 'jiesheng' && projectOpen
   // A tab mounts on first visit and then stays mounted, keeping its scroll and data.
-  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<HomeTabId>>(() => new Set(['feed']))
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<HomeTabId>>(
+    () => new Set([initialTab])
+  )
   const [automationsHostId, setAutomationsHostId] = useState<string | null>(null)
   const [newBotOpen, setNewBotOpen] = useState(false)
   const openBotHome = useOpenBotHome({ standalone: true })
@@ -83,7 +90,8 @@ export function MobileHomeScreen() {
   )
   // What Home's bottom chrome covers: the tab bar, plus the Agents or Bots bar above it.
   const bottomCovered =
-    tabBarHeight + (tab === 'agents' ? agentsBarHeight : tab === 'bots' ? botsBarHeight : 0)
+    (inProject ? 0 : tabBarHeight) +
+    (tab === 'agents' ? agentsBarHeight : tab === 'bots' ? botsBarHeight : 0)
   // The pill floats over whatever screen is on top, so only a focused Home asks it to clear Home's bars.
   useMobileDictationClearance(focused ? bottomCovered : 0)
   const agentActions = useAgentListRowActions(
@@ -97,10 +105,18 @@ export function MobileHomeScreen() {
     setVisitedTabs((visited) => (visited.has(next) ? visited : new Set([...visited, next])))
   }, [])
 
+  const { router, setHostCatalog } = data
+  useEffect(() => {
+    if (requestedTab === 'jiesheng') {
+      selectTab('jiesheng')
+      router.setParams({ tab: '' })
+    }
+  }, [requestedTab, router, selectTab])
+
   // Android Back from another tab returns to Feed before it leaves the app.
   useFocusEffect(
     useCallback(() => {
-      if (tab === 'feed') {
+      if (tab === 'feed' || inProject) {
         return undefined
       }
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -108,11 +124,10 @@ export function MobileHomeScreen() {
         return true
       })
       return () => subscription.remove()
-    }, [selectTab, tab])
+    }, [inProject, selectTab, tab])
   )
 
   // Stable handlers keep the memoized Feed sections and desktop rows from redrawing on every Home update.
-  const { router, setHostCatalog } = data
   const seeAllAgents = useCallback(() => selectTab('agents'), [selectTab])
   const seeAllBots = useCallback(() => selectTab('bots'), [selectTab])
 
@@ -250,6 +265,13 @@ export function MobileHomeScreen() {
                     onOpenSettings={openSettings}
                     active={id === tab}
                   />
+                ) : id === 'jiesheng' ? (
+                  <WorkspaceScreen
+                    active={id === tab && focused}
+                    hosts={data.sortedHosts}
+                    onPair={pairDesktop}
+                    onProjectOpenChange={setProjectOpen}
+                  />
                 ) : id === 'bots' ? (
                   <MobileHomeBotsTab
                     data={data}
@@ -299,7 +321,10 @@ export function MobileHomeScreen() {
           bottom={tabBarHeight + spacing.lg}
           onPress={() => fab?.onPress()}
         />
-        <View onLayout={(event) => setTabBarHeight(event.nativeEvent.layout.height)}>
+        <View
+          style={inProject && styles.hidden}
+          onLayout={(event) => setTabBarHeight(event.nativeEvent.layout.height)}
+        >
           <HomeTabBarUnderKeyboard focused={focused}>
             <MobileHomeTabBar
               tabs={HOME_TABS}
@@ -361,7 +386,6 @@ export function MobileHomeScreen() {
             onDisconnect: disconnectHostClient,
             onDiagnostics: (hostId) =>
               data.router.push({ pathname: '/connection-log', params: { hostId } }),
-            onWorkspaces: (hostId) => data.router.push(`/workspaces/${encodeURIComponent(hostId)}`),
             onEdit: openMobileHostEdit,
             onRemove: (host) => setConfirmRemove(host),
             t

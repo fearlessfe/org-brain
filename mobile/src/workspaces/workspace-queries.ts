@@ -49,5 +49,5 @@ export function useWorkspaceAction() {
       pending.current = false
     }
   }
-  return { run, busy: mutation.isPending, error: mutation.error }
+  return { run, busy: mutation.isPending, error: mutation.error, reset: mutation.reset }
 }

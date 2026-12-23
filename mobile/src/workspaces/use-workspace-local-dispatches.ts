@@ -9,21 +9,18 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Text, View } from 'react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { Action, useWorkspaceStyles } from './WorkspaceControls'
 import { useDeviceExecutionHosts } from './use-device-execution-hosts'
 import { valueOf } from './workspace-service'
 
 type Capabilities = ReturnType<typeof CapabilitiesSchema.parse>
 
-export type MobileLocalExecMode = 'off' | 'inspect-only' | 'propose-modify'
+type MobileLocalExecMode = 'off' | 'inspect-only' | 'propose-modify'
 
 export function useWorkspaceLocalDispatches({
   bridge,
   projectId,
   conversationId,
-  pairedHostId,
   subject,
   apiOrigin,
   plan,
@@ -32,7 +29,6 @@ export function useWorkspaceLocalDispatches({
   bridge: ProjectAssistantBridge
   projectId: ProjectId
   conversationId: ConversationId
-  pairedHostId: string
   subject: string
   apiOrigin?: string
   plan: boolean
@@ -74,7 +70,6 @@ export function useWorkspaceLocalDispatches({
   const pairedHosts = useDeviceExecutionHosts(
     bridge,
     projectId,
-    pairedHostId,
     Boolean(!plan && supported && localExecMode !== 'off'),
     { expectedSubject: subject, apiOrigin }
   )
@@ -96,31 +91,41 @@ export function useWorkspaceLocalDispatches({
         }
       : undefined
 
-  // Spec (project-unified-workspace-and-execution-design 4.2/4.3): a local mode
-  // must never silently downgrade to a cloud turn — block and explain instead.
-  const localExecActive = !plan && supported && localExecMode !== 'off'
-  const localExecutionBlocked = localExecActive && !localExecutionGrant
-  const localExecutionProblem = !localExecActive
-    ? null
-    : localExecutionGrant
-      ? null
-      : pairedHosts.isPending
-        ? t(
-            'projectAssistant.localExecPreparing',
-            'Connecting to your paired computer — local execution is not ready yet.'
-          )
-        : (pairedHosts.problem ??
-          (pairedDeviceHost === null
-            ? t('home.workspaceDeviceOffline', 'Reconnect this computer to run a local agent.')
-            : pairedDeviceHost.capabilities?.dispatchProtocolV2 === false
-              ? t(
-                  'projectAssistant.localExecLegacyCliGate',
-                  'Legacy CLI worker does not support Phase 3a dispatches — open Orca Desktop or run in cloud mode.'
-                )
-              : t(
-                  'projectAssistant.localExecConfirmRepoHint',
-                  'Confirm a local repository on your paired computer to enable local runs.'
-                )))
+  // Losing a computer or capability must not turn an explicit local request into a cloud message.
+  const localExecutionBlocked = !plan && localExecMode !== 'off' && !localExecutionGrant
+  function executionProblem() {
+    if (!localExecutionBlocked) {
+      return null
+    }
+    if (!supported) {
+      return t(
+        'home.workspaceDeviceCliUnavailable',
+        'This workspace service cannot run a local agent on the selected computer.'
+      )
+    }
+    if (pairedHosts.isPending) {
+      return t(
+        'projectAssistant.localExecPreparing',
+        'Connecting to your paired computer — local execution is not ready yet.'
+      )
+    }
+    if (pairedHosts.problem) {
+      return pairedHosts.problem
+    }
+    if (!pairedDeviceHost) {
+      return t('home.workspaceDeviceOffline', 'Reconnect this computer to run a local agent.')
+    }
+    if (!pairedDeviceHost.capabilities?.dispatchProtocolV2) {
+      return t(
+        'projectAssistant.localExecLegacyCliGate',
+        'Open Orca Desktop on this computer to run local tasks.'
+      )
+    }
+    return t(
+      'projectAssistant.localExecConfirmRepoHint',
+      'Confirm a local repository on your paired computer to enable local runs.'
+    )
+  }
 
   const dispatches: LocalDispatchRecord[] = dispatchesQuery.data?.items ?? []
   return {
@@ -128,51 +133,8 @@ export function useWorkspaceLocalDispatches({
     localExecMode,
     setLocalExecMode,
     dispatches,
-    pairedProblem: pairedHosts.problem,
-    pairedDeviceHost,
-    readyRepoCount: readyRepoIds.length,
     localExecutionGrant,
-    localExecutionProblem,
+    localExecutionProblem: executionProblem(),
     localExecutionBlocked
   }
-}
-
-export function WorkspaceLocalExecutionBar({
-  mode,
-  setMode,
-  busy,
-  problem
-}: {
-  mode: MobileLocalExecMode
-  setMode: (mode: MobileLocalExecMode) => void
-  busy: boolean
-  problem?: string | null
-}) {
-  const styles = useWorkspaceStyles()
-  const t = useMobileTranslation()
-  return (
-    <View style={styles.group}>
-      <View style={styles.row}>
-        <Action
-          selected={mode === 'off'}
-          disabled={busy}
-          label={t('projectAssistant.localExecOffShort', 'Cloud only')}
-          onPress={() => setMode('off')}
-        />
-        <Action
-          selected={mode === 'inspect-only'}
-          disabled={busy}
-          label={t('projectAssistant.localExecInspectShort', 'Inspect')}
-          onPress={() => setMode('inspect-only')}
-        />
-        <Action
-          selected={mode === 'propose-modify'}
-          disabled={busy}
-          label={t('projectAssistant.localExecModifyShort', 'Propose changes')}
-          onPress={() => setMode('propose-modify')}
-        />
-      </View>
-      {mode !== 'off' && problem && <Text style={styles.meta}>{problem}</Text>}
-    </View>
-  )
 }

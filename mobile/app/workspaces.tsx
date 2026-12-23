@@ -1,6 +1,13 @@
-import { WorkspaceScreen } from '../src/workspaces/WorkspaceScreen'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback } from 'react'
 
-// Keep the account callback reachable when the app opens from an email.
-export default function WorkspaceCallbackRoute() {
-  return <WorkspaceScreen />
+// Email callbacks and links from older shells belong to the account-level tab.
+export default function WorkspaceRedirect() {
+  const router = useRouter()
+  useFocusEffect(
+    useCallback(() => {
+      router.dismissTo({ pathname: '/', params: { tab: 'jiesheng' } })
+    }, [router])
+  )
+  return null
 }

@@ -1,5 +1,4 @@
-// Stacked so a screen pushed over another (e.g. /workspaces over /workspaces/[hostId]) hands
-// callbacks back to the screen underneath when it pops.
+// A callback can arrive before the account tab mounts.
 const consumers: ((url: string) => void)[] = []
 let pendingCallbackUrl: string | null = null
 let claimedInitialUrl: string | null = null

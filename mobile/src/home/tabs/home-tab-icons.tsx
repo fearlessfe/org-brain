@@ -1,4 +1,5 @@
 // Bottom tab bar glyphs only: outline when idle, solid when active. Row avatars keep their own icons.
+import { MessageCircle } from 'lucide-react-native'
 import Svg, { Ellipse, Path } from 'react-native-svg'
 import type { HomeTabId } from './home-tabs'
 
@@ -110,6 +111,9 @@ function AutomationsIcon({ size, color, active }: HomeTabIconProps) {
 
 export const HOME_TAB_ICONS: Record<HomeTabId, (props: HomeTabIconProps) => React.JSX.Element> = {
   feed: FeedIcon,
+  jiesheng: ({ size, color, active }) => (
+    <MessageCircle size={size} color={color} fill={active ? color : 'none'} />
+  ),
   bots: BotsIcon,
   agents: AgentsIcon,
   usage: UsageIcon,

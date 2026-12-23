@@ -13,7 +13,6 @@ export function WorkspaceConversationTranscript({
   messages,
   dispatches,
   subject,
-  pairedHostId,
   apiOrigin,
   writable
 }: {
@@ -21,7 +20,6 @@ export function WorkspaceConversationTranscript({
   messages: readonly Message[]
   dispatches: readonly LocalDispatchRecord[]
   subject: string
-  pairedHostId: string
   apiOrigin?: string
   writable: boolean
 }) {
@@ -37,6 +35,7 @@ export function WorkspaceConversationTranscript({
   return (
     <>
       {messages.map((m) => {
+        const mine = m.author.kind === 'user' && m.author.subject === subject
         const inlineDispatches = (m.parts ?? [])
           .map((part) =>
             part.kind === 'tool' && part.localDispatch
@@ -45,7 +44,7 @@ export function WorkspaceConversationTranscript({
           )
           .filter((d): d is LocalDispatchRecord => d !== undefined)
         return (
-          <View key={m.id} style={m.author.kind === 'user' ? styles.user : styles.group}>
+          <View key={m.id} style={mine ? styles.user : styles.group}>
             {m.author.kind === 'user' && m.author.subject !== subject && (
               <Text style={styles.meta}>{m.author.subject}</Text>
             )}
@@ -53,7 +52,7 @@ export function WorkspaceConversationTranscript({
               <WorkspaceMessageImages bridge={bridge} images={m.images} />
             )}
             {m.text.length > 0 && (
-              <Text selectable style={styles.body}>
+              <Text selectable style={mine ? styles.ownChat : styles.chat}>
                 {m.text}
               </Text>
             )}
@@ -63,7 +62,6 @@ export function WorkspaceConversationTranscript({
                 bridge={bridge}
                 dispatch={d}
                 viewerSubject={subject}
-                pairedHostId={pairedHostId}
                 apiOrigin={apiOrigin}
                 writable={writable}
               />
@@ -77,7 +75,6 @@ export function WorkspaceConversationTranscript({
           bridge={bridge}
           dispatch={d}
           viewerSubject={subject}
-          pairedHostId={pairedHostId}
           apiOrigin={apiOrigin}
           writable={writable}
         />

@@ -19,7 +19,6 @@ export type TaskProps = {
   plan: Plan
   subject: string
   apiOrigin?: string
-  pairedHostId: string
 }
 export type TaskContext = TaskProps & {
   work: TaskState

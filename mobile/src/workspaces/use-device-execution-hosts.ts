@@ -8,6 +8,7 @@ import {
   WorkspaceDeviceAccountError,
   resolveDeviceExecutionHosts
 } from './device-execution-host-resolver'
+import { useWorkspaceComputer } from './WorkspaceComputer'
 import { resolveWorkspaceApiOrigin } from './workspace-api-origin'
 
 export { WorkspaceDeviceAccountError, resolveDeviceExecutionHosts }
@@ -29,11 +30,12 @@ export function workspaceWorkerLabel(
 export function useDeviceExecutionHosts(
   bridge: ProjectAssistantBridge,
   projectId: ProjectId,
-  pairedHostId: string,
   enabled = true,
   options: UseDeviceExecutionHostsOptions
 ) {
   const t = useMobileTranslation()
+  const { computer } = useWorkspaceComputer()
+  const pairedHostId = enabled ? computer?.id : undefined
   const { client, state } = useHostClient(pairedHostId)
   const lastConnectedAt = useLastConnectedAt(pairedHostId)
   const presentedState = useCalmConnectionState(state, lastConnectedAt)
@@ -42,7 +44,6 @@ export function useDeviceExecutionHosts(
     !connected &&
     (presentedState === 'connected' ||
       (lastConnectedAt === null && (state === 'connecting' || state === 'handshaking')))
-  const offline = !connected && !connecting
   const { expectedSubject } = options
   const apiOrigin = options.apiOrigin ?? resolveWorkspaceApiOrigin() ?? undefined
   const query = useQuery({
@@ -73,15 +74,16 @@ export function useDeviceExecutionHosts(
     },
     refetchInterval: 10000
   })
-  const offlineProblem = !offline
-    ? undefined
-    : state === 'auth-failed'
-      ? t('home.workspaceDevicePairAgain', 'Pair this computer again to run a local agent.')
-      : t('home.workspaceDeviceOffline', 'Reconnect this computer to run a local agent.')
+  const offlineProblem =
+    !pairedHostId || connected || connecting
+      ? undefined
+      : state === 'auth-failed'
+        ? t('home.workspaceDevicePairAgain', 'Pair this computer again to run a local agent.')
+        : t('home.workspaceDeviceOffline', 'Reconnect this computer to run a local agent.')
   return {
     ...query,
-    isPending: !offline && (connecting || query.isPending),
-    data: !offline && !query.error ? query.data : undefined,
+    isPending: !!pairedHostId && (connecting || (connected && query.isPending)),
+    data: connected && !query.error ? query.data : undefined,
     offlineProblem,
     problem: offlineProblem ?? query.error?.message
   }

@@ -73,11 +73,18 @@ export function TaskTeam({ task, data }: Props) {
   )
 }
 
-export function RoomShare({
-  bridge,
-  project,
-  conversationId
-}: Pick<TaskContext, 'bridge' | 'project'> & { conversationId: ConversationId }) {
+function RoomShare(props: RoomShareProps) {
+  const t = useMobileTranslation()
+  return (
+    <TaskGroup label={t('task.share', 'Share this room with member')}>
+      <RoomShareForm {...props} />
+    </TaskGroup>
+  )
+}
+
+type RoomShareProps = Pick<TaskContext, 'bridge' | 'project'> & { conversationId: ConversationId }
+
+export function RoomShareForm({ bridge, project, conversationId }: RoomShareProps) {
   const [email, setEmail] = useState('')
   const [shared, setShared] = useState(false)
   const t = useMobileTranslation()
@@ -85,7 +92,7 @@ export function RoomShare({
   const action = useWorkspaceAction()
   const target = MemberEmailSchema.safeParse(email)
   return (
-    <TaskGroup label={t('task.share', 'Share this room with member')}>
+    <>
       <TextField
         autoCapitalize="none"
         keyboardType="email-address"
@@ -125,6 +132,6 @@ export function RoomShare({
           {action.error.message}
         </Text>
       )}
-    </TaskGroup>
+    </>
   )
 }

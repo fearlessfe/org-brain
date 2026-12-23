@@ -12,6 +12,7 @@ import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
+import { useWorkspaceComputer, WorkspaceComputerPicker } from './WorkspaceComputer'
 import { TaskDispatch } from './TaskDispatch'
 import { ExecutionResult, Inspection, WorkEvent, type ChangeWork } from './TaskActivity'
 import { TaskGroup, type TaskProps } from './TaskControls'
@@ -21,6 +22,7 @@ import { TaskReviews } from './TaskReviews'
 
 export function WorkspaceTask(props: TaskProps) {
   const { bridge, project, plan, subject } = props
+  const { computer } = useWorkspaceComputer()
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const { id: planId, currentVersion: version } = plan
@@ -75,6 +77,7 @@ export function WorkspaceTask(props: TaskProps) {
   const runs = execution.error ? [] : (execution.data?.runs ?? [])
   const latest = state?.events.find((e) => e.action.kind === 'start')?.revision
   const running = runs.some((r) => ['queued', 'claimed', 'running'].includes(r.phase))
+  const canStart = executor && current && ['ready', 'rework'].includes(state.stage)
   const canDeliver =
     current &&
     executor &&
@@ -140,7 +143,8 @@ export function WorkspaceTask(props: TaskProps) {
           {state.stage === 'rework' && state.events[0]?.action.kind === 'inspect' && (
             <WorkEvent event={state.events[0]} task={task} />
           )}
-          {executor && current && ['ready', 'rework'].includes(state.stage) && (
+          {(canStart || canDeliver) && <WorkspaceComputerPicker disabled={action.busy} />}
+          {canStart && computer && (
             <Action
               primary
               label={t('home.workspaceStart', 'Start work')}
@@ -148,7 +152,7 @@ export function WorkspaceTask(props: TaskProps) {
               onPress={() => void change({ kind: 'start' })}
             />
           )}
-          {canDeliver && execution.data && doc.data && !doc.error && (
+          {canDeliver && computer && execution.data && doc.data && !doc.error && (
             <TaskDispatch task={task} execution={execution.data} markdown={doc.data.markdown} />
           )}
           {current && reviewer && state.stage === 'submitted' && (

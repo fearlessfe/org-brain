@@ -26,10 +26,10 @@ type Props = { task: TaskContext; execution: Execution; markdown: string }
 const pair = ['codex', 'claude'] as const
 
 export function TaskDispatch(props: Props) {
-  const { bridge, project, pairedHostId, subject, apiOrigin, work } = props.task
+  const { bridge, project, subject, apiOrigin, work } = props.task
   const t = useMobileTranslation()
   const styles = useWorkspaceStyles()
-  const hosts = useDeviceExecutionHosts(bridge, project.id, pairedHostId, true, {
+  const hosts = useDeviceExecutionHosts(bridge, project.id, true, {
     expectedSubject: subject,
     apiOrigin
   })

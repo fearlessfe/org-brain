@@ -17,7 +17,6 @@ type Capabilities = ReturnType<typeof CapabilitiesSchema.parse>
 export function useRoomCliIntent({
   bridge,
   projectId,
-  pairedHostId,
   subject,
   apiOrigin,
   plan,
@@ -27,7 +26,6 @@ export function useRoomCliIntent({
 }: {
   bridge: ProjectAssistantBridge
   projectId: ProjectId
-  pairedHostId: string
   subject: string
   apiOrigin?: string
   plan: boolean
@@ -46,7 +44,6 @@ export function useRoomCliIntent({
   const hosts = useDeviceExecutionHosts(
     bridge,
     projectId,
-    pairedHostId,
     Boolean(request && !hasImages && roomCliSupported),
     { expectedSubject: subject, apiOrigin }
   )
