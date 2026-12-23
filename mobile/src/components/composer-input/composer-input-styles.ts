@@ -14,17 +14,20 @@ export const COMPOSER_LINE_HEIGHT = 22
 export const MESSAGE_PADDING_VERTICAL = 2
 export const MESSAGE_PADDING_HORIZONTAL = 6
 export const MESSAGE_MIN_HEIGHT = 30
+export const FIELD_MIN_HEIGHT = 44
+const COMPOSER_EDGE = 1
+const INLINE_CONTENT_HEIGHT = FIELD_MIN_HEIGHT - 2 * COMPOSER_EDGE
+const INLINE_INPUT_PADDING = (INLINE_CONTENT_HEIGHT - COMPOSER_LINE_HEIGHT) / 2
 /** The message text's height for this many lines, its own padding included. */
-export const linesHeight = (lines: number) =>
-  lines * COMPOSER_LINE_HEIGHT + 2 * MESSAGE_PADDING_VERTICAL
+export const linesHeight = (lines: number, inline = false) =>
+  lines * COMPOSER_LINE_HEIGHT + 2 * (inline ? INLINE_INPUT_PADDING : MESSAGE_PADDING_VERTICAL)
 // A box with no controls is a form field: it opens a few lines tall so it reads as room to write.
 export const FORM_MESSAGE_MIN_HEIGHT = linesHeight(3)
 // Seven whole lines, the text's own padding included, so the seventh is not cut.
-export const MESSAGE_MAX_HEIGHT = linesHeight(7)
-export const FIELD_MIN_HEIGHT = 44
+export const MESSAGE_MAX_LINES = 7
+export const MESSAGE_MAX_HEIGHT = linesHeight(MESSAGE_MAX_LINES)
 /** The composer pill's inset: its round controls sit this far inside the box's 1 pt edge, and this far apart. */
 export const COMPOSER_PILL_INSET = spacing.sm
-const COMPOSER_EDGE = 1
 /** A field is a row of a grouped list: ListRow's height, its text on the row's 16 pt inset. */
 export const FIELD_ROW_HEIGHT = 48
 const FIELD_ROW_INSET = spacing.lg
@@ -110,16 +113,20 @@ export const composerInputStylesSheet = themedStyleSheet((colors) => ({
     alignItems: 'flex-end',
     gap: spacing.xs,
     borderRadius: radii.pill,
-    paddingVertical: spacing.xs,
-    paddingLeft: spacing.md,
+    paddingVertical: spacing.xxs,
+    paddingLeft: 0,
     paddingRight: spacing.xs
   },
-  inlineText: {
-    flex: 1,
-    paddingVertical: (COMPOSER_CONTROL_SIZE - MESSAGE_MIN_HEIGHT) / 2
+  inlineText: { flex: 1 },
+  // Keep the insets inside the native input so tapping them also opens the keyboard.
+  inlineInput: {
+    paddingLeft: spacing.md + MESSAGE_PADDING_HORIZONTAL,
+    paddingTop: INLINE_INPUT_PADDING,
+    paddingBottom: INLINE_INPUT_PADDING
   },
   inlineActions: {
-    marginTop: 0
+    marginTop: 0,
+    minHeight: INLINE_CONTENT_HEIGHT
   },
   formText: {
     ...noOwnRing,

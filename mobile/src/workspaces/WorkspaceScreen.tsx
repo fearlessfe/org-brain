@@ -1,6 +1,7 @@
 import * as Linking from 'expo-linking'
 import { Activity, useEffect, useState } from 'react'
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ProjectAssistantBridge, SessionSchema } from '@orca-cloud/project-assistant-contract'
 import type { HostProfile } from '../host-catalog/host-profile'
@@ -65,7 +66,8 @@ function SignedIn({
 export function WorkspaceScreen(props: ScreenProps) {
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
-  const keyboardPadding = useMobileSessionKeyboardLift(0)
+  const { bottom } = useSafeAreaInsets()
+  const keyboardLift = useMobileSessionKeyboardLift(bottom)
   const [service, setService] = useState<ReturnType<typeof openWorkspaceService>>()
   const [retry, setRetry] = useState(0)
   const [session, setSession] = useState<Session | null>(null)
@@ -149,7 +151,7 @@ export function WorkspaceScreen(props: ScreenProps) {
     }
   }
   return (
-    <View style={[styles.page, keyboardPadding > 0 && { paddingBottom: keyboardPadding }]}>
+    <View style={[styles.page, keyboardLift > 0 && { paddingBottom: bottom + keyboardLift }]}>
       {service === undefined ? (
         <ActivityIndicator />
       ) : service === null ? (

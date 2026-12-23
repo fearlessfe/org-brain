@@ -42,13 +42,14 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     borderRadius: radii.surface
   },
   composer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xsm,
     gap: spacing.sm
   },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   modeTitle: { flex: 1, ...type.rowTitle, color: colors.textPrimary },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  messageField: { flex: 1, borderRadius: radii.floating },
+  messageField: { flex: 1, borderRadius: radii.floating, paddingVertical: 0 },
   editor: { minHeight: 160, maxHeight: 280 },
   group: { gap: spacing.sm },
   panel: {

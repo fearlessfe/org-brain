@@ -14,7 +14,7 @@ import {
   composerInputStylesSheet as stylesSheet,
   FORM_MESSAGE_MIN_HEIGHT,
   linesHeight,
-  MESSAGE_MAX_HEIGHT,
+  MESSAGE_MAX_LINES,
   MESSAGE_MIN_HEIGHT
 } from './composer-input-styles'
 import { useThemedStyles } from '../../theme/themed-styles'
@@ -68,12 +68,13 @@ export function MessageBox({
   const ref = inputRef ?? ownRef
   const contentHeight = useTextInputContentHeight(ref, value)
   const hasActions = leading !== undefined || trailing !== undefined || onSend !== undefined
-  const minHeight = lines
-    ? linesHeight(lines.min)
-    : hasActions
-      ? MESSAGE_MIN_HEIGHT
-      : FORM_MESSAGE_MIN_HEIGHT
-  const maxHeight = lines ? linesHeight(lines.max) : MESSAGE_MAX_HEIGHT
+  const minHeight =
+    lines || inline
+      ? linesHeight(lines?.min ?? 1, inline)
+      : hasActions
+        ? MESSAGE_MIN_HEIGHT
+        : FORM_MESSAGE_MIN_HEIGHT
+  const maxHeight = linesHeight(lines?.max ?? MESSAGE_MAX_LINES, inline)
   return (
     <View
       style={[
@@ -97,7 +98,8 @@ export function MessageBox({
           style={[
             styles.messageText,
             !hasActions && styles.formText,
-            lines && { minHeight, maxHeight },
+            inline && styles.inlineInput,
+            (lines || inline) && { minHeight, maxHeight },
             monospace && styles.mono,
             contentHeight !== undefined && {
               height: Math.min(maxHeight, Math.max(minHeight, contentHeight))
@@ -110,7 +112,7 @@ export function MessageBox({
       {hasActions ? (
         <View style={[styles.actionRow, inline && styles.inlineActions]}>
           {leading}
-          <View style={styles.actionSpacer} />
+          {!inline && <View style={styles.actionSpacer} />}
           {trailing}
           {onSend ? (
             <ComposerSendButton
