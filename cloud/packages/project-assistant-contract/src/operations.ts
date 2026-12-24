@@ -11,6 +11,8 @@ import { z } from 'zod'
 import { ExecutionCheckoutSchema } from './execution.js'
 import { MemoryIndexStatusSchema } from './memory-status.js'
 import { UserRequestOperationSchemas } from './user-requests.js'
+import { OfficeConnectorOperation } from './office-connectors.js'
+import { PersonalConnectorOperation } from './personal-connectors.js'
 import { SecretOperationSchemas } from './cloud-secrets.js'
 import { ContextPatchSchema, ContextProposalSchema, ContextVersionSchema } from './context.js'
 import { EventCursorSchema, MessageSchema, TurnModeSchema, TurnSchema } from './generation.js'
@@ -84,6 +86,8 @@ export const OperationSchemas = {
   ...LocalDispatchOperations,
   ...ContributionReviewOperations,
   ...ProjectMemberOperations,
+  officeConnector: OfficeConnectorOperation,
+  personalConnector: PersonalConnectorOperation,
   ...SecretOperationSchemas,
   ...UserRequestOperationSchemas,
   listProjects: {

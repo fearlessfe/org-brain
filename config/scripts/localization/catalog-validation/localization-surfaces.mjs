@@ -58,6 +58,9 @@ export const LOCALIZATION_SURFACES = {
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
+      path.join('src', 'shared', 'use-personal-connectors.ts'),
+      path.join('src', 'shared', 'personal-connector-labels.ts'),
+      path.join('src', 'shared', 'office-connector-form.ts'),
       REPORTED_SKILL_COPY,
       USAGE_STATUS_COPY_ROOT,
       QUEUE_BATCH_COPY
@@ -107,6 +110,9 @@ export const LOCALIZATION_SURFACES = {
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
+      path.join('src', 'shared', 'use-personal-connectors.ts'),
+      path.join('src', 'shared', 'personal-connector-labels.ts'),
+      path.join('src', 'shared', 'office-connector-form.ts'),
       REPORTED_SKILL_COPY,
       USAGE_STATUS_COPY_ROOT,
       QUEUE_BATCH_COPY

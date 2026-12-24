@@ -5,6 +5,7 @@ import { cn } from '@/lib/class-names'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { actorLabel } from './TeamMembership'
+import { PersonalConnectors } from './PersonalConnectors'
 import { AssistantComposer } from './AssistantComposer'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { AssistantMessageImages } from './AssistantMessageImages'
@@ -50,6 +51,19 @@ export function AssistantChat({
         </AssistantEmpty>
       ) : (
         <>
+          {workspaceAgent &&
+            state.session.kind === 'ready' &&
+            state.session.value.kind === 'signed-in' && (
+              <div className="mx-auto flex w-full max-w-4xl justify-end px-2 pt-1">
+                <PersonalConnectors
+                  key={state.session.value.subject + state.conversationId}
+                  subject={state.session.value.subject}
+                  conversationId={state.conversationId}
+                  request={store.userRequests.personalConnector}
+                  officeRequest={store.userRequests.officeConnector}
+                />
+              </div>
+            )}
           <div
             ref={transcript}
             className="min-h-0 flex-1 overflow-y-auto scrollbar-sleek [overflow-anchor:none]"

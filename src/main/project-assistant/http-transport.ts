@@ -19,9 +19,10 @@ export function createHttpTransport(config: WorkspaceConnection, request: typeof
     token?: string
     headers?: Record<string, string>
     signal: AbortSignal
+    timeoutMs?: number
   }): Promise<Response> {
     const deadline = new AbortController()
-    const timer = setTimeout(() => deadline.abort(), config.timeoutMs)
+    const timer = setTimeout(() => deadline.abort(), input.timeoutMs ?? config.timeoutMs)
     unrefTimer(timer)
     try {
       const base = input.kind === 'auth' ? config.authUrl : config.apiUrl
@@ -91,7 +92,10 @@ export function createHttpTransport(config: WorkspaceConnection, request: typeof
     async json(input: Parameters<typeof open>[0]): Promise<unknown> {
       const response = await open({
         ...input,
-        signal: AbortSignal.any([input.signal, AbortSignal.timeout(config.timeoutMs)])
+        signal: AbortSignal.any([
+          input.signal,
+          AbortSignal.timeout(input.timeoutMs ?? config.timeoutMs)
+        ])
       })
       const text = await readFetchResponseTextWithinLimit(response, 6_000_000)
       return text ? JSON.parse(text) : null

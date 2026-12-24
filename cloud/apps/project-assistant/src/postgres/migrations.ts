@@ -295,5 +295,17 @@ export const migrations: readonly Migration[] = [
     name: 'temporary-room-dispatch',
     checksum: '20eaf2cce64bbd3c93c86746a80775a242bdd95a6ca4fde366ef40ecbb8e51d4',
     sql: readFileSync(new URL('./sql/047-temporary-room-dispatch.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 48,
+    name: 'personal-connectors',
+    checksum: '6c1ad8948b271e5bb84dca583d8baad939153f40b5cdab23075932d788e554b9',
+    sql: readFileSync(new URL('./sql/048-personal-connectors.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 49,
+    name: 'office-connectors',
+    checksum: '76ad3c510c4bfdc0d19c7702bdc9e2eb0fb101b05eb6dea5975ccda6f73119cb',
+    sql: readFileSync(new URL('./sql/049-office-connectors.sql', import.meta.url), 'utf8')
   }
 ]

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ClipboardList,
   MessageCircle,
+  Plug,
   SquarePen,
   UserRoundPlus
 } from 'lucide-react-native'
@@ -32,6 +33,7 @@ import { WorkspaceContext } from './WorkspaceContext'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { WorkspaceConversation } from './WorkspaceConversation'
 import { WorkspaceCreateSheet } from './WorkspaceCreateSheet'
+import { WorkspacePersonalConnectors } from './WorkspacePersonalConnectors'
 import { WorkspaceTask } from './WorkspaceTask'
 import { useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
@@ -60,7 +62,7 @@ export function WorkspaceProject({
   const [tab, setTab] = useState<'chat' | 'context' | 'tasks' | 'repositories'>('chat')
   const [room, setRoom] = useState<Conversation | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
-  const [sheet, setSheet] = useState<'create' | 'share' | null>(null)
+  const [sheet, setSheet] = useState<'create' | 'share' | 'connectors' | null>(null)
   const projectId = project.id
   const rooms = useWorkspacePage(
     ['rooms', projectId],
@@ -113,7 +115,13 @@ export function WorkspaceProject({
         title={room ? roomTitle(room) : (selectedPlan?.title ?? project.name)}
         subtitle={room || plan ? project.name : undefined}
         trailing={
-          canShare ? (
+          room && isWorkspaceAgentConversation(room) ? (
+            <NavBarButton
+              icon={Plug}
+              accessibilityLabel={t('projectAssistant.connectorTitle', 'Connectors')}
+              onPress={() => setSheet('connectors')}
+            />
+          ) : canShare ? (
             <NavBarButton
               icon={UserRoundPlus}
               accessibilityLabel={share}
@@ -273,6 +281,21 @@ export function WorkspaceProject({
             setRoom(await valueOf(bridge.createConversation({ projectId, title, requestId })))
           }}
         />
+      )}
+      {room && isWorkspaceAgentConversation(room) && (
+        <BottomDrawer
+          key={subject + room.id}
+          visible={sheet === 'connectors'}
+          onClose={() => setSheet(null)}
+        >
+          <WorkspacePersonalConnectors
+            subject={subject}
+            conversationId={room.id}
+            request={bridge.personalConnector}
+            officeRequest={bridge.officeConnector}
+            onClose={() => setSheet(null)}
+          />
+        </BottomDrawer>
       )}
       {room && canShare && (
         <BottomDrawer visible={sheet === 'share'} onClose={() => setSheet(null)}>

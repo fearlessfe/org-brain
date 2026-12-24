@@ -1,3 +1,5 @@
+import { officeConfiguration, type OfficeApps } from './office-connectors/oauth.js'
+import { googleConfiguration } from './personal-connectors/google.js'
 import { z } from 'zod'
 import {
   isMultiMemberExecutionEnabled,
@@ -40,6 +42,8 @@ export type BackendConfig =
       kind: 'enabled'
       databaseUrl: string
       identity: IdentityConfig
+      office?: OfficeApps
+      google?: ReturnType<typeof googleConfiguration>
       secrets?: CloudSecretConfiguration
       deliverableStorage?: DeliverableStorageConfig
     } & ReturnType<typeof loadRuntimeComponents>)
@@ -59,6 +63,11 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
   ]
   const components = loadRuntimeComponents(env)
   const secrets = loadCloudSecretConfiguration(env)
+  const google = googleConfiguration(env)
+  const office = officeConfiguration(env)
+  if (Object.keys(office).length && !secrets)
+    throw new Error('Office connectors require secret storage')
+  if (google && !secrets) throw new Error('Google connectors require secret storage')
   const deliverableStorage = loadDeliverableStorageConfig(env)
   if (!fields.some((field) => env[field] !== undefined)) {
     if (
@@ -79,6 +88,8 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
       'PROJECT_ASSISTANT_DATABASE_URL'
     ),
     identity: loadIdentityConfig(env),
+    ...(google ? { google } : {}),
+    ...(Object.keys(office).length ? { office } : {}),
     ...(secrets ? { secrets } : {}),
     ...(deliverableStorage ? { deliverableStorage } : {}),
     ...components

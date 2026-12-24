@@ -2,6 +2,8 @@ import type { UserRequests } from '../user-requests/user-requests.js'
 import {
   API_PREFIX,
   ERROR_HTTP_STATUS,
+  OfficeConnectorOperation,
+  PersonalConnectorOperation,
   SecretOperationSchemas,
   UserRequestOperationSchemas,
   type Identity,
@@ -9,19 +11,25 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import type { ZodType } from 'zod'
+import type { ZodType, ZodTypeDef } from 'zod'
 import type { CloudSecrets } from '../cloud-secrets/credential-domain.js'
 import type { AuthEnvironment } from './auth-boundary.js'
 
 export function createUserRequestRoutes(options: {
   userRequests?: UserRequests
+  officeConnectors?: ReturnType<
+    typeof import('../office-connectors/service.js').createOfficeConnectors
+  >
+  personalConnectors?: ReturnType<
+    typeof import('../personal-connectors/service.js').createPersonalConnectors
+  >
   secrets?: CloudSecrets
   authBoundary: MiddlewareHandler<AuthEnvironment>
 }) {
   const app = new Hono<AuthEnvironment>()
   function route<Input, Output>(
     name: string,
-    schema: { input: ZodType<Input>; output: ZodType<Output> },
+    schema: { input: ZodType<Input, ZodTypeDef, unknown>; output: ZodType<Output> },
     run: ((args: { identity: Identity; input: Input }) => Promise<Result<Output>>) | undefined
   ) {
     app.post(
@@ -94,6 +102,12 @@ export function createUserRequestRoutes(options: {
     'answerUserRequest',
     UserRequestOperationSchemas.answerUserRequest,
     options.userRequests?.answerUserRequest
+  )
+  route('officeConnector', OfficeConnectorOperation, options.officeConnectors?.officeConnector)
+  route(
+    'personalConnector',
+    PersonalConnectorOperation,
+    options.personalConnectors?.personalConnector
   )
   route(
     'getSecretCapability',

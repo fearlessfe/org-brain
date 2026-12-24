@@ -139,6 +139,8 @@ export function createAssistantFixture(): AssistantFixture {
     getUserRequestCapability: async () => unsupported(),
     getUserRequest: async () => unsupported(),
     answerUserRequest: async () => unsupported(),
+    officeConnector: async () => unsupported(),
+    personalConnector: async () => unsupported(),
     getSecretCapability: async () => unsupported(),
     getSecretRequest: async () => unsupported(),
     submitSecret: async () => unsupported(),

@@ -168,6 +168,8 @@ export function createProjectAssistantBridge(
     getUserRequestCapability: op('getUserRequestCapability', s.getUserRequestCapability),
     getUserRequest: op('getUserRequest', s.getUserRequest),
     answerUserRequest: op('answerUserRequest', s.answerUserRequest),
+    officeConnector: op('officeConnector', s.officeConnector),
+    personalConnector: op('personalConnector', s.personalConnector),
     getSecretCapability: op('getSecretCapability', s.getSecretCapability),
     getSecretRequest: op('getSecretRequest', s.getSecretRequest),
     submitSecret: op('submitSecret', s.submitSecret),

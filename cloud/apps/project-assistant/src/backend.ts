@@ -1,3 +1,5 @@
+import { createOfficeConnectors } from './office-connectors/service.js'
+import { createPersonalConnectors } from './personal-connectors/service.js'
 import { createProjectDeliverableDomain } from './deliverables/project-deliverables.js'
 import { createLocalDeliverableObjectStorage } from './deliverables/local-object-storage.js'
 import { createS3DeliverableObjectStorage } from './deliverables/s3-object-storage.js'
@@ -326,6 +328,26 @@ export function createProjectAssistantBackend(options: {
     runTurn,
     officialControl,
     userRequests,
+    officeConnectors: secretConfiguration
+      ? createOfficeConnectors({
+          pool,
+          issuer: config.identity.issuer,
+          key: secretConfiguration.key,
+          apps: config.office,
+          model: config.model.kind === 'enabled' ? config.model.configuration : undefined,
+          modelTransport: options.modelTransport
+        })
+      : undefined,
+    personalConnectors: secretConfiguration
+      ? createPersonalConnectors({
+          pool,
+          issuer: config.identity.issuer,
+          key: secretConfiguration.key,
+          google: config.google,
+          model: config.model.kind === 'enabled' ? config.model.configuration : undefined,
+          modelTransport: options.modelTransport
+        })
+      : undefined,
     secrets
   }
 }

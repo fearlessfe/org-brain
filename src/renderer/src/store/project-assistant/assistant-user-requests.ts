@@ -11,6 +11,8 @@ export function createAssistantUserRequests(runtime: AssistantRuntime) {
   const { bridge, set } = runtime
   const request = createAssistantRequestScope(runtime)
   return {
+    officeConnector: bridge.officeConnector,
+    personalConnector: bridge.personalConnector,
     probe() {
       if (typeof bridge.getUserRequestCapability !== 'function') {
         return Promise.resolve()

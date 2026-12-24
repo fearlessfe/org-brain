@@ -14,6 +14,10 @@ export function userRequestIpcOperations(
       client.bridge.getUserRequest(parseInput(OperationSchemas.getUserRequest.input, raw)),
     answerUserRequest: (raw) =>
       client.bridge.answerUserRequest(parseInput(OperationSchemas.answerUserRequest.input, raw)),
+    officeConnector: (raw) =>
+      client.bridge.officeConnector(parseInput(OperationSchemas.officeConnector.input, raw)),
+    personalConnector: (raw) =>
+      client.bridge.personalConnector(parseInput(OperationSchemas.personalConnector.input, raw)),
     getSecretCapability: (raw) =>
       client.bridge.getSecretCapability(
         parseInput(OperationSchemas.getSecretCapability.input, raw)

@@ -1,3 +1,5 @@
+import { browserProviders, callbackPath } from './office-connectors/oauth.js'
+import { googleCallbackPath } from './personal-connectors/google.js'
 import { createDeliverableRoutes } from './deliverables/routes.js'
 import { executionHostRoutes } from './http/execution-host.js'
 import { createContributionRoutes } from './http/contribution-routes.js'
@@ -51,6 +53,38 @@ export function createApp(backend?: ProjectAssistantBackend) {
         return c.json({ error: result.error }, ERROR_HTTP_STATUS[result.error.code])
       return c.json(result.value)
     })
+    function bindCallback(
+      route: string,
+      codeKey: string,
+      consume: (state: string, code: string) => Promise<string | null>
+    ) {
+      app.get(route, async (c) => {
+        c.header('Cache-Control', 'no-store')
+        c.header('Referrer-Policy', 'no-referrer')
+        c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+        const code = await consume(
+          c.req.query('state') ?? '',
+          c.req.query(codeKey) ?? c.req.query('code') ?? ''
+        )
+        return code
+          ? c.text(
+              '请在 3 分钟内回到「连接器 → 个人」输入此确认码。请勿发到聊天中。\nEnter this code in Connectors → Personal within 3 minutes. Keep it out of chat.\n\n' +
+                code
+            )
+          : c.text('授权未完成，请返回应用重试。 Connection incomplete. Try again in the app.', 400)
+      })
+    }
+    if (backend.personalConnectors)
+      bindCallback(googleCallbackPath, 'code', backend.personalConnectors.googleCallback)
+    const office = backend.officeConnectors
+    if (office)
+      for (const provider of browserProviders) {
+        bindCallback(
+          callbackPath(provider),
+          provider === 'dingtalk' ? 'authCode' : 'code',
+          (state, code) => office.callback(provider, state, code)
+        )
+      }
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     app.route('/', createDeliverableRoutes({ domain: backend.deliverables, authBoundary }))
     if (backend.officialControl)
@@ -61,6 +95,8 @@ export function createApp(backend?: ProjectAssistantBackend) {
     app.route(
       '/',
       createUserRequestRoutes({
+        officeConnectors: backend.officeConnectors,
+        personalConnectors: backend.personalConnectors,
         secrets: backend.secrets,
         userRequests: backend.userRequests,
         authBoundary

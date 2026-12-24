@@ -52,6 +52,9 @@ export function createWorkspaceClient(input: {
             kind: 'api',
             path: `${API_PREFIX}/operations/${name}`,
             body,
+            ...((name === 'officeConnector' || name === 'personalConnector') && {
+              timeoutMs: 75000
+            }),
             ...((name === 'getContributionReview' ||
               name === 'listProjectMembers' ||
               name === 'listProjectRoomMembers') && {
@@ -118,6 +121,24 @@ export function createWorkspaceClient(input: {
     ),
     getUserRequest: operation('getUserRequest', OperationSchemas.getUserRequest),
     answerUserRequest: operation('answerUserRequest', OperationSchemas.answerUserRequest),
+    officeConnector: async (raw: unknown) => {
+      const result = await operation('officeConnector', OperationSchemas.officeConnector)(raw)
+      return result.kind === 'error'
+        ? {
+            kind: 'error' as const,
+            error: { ...result.error, message: 'Office connector unavailable' }
+          }
+        : result
+    },
+    personalConnector: async (raw: unknown) => {
+      const result = await operation('personalConnector', OperationSchemas.personalConnector)(raw)
+      return result.kind === 'error'
+        ? {
+            kind: 'error' as const,
+            error: { ...result.error, message: 'Personal connector unavailable' }
+          }
+        : result
+    },
     getSecretCapability: operation('getSecretCapability', OperationSchemas.getSecretCapability),
     getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
     submitSecret: submitCredential,
