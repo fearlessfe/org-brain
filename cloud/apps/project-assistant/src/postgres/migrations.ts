@@ -289,5 +289,11 @@ export const migrations: readonly Migration[] = [
     name: 'parallel-delivery',
     checksum: 'b78289b883de596f8e7eab2caee03e5dca7d4097f5990de2b27a2682670a13b2',
     sql: readFileSync(new URL('./sql/046-parallel-delivery.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 47,
+    name: 'temporary-room-dispatch',
+    checksum: '20eaf2cce64bbd3c93c86746a80775a242bdd95a6ca4fde366ef40ecbb8e51d4',
+    sql: readFileSync(new URL('./sql/047-temporary-room-dispatch.sql', import.meta.url), 'utf8')
   }
 ]
