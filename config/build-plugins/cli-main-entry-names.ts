@@ -42,5 +42,6 @@ export const CLI_MAIN_ENTRY_NAMES = [
   'mcp-servers/agent-files/mcp-connect-bridge',
   // `orca project worker|execute` gets the workspace contract bundled in for packaged plain-Node CLI runs.
   'project-assistant/project-execution-contract-bridge',
+  'windows/windows-process-table',
   'windows/windows-pty-job'
 ] as const

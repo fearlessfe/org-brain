@@ -79,13 +79,14 @@ export async function resolveAndVerifyProjectRepositoryBindings(
   client: PoolClient,
   projectId: string,
   repositoryIds: readonly string[],
-  allowedRepositoryIds?: readonly string[]
+  allowedRepositoryIds?: readonly string[],
+  withoutRepository = false
 ): Promise<{
   bindings: RepositoryIdentityBinding[]
   projectStatus: string
   projectRevision: number
 }> {
-  if (repositoryIds.length !== 1) {
+  if (repositoryIds.length !== (withoutRepository ? 0 : 1)) {
     failWithMessage('invalid-input', 'Local dispatches currently support a single repository only')
   }
   const uniqueIds = [...new Set(repositoryIds)]
@@ -115,6 +116,9 @@ export async function resolveAndVerifyProjectRepositoryBindings(
   if (!row) fail('not-found')
   const projectRevision = Number(row.revision)
   const items = WorkspaceRepositoryItemsSchema.parse(row.repository_items ?? [])
+  if (withoutRepository && items.length !== 0) {
+    failWithMessage('version-conflict', 'This project now has repositories. Check the task target.')
+  }
   const byId = new Map(items.map((item) => [item.repositoryId, item]))
   const bindings: RepositoryIdentityBinding[] = []
   for (const repoId of repositoryIds) {

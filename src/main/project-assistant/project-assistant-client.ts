@@ -9,6 +9,7 @@ export function createProjectAssistantClient(input: {
   config: ProjectAssistantClientConfig
   credentialStore: CredentialStore
   request?: typeof fetch
+  prepareFolder?: (subject: string, projectId: string, projectName: string) => Promise<void>
 }): ProjectAssistantClient {
   const config = parseClientConfig(input.config)
   return createWorkspaceClient({

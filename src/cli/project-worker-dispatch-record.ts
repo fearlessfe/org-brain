@@ -1,5 +1,7 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, resolve } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { z } from 'zod'
 import type {
@@ -34,7 +36,8 @@ export const CliDispatchRecordSchema = z.object({
   action: z.enum(['inspect', 'modify']),
   executionPolicy: z.enum(['read-only', 'workspace-write']),
   agent: z.enum(['codex', 'claude', 'kimi', 'pi']),
-  repoPath: z.string(),
+  repoPath: z.string().nullable(),
+  projectFolder: z.literal(true).optional(),
   worktreePath: z.string(),
   worktreeName: z.string(),
   branchName: z.string().nullable(),
@@ -119,7 +122,7 @@ export async function verifyModifyHeadUnchanged(
   runGit: CliRunGit,
   record: CliDispatchRecord
 ): Promise<string | null> {
-  if (record.action !== 'modify') {
+  if (record.repoPath === null || record.action !== 'modify') {
     return null
   }
   if (!record.baseHeadSha) {
@@ -145,6 +148,21 @@ export async function cleanupEphemeralArtifacts(
   if (record.mcpConfigFile) {
     await rm(record.mcpConfigFile, { force: true }).catch(() => {})
     mcpCleaned = !existsSync(record.mcpConfigFile)
+  }
+  if (record.projectFolder) {
+    return mcpCleaned
+  }
+  if (record.repoPath === null) {
+    const directory = resolve(record.worktreePath)
+    if (
+      dirname(directory) !== resolve(tmpdir()) ||
+      !/^[a-f0-9]{32}$/.test(record.nativeDispatchId) ||
+      !basename(directory).startsWith(`orca-task-${record.nativeDispatchId}-`)
+    ) {
+      return false
+    }
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+    return mcpCleaned && !existsSync(directory)
   }
   if (record.action !== 'inspect') {
     return mcpCleaned
@@ -180,6 +198,7 @@ export function buildInitialCliDispatchRecord(input: {
     executionPolicy: startInput.executionPolicy,
     agent: startInput.agent,
     repoPath: startInput.localRepoId,
+    ...(startInput.projectFolder && { projectFolder: true as const }),
     worktreePath: input.worktreePath,
     worktreeName: startInput.worktreeName,
     branchName: startInput.branchName,
@@ -211,7 +230,7 @@ export async function buildSettledCliDispatchRecord(input: {
   const summary = await readSummaryOutput(record.outputFile)
   const headViolation = cleanSuccess ? await verifyModifyHeadUnchanged(runGit, record) : null
   const diffStats =
-    record.action === 'modify'
+    record.repoPath !== null && record.action === 'modify'
       ? await runGit(record.worktreePath, ['diff', '--shortstat'])
           .then((res) => parseShortStat(res.stdout))
           .catch(() => null)
@@ -251,7 +270,7 @@ export function toCliDispatchSnapshot(
     nativeDispatchId: record.nativeDispatchId,
     taskId: record.dispatchId,
     runId: record.attemptId,
-    worktreeId: record.worktreePath,
+    worktreeId: record.repoPath === null ? null : record.worktreePath,
     sessionId: null,
     phase: record.phase,
     stageLabel: record.stageLabel,

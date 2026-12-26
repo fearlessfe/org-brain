@@ -1,8 +1,15 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { ensureProjectFolder } from '../main/project-assistant/project-folder'
+import {
+  resolveExecutableCommandAsync,
+  withCliRuntimeOnPathAsync
+} from '../shared/shell/command-resolution/node-cli-command-async-resolution'
 import type { StartNativeLocalDispatchInput } from '../shared/project-assistant-host/local-dispatch-executor-types'
 import {
+  buildCliAgentEnv,
   buildIsolatedMcpConfigJson,
   CliDispatchRecordSchema,
   cleanupEphemeralArtifacts,
@@ -13,6 +20,18 @@ import {
 } from './project-worker-dispatch-process'
 import { journalDirectory, readJournal } from './project-worker-journal'
 import { DEFAULT_TERMINATION_GRACE_MS } from './project-worker-process'
+
+export async function resolveTemporaryAgentCommand(agent: StartNativeLocalDispatchInput['agent']) {
+  const program = await resolveExecutableCommandAsync(agent)
+  if (!program) {
+    throw new Error(`The configured ${agent} executable is unavailable.`)
+  }
+  const env = buildCliAgentEnv('read-only')
+  if (agent === 'kimi' && process.env.KIMI_API_KEY) {
+    env.KIMI_API_KEY = process.env.KIMI_API_KEY
+  }
+  return { program, env: await withCliRuntimeOnPathAsync(program, env) }
+}
 
 export async function prepareCliDispatchWorkspace(input: {
   runGit: CliRunGit
@@ -28,11 +47,25 @@ export async function prepareCliDispatchWorkspace(input: {
   baseHeadSha: string | null
 }> {
   await journalDirectory(input.dispatchesDir)
-  await mkdir(input.worktreesDir, { recursive: true })
-  const worktreePath = join(input.worktreesDir, input.startInput.worktreeName)
   const outputFile = join(input.dispatchesDir, `${input.nativeDispatchId}.out.txt`)
   const mcpConfigFile = join(input.dispatchesDir, `${input.nativeDispatchId}.mcp.json`)
 
+  if (input.startInput.localRepoId === null) {
+    if (
+      input.startInput.action !== 'modify' ||
+      input.startInput.executionPolicy !== 'workspace-write'
+    ) {
+      throw new Error('Invalid folder workspace policy.')
+    }
+    await writeFile(mcpConfigFile, buildIsolatedMcpConfigJson({}), { mode: 0o600 })
+    const worktreePath = input.startInput.projectFolder
+      ? await ensureProjectFolder(input.startInput.projectFolder)
+      : await mkdtemp(join(tmpdir(), `orca-task-${input.nativeDispatchId}-`))
+    return { worktreePath, outputFile, mcpConfigFile, baseHeadSha: null }
+  }
+
+  await mkdir(input.worktreesDir, { recursive: true })
+  const worktreePath = join(input.worktreesDir, input.startInput.worktreeName)
   if (existsSync(worktreePath)) {
     throw new Error(
       `Dispatch worktree ${worktreePath} already exists; left untouched instead of risking a foreign worktree (fail-closed).`

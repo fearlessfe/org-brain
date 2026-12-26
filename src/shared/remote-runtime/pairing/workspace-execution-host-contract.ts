@@ -8,6 +8,7 @@ export const PairingWorkspaceExecutionHostParamsSchema = lazyZodSchema(() =>
     .object({
       apiOrigin: z.string().url().max(512),
       projectId: z.string().uuid(),
+      projectName: z.string().trim().min(1).max(200).optional(),
       expectedSubject: z.string().min(1).max(256)
     })
     .strict()

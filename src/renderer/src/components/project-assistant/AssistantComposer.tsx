@@ -11,7 +11,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { AssistantComposerTextarea } from './AssistantComposerTextarea'
 import { AssistantLocalExecutionBar } from './AssistantLocalExecutionBar'
-import { callableRoomCliAgents, startsWithRoomCliDirective } from './assistant-agent-mention'
+import { startsWithRoomCliDirective } from '../../../../shared/project-assistant-agent-mention'
 import { pastedImageFiles } from './assistant-image-preparation'
 import { AssistantDraftImages, useAssistantDraftImages } from './AssistantMessageImages'
 import { Button } from '@/components/ui/button'
@@ -26,7 +26,7 @@ import { SecuritySurface } from '@/components/ui/security-surface'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useTranslate } from '@/i18n/use-translate'
-import { selectEligibleV2Host } from '@/store/project-assistant/assistant-local-dispatches'
+import { useAgentMentions } from './assistant-agent-mention'
 import { isActiveTurn, type AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 export function AssistantComposer({
@@ -95,7 +95,7 @@ export function AssistantComposer({
     state.session.value.kind === 'signed-in' &&
     state.selectedProject?.status === 'active'
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
-  const agentHost = canRunCli ? selectEligibleV2Host(state).selectedHost : null
+  const { agents, findingAgents, refreshMentionAgents } = useAgentMentions(store, state, canRunCli)
   const submit = async (message = text) => {
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
     if (
@@ -273,7 +273,7 @@ export function AssistantComposer({
               {t('projectAssistant.generatePlan', 'Generate a plan')}
             </DropdownMenuItem>
             {canRunCli &&
-              callableRoomCliAgents(agentHost).map((agent) => (
+              agents.map((agent) => (
                 <DropdownMenuItem
                   key={agent}
                   onSelect={() =>
@@ -312,7 +312,9 @@ export function AssistantComposer({
           required={images.length === 0}
           placeholder={t('projectAssistant.sendMessage', 'Send a message')}
           mentionEnabled={canRunCli}
-          agents={callableRoomCliAgents(agentHost)}
+          onMentionOpen={refreshMentionAgents}
+          findingAgents={findingAgents}
+          agents={agents}
           onPaste={(event) => {
             const pasted = pastedImageFiles(event.clipboardData?.items)
             if (pasted.length > 0) {

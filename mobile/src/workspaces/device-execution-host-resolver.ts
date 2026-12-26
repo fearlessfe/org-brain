@@ -86,6 +86,20 @@ export class WorkspaceDeviceAccountError extends Error {
 
 export type DeviceExecutionHost = OperationOutput<'listExecutionHosts'>['hosts'][number]
 
+export function preparePairedProject(
+  client: UnvalidatedRpcRequestPort,
+  projectId: ProjectId,
+  expectedSubject: string,
+  apiOrigin: string,
+  projectName?: string
+) {
+  return workspaceExecutionHost.request(
+    client,
+    { apiOrigin, projectId, expectedSubject, projectName },
+    { failWhenDisconnected: true }
+  )
+}
+
 export async function resolveDeviceExecutionHosts({
   client,
   bridge,
@@ -109,11 +123,7 @@ export async function resolveDeviceExecutionHosts({
       )
     )
   }
-  const reply = await workspaceExecutionHost.request(
-    client,
-    { apiOrigin, projectId, expectedSubject },
-    { failWhenDisconnected: true }
-  )
+  const reply = await preparePairedProject(client, projectId, expectedSubject, apiOrigin)
   if (!reply.ok && isMobileMethodUnavailableError(reply.error.code, reply.error.message)) {
     throw new Error(
       t('home.workspaceDeviceUpdate', 'Update Orca on this computer to run its workspace agents.')
@@ -156,7 +166,20 @@ export async function resolveDeviceExecutionHosts({
       const readyRepositoryIds = (matched.capabilities.readyRepositoryIds ?? []).filter((id) =>
         ready.has(id)
       )
-      return [{ ...matched, capabilities: { ...matched.capabilities, readyRepositoryIds } }]
+      const installed = new Set(desktopHost.capabilities.agents)
+      return [
+        {
+          ...matched,
+          capabilities: {
+            ...matched.capabilities,
+            agents: matched.capabilities.agents.filter((agent) => installed.has(agent)),
+            temporaryWorkspaceAgents: matched.capabilities.temporaryWorkspaceAgents?.filter(
+              (agent) => installed.has(agent)
+            ),
+            readyRepositoryIds
+          }
+        }
+      ]
     }
   }
 }

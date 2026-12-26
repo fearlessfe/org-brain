@@ -72,7 +72,15 @@ export function useDeviceExecutionHosts(
         t
       })
     },
-    refetchInterval: 10000
+    refetchInterval: ({ state }) => {
+      const host = state.data?.[0]
+      // A newly paired host can appear before its first dispatch poll.
+      return state.dataUpdateCount < 3 &&
+        !host?.capabilities?.temporaryWorkspaceAgents &&
+        !host?.capabilities?.agents.length
+        ? 1000
+        : 10000
+    }
   })
   const offlineProblem =
     !pairedHostId || connected || connecting

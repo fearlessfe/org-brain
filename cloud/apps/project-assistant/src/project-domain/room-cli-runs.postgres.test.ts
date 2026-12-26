@@ -8,14 +8,16 @@ import {
 } from '../../test-support/local-dispatch-fixture.js'
 
 it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
+  { explicit: false, repositories: [], persistent: true },
+  { explicit: false, repositories: [] },
   { explicit: false, repositories: ['https://github.com/acme/cli-v2.git'] },
   {
     explicit: true,
     repositories: ['https://github.com/acme/cli-v2.git', 'https://github.com/acme/other.git']
   }
 ])(
-  'routes @agent only to a ready project repository (explicit selection: $explicit)',
-  async ({ explicit, repositories }) => {
+  'binds @agent confirmation and claim to the selected workspace ($repositories)',
+  async ({ explicit, repositories, persistent }) => {
     const f = await createBackendHttpFixture()
     try {
       const project = OperationSchemas.createProject.output.parse(
@@ -42,7 +44,7 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
       const repos = OperationSchemas.listProjectRepositories.output.parse(
         (await f.call('listProjectRepositories', { projectId: project.id })).body
       ).items
-      const repoId = repos.at(-1)!.repositoryId
+      const repoId = repos.at(-1)?.repositoryId
       const room = OperationSchemas.createConversation.output.parse(
         (
           await f.call('createConversation', {
@@ -68,11 +70,16 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
           headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
           body: JSON.stringify(body)
         })
-      const v2Caps = v2HostCapabilities({
-        agents: ['codex', 'kimi'],
-        hostKind: 'cli',
+      const baseCaps = v2HostCapabilities({
+        agents: repoId ? ['codex', 'kimi'] : [],
+        hostKind: repoId ? 'cli' : 'desktop',
         readyRepositoryIds: repos.map((repo) => repo.repositoryId)
       })
+      const v2Caps = {
+        ...baseCaps,
+        ...(persistent && { projectWorkspace: true }),
+        temporaryWorkspaceAgents: ['codex', 'kimi']
+      }
       await post(host.endpoint, host.token, {
         kind: 'poll-dispatches',
         workerId,
@@ -81,7 +88,10 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
       await post(other.endpoint, other.token, {
         kind: 'poll-dispatches',
         workerId: otherWorkerId,
-        capabilities: { ...v2Caps, readyRepositoryIds: explicit ? [repos[0]!.repositoryId] : [] }
+        capabilities: {
+          ...(repoId ? v2Caps : baseCaps),
+          readyRepositoryIds: explicit ? [repos[0]!.repositoryId] : []
+        }
       })
 
       const unreadyTurn = OperationSchemas.submitTurn.output.parse(
@@ -129,6 +139,9 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
             roomCli: {
               version: 2,
               hostId: host.hostId,
+              ...(persistent
+                ? { projectWorkspace: true }
+                : !repoId && { temporaryWorkspace: true }),
               ...(explicit && { repositoryId: repoId }),
               stages: [
                 { agent: 'codex', instruction: '出方案' },
@@ -161,7 +174,10 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
       const dispatch = listed.items[0]!
       expect(dispatch.status).toBe('awaiting-confirmation')
       expect(dispatch.hostId).toBe(host.hostId)
-      expect(dispatch.repositoryIds).toEqual([repoId])
+      expect(dispatch.repositoryIds).toEqual(repoId ? [repoId] : [])
+      expect(dispatch.gitDelivery).toBe(
+        repoId ? 'local-worktree-only' : persistent ? 'project-directory' : 'temporary-directory'
+      )
 
       expect(
         (
@@ -193,7 +209,10 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
       expect(claimRes.dispatch).toMatchObject({
         dispatchId: dispatch.id,
         agent: 'codex',
-        repositoryIds: [repoId]
+        gitDelivery: dispatch.gitDelivery,
+        ...(persistent && { projectName: 'CLI V2' }),
+        repositoryId: repoId ?? null,
+        repositoryIds: repoId ? [repoId] : []
       })
       const claimed = claimRes.dispatch as {
         dispatchId: string

@@ -6,10 +6,11 @@ import type {
   WorkspaceRepositoryItem,
   WorkspaceRepositoryItemInput
 } from '@orca-cloud/project-assistant-contract'
-import type {
-  DesktopExecutionHostStatus,
-  LocalSyncBridge,
-  ProjectLocalSyncState
+import {
+  preserveProjectFolder,
+  type DesktopExecutionHostStatus,
+  type LocalSyncBridge,
+  type ProjectLocalSyncState
 } from '../../../../shared/project-assistant-local-sync'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -159,7 +160,7 @@ export default function WorkspaceRepositories(props: {
       if (ticket !== undefined && generation.current !== ticket) {
         return
       }
-      setSyncState(nextState)
+      setSyncState((prev) => preserveProjectFolder(prev, nextState))
       setLocalSyncError('')
       refreshLocalRepoCatalog()
       void refreshHostStatus(project.id, ticket)

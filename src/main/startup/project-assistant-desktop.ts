@@ -1,3 +1,4 @@
+import { desktopFolderScope, ensureProjectFolder } from '../project-assistant/project-folder'
 import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
 import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
@@ -156,11 +157,31 @@ export function registerProjectAssistantDesktop(): void {
         userDataPath,
         serviceKey: configuration.serviceKey
       })
-      client = createProjectAssistantClient({ config: configuration, credentialStore })
-      const activeClient = client
       const apiOrigin = new URL(configuration.apiUrl).origin
+      const preparedFolders = new Map<string, string>()
+      async function prepareFolder(subject: string, projectId: string, projectName: string) {
+        const scope = desktopFolderScope({ apiOrigin, subject })
+        const key = `${scope}/${projectId}`
+        if (preparedFolders.get(key) === projectName) {
+          return
+        }
+        try {
+          await ensureProjectFolder({ projectId, scope, projectName })
+          preparedFolders.set(key, projectName)
+        } catch {
+          logStartupMilestone('project-folder-unavailable', { reason: 'filesystem' })
+        }
+      }
+      client = createProjectAssistantClient({
+        config: configuration,
+        credentialStore,
+        prepareFolder
+      })
+      const activeClient = client
       const localProjectSync = createWorkspaceLocalProjectSync({
         userDataPath,
+        projectFolder: (account, projectId, projectName) =>
+          ensureProjectFolder({ projectId, projectName, scope: desktopFolderScope(account) }),
         store: createOrcaStoreLocalProjectAdapter(() => mainProcessState.store),
         async getActiveAccount() {
           if (typeof activeClient.bridge.getSession !== 'function') {
@@ -185,7 +206,13 @@ export function registerProjectAssistantDesktop(): void {
         getDisabledTuiAgents: () => mainProcessState.store?.getSettings().disabledTuiAgents
       })
       executionHost = host
-      setDesktopWorkspaceExecutionHostResolver((params) => host.resolvePairingHost(params))
+      setDesktopWorkspaceExecutionHostResolver(async (params) => {
+        const result = await host.resolvePairingHost(params)
+        if (result.status === 'ready' && params.projectName) {
+          await prepareFolder(params.expectedSubject, params.projectId, params.projectName)
+        }
+        return result
+      })
       setDesktopWorkspaceDispatchTargetResolver((params) =>
         host.resolvePairingDispatchTarget(params)
       )

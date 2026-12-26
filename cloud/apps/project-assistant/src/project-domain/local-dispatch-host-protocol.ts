@@ -582,6 +582,7 @@ async function handlePollDispatches(
       preferred_agent: string
       repository_ids: string[]
       repository_keys: unknown
+      project_name: string
       task_title: string
       task_prompt: string
       git_delivery: string
@@ -600,6 +601,7 @@ async function handlePollDispatches(
          d.preferred_agent,
          d.repository_ids,
          d.repository_keys,
+         p.name AS project_name,
          d.task_title,
          d.task_prompt,
          d.git_delivery,
@@ -607,6 +609,7 @@ async function handlePollDispatches(
          d.proposal_hash
        FROM project_assistant.local_dispatch_attempts a
        JOIN project_assistant.local_agent_dispatches d ON d.id = a.dispatch_id
+       JOIN project_assistant.projects p ON p.id = d.project_id
        WHERE a.host_id = $1
          AND d.project_id = $2
          AND d.active_attempt_id = a.id
@@ -690,7 +693,11 @@ async function handlePollDispatches(
   const resolvedAgent = chooseAgentForHost(
     candidate.preferred_agent,
     candidate.execution_policy,
-    caps.data.agents
+    candidate.git_delivery === 'project-directory' && !action.capabilities?.projectWorkspace
+      ? []
+      : candidate.git_delivery !== 'local-worktree-only'
+        ? (action.capabilities?.temporaryWorkspaceAgents ?? [])
+        : caps.data.agents
   )
   if (missingReady || !resolvedAgent) {
     const reason = missingReady
@@ -755,8 +762,9 @@ async function handlePollDispatches(
       action: candidate.action,
       executionPolicy: candidate.execution_policy,
       agent: resolvedAgent,
-      repositoryId: candidate.repository_ids[0],
+      repositoryId: candidate.repository_ids[0] ?? null,
       repositoryIds: candidate.repository_ids,
+      ...(candidate.git_delivery === 'project-directory' && { projectName: candidate.project_name }),
       taskTitle: candidate.task_title,
       taskPrompt: candidate.task_prompt,
       gitDelivery: candidate.git_delivery,

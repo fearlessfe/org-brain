@@ -5,7 +5,8 @@ import type {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   localDispatchActionAvailability,
-  localDispatchStatusText
+  localDispatchStatusText,
+  localDispatchWorkspaceText
 } from '../../../src/shared/project-assistant-dispatch-presentation'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -77,6 +78,7 @@ export function WorkspaceLocalDispatchCard({
     ],
     enabled:
       isRequester &&
+      dispatch.gitDelivery === 'local-worktree-only' &&
       dispatch.status !== 'awaiting-confirmation' &&
       client !== null &&
       hostConnectionState === 'connected' &&
@@ -100,13 +102,8 @@ export function WorkspaceLocalDispatchCard({
     void cache.invalidateQueries({ queryKey: ['local-dispatches', dispatch.conversationId] })
   }
 
-  const repoName =
-    dispatch.repositories[0]?.repositoryName ?? t('projectAssistant.repositories', 'Repositories')
+  const { repoName, actionLabel, delivery, warning } = localDispatchWorkspaceText(dispatch, t)
   const agentName = dispatch.resolvedAgent ?? dispatch.preferredAgent
-  const actionLabel =
-    dispatch.action === 'inspect'
-      ? t('projectAssistant.dispatchActionInspect', 'Inspect · read-only')
-      : t('projectAssistant.dispatchActionModify', 'Modify · local worktree')
 
   const statusLabel = localDispatchStatusText(dispatch, t)
   const actions = localDispatchActionAvailability(dispatch, isRequester, writable)
@@ -131,23 +128,13 @@ export function WorkspaceLocalDispatchCard({
       {dispatch.status === 'awaiting-confirmation' && dispatch.taskPrompt && (
         <View style={cardStyles.securityBox}>
           <Text style={styles.meta}>{dispatch.taskPrompt}</Text>
-          <Text style={styles.meta}>
-            {t(
-              'projectAssistant.dispatchDeliveryLocalOnly',
-              'Delivery: local Git worktree only (no auto-commit, push, or PR)'
-            )}
-          </Text>
+          <Text style={styles.meta}>{delivery}</Text>
           <Text style={styles.meta}>
             {dispatch.resultVisibility === 'requester-only'
               ? t('projectAssistant.dispatchVisibilityPrivate', 'Visibility: only you')
               : t('projectAssistant.dispatchVisibilityRoom', 'Visibility: shared room')}
           </Text>
-          <Text style={styles.meta}>
-            {t(
-              'projectAssistant.dispatchTrustBoundaryWarning',
-              'Confirming runs this agent on your computer with your local user permissions inside an isolated Git worktree. A Git worktree isolates branches, not your operating system.'
-            )}
-          </Text>
+          <Text style={styles.meta}>{warning}</Text>
         </View>
       )}
 

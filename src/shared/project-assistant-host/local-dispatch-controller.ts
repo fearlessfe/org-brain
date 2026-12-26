@@ -1,4 +1,5 @@
 import {
+  executorForEntry,
   handleDispatchTransportRevocations,
   materializeNativeDispatchWorker,
   revokeSingleDispatchEntry,
@@ -10,13 +11,9 @@ import {
   stopSupersededAttemptWorker,
   syncActiveDispatchEntry
 } from './local-dispatch-entry-sync'
-import {
-  buildLocalDispatchWorkerSpec,
-  type LocalDispatchNativeExecutor,
-  type LocalDispatchNativeWorkerPhase,
-  type LocalDispatchNativeWorkerSnapshot,
-  type ReadyLocalDispatchRepository,
-  type StartNativeLocalDispatchInput
+import type {
+  LocalDispatchNativeExecutor,
+  ReadyLocalDispatchRepository
 } from './local-dispatch-executor-types'
 import {
   buildReceivedLedgerEntry,
@@ -33,15 +30,6 @@ import type {
   ClaimedLocalDispatchPayload,
   LocalDispatchProtocolClient
 } from './local-dispatch-protocol-client'
-
-export {
-  buildLocalDispatchWorkerSpec,
-  type LocalDispatchNativeExecutor,
-  type LocalDispatchNativeWorkerPhase,
-  type LocalDispatchNativeWorkerSnapshot,
-  type ReadyLocalDispatchRepository,
-  type StartNativeLocalDispatchInput
-}
 
 export type LocalDispatchHostController = {
   hasActiveDispatches(): Promise<boolean>
@@ -63,12 +51,13 @@ export function createLocalDispatchHostController(input: {
   projectId: string
   hostId: string
   hostKind?: 'desktop' | 'cli'
+  projectFolderScope?: string
   ledger: LocalDispatchLedgerStore
   protocol: LocalDispatchProtocolClient
   executor: LocalDispatchNativeExecutor
+  temporaryExecutor?: LocalDispatchNativeExecutor
   onWake?: () => void
 }): LocalDispatchHostController {
-  const nowFn = Date.now
   const hostKind = input.hostKind ?? 'desktop'
   let startupReconciled = false
   let protocolUnsupported = false
@@ -79,11 +68,16 @@ export function createLocalDispatchHostController(input: {
   const lastHeartbeatAtByDispatch = new Map<string, number>()
   const contextTokensByDispatch = new Map<string, string>()
 
-  const unsubscribeChanges = input.executor.subscribeChanges(() => {
-    if (!disposed) {
-      input.onWake?.()
-    }
-  })
+  const executors = input.temporaryExecutor
+    ? [input.executor, input.temporaryExecutor]
+    : [input.executor]
+  const subscriptions = executors.map((executor) =>
+    executor.subscribeChanges(() => {
+      if (!disposed) {
+        input.onWake?.()
+      }
+    })
+  )
 
   async function listActiveEntries(): Promise<LocalDispatchLedgerEntry[]> {
     const all = await input.ledger.readAll()
@@ -97,12 +91,14 @@ export function createLocalDispatchHostController(input: {
   }
 
   const ctx: EntryOpsContext = {
+    projectFolderScope: input.projectFolderScope,
     ledger: input.ledger,
     protocol: input.protocol,
     executor: input.executor,
+    temporaryExecutor: input.temporaryExecutor,
     lastHeartbeatAtByDispatch,
     contextTokensByDispatch,
-    now: nowFn,
+    now: Date.now,
     stopAll: (reason, options) => stopAll(reason, options),
     heartbeatOtherActive: async (excludeDispatchId, signal) =>
       heartbeatOtherActiveDispatches(ctx, excludeDispatchId, await listActiveEntries(), signal),
@@ -128,7 +124,7 @@ export function createLocalDispatchHostController(input: {
     }
     const worktreeName = buildLocalDispatchWorktreeName(claimed.dispatchId, claimed.attemptNumber)
     const branchName =
-      claimed.action === 'modify'
+      claimed.action === 'modify' && claimed.gitDelivery === 'local-worktree-only'
         ? buildLocalDispatchBranchName(claimed.dispatchId, claimed.attemptNumber)
         : null
     const created = await input.ledger.upsert(
@@ -139,10 +135,10 @@ export function createLocalDispatchHostController(input: {
         externalDispatchKey: buildExternalDispatchKey(claimed.dispatchId, claimed.attemptId),
         worktreeName,
         branchName,
-        updatedAt: new Date(nowFn()).toISOString()
+        updatedAt: new Date().toISOString()
       })
     )
-    lastHeartbeatAtByDispatch.set(created.dispatchId, nowFn())
+    lastHeartbeatAtByDispatch.set(created.dispatchId, Date.now())
     const started = await materializeNativeDispatchWorker(ctx, created, readyRepositories, signal)
     if (isTerminalLedgerState(started.localState) && !started.cloudSettled) {
       await syncActiveDispatchEntry(ctx, started, readyRepositories, signal)
@@ -166,7 +162,7 @@ export function createLocalDispatchHostController(input: {
             revocationCode: current.revocationCode ?? options.code ?? null,
             stopAcked: false,
             cloudSettled: false,
-            updatedAt: new Date(nowFn()).toISOString()
+            updatedAt: new Date().toISOString()
           }))
         }
         await pendingStart.catch(() => {})
@@ -180,7 +176,7 @@ export function createLocalDispatchHostController(input: {
           }
         }
       } else if (latest.nativeDispatchId && !isTerminalLedgerState(latest.localState)) {
-        const ok = await input.executor
+        const ok = await executorForEntry(ctx, latest)
           .stopDispatch(latest.nativeDispatchId, reason)
           .catch(() => false)
         if (!ok) {
@@ -208,8 +204,10 @@ export function createLocalDispatchHostController(input: {
         activeCount: 0
       }
       const task = (async () => {
+        for (const executor of executors) {
+          await executor.sweepPendingCleanups?.().catch(() => {})
+        }
         if (!startupReconciled) {
-          await input.executor.sweepPendingCleanups?.().catch(() => {})
           for (const entry of await listActiveEntries()) {
             const rec = await reconcileSingleDispatchEntry(
               ctx,
@@ -223,8 +221,6 @@ export function createLocalDispatchHostController(input: {
             }
           }
           startupReconciled = true
-        } else {
-          await input.executor.sweepPendingCleanups?.().catch(() => {})
         }
         for (const entry of await listActiveEntries()) {
           const synced = await syncActiveDispatchEntry(
@@ -249,7 +245,13 @@ export function createLocalDispatchHostController(input: {
         const pollRes = await input.protocol.pollDispatches({
           capabilities: {
             agents: canRunPlans ? cycleInput.agents : [],
-            checkedAt: new Date(nowFn()).toISOString(),
+            ...((hostKind === 'cli' || input.temporaryExecutor?.isAvailable()) && {
+              ...(input.projectId !== input.hostId && { projectWorkspace: true as const }),
+              temporaryWorkspaceAgents: cycleInput.agents.filter(
+                (agent) => agent === 'codex' || agent === 'claude' || agent === 'kimi'
+              )
+            }),
+            checkedAt: new Date().toISOString(),
             ...(canRunPlans ? { rework: true } : {}),
             hostKind,
             dispatchProtocolV2: true,
@@ -299,7 +301,9 @@ export function createLocalDispatchHostController(input: {
     stopAll,
     dispose() {
       disposed = true
-      unsubscribeChanges()
+      for (const unsubscribe of subscriptions) {
+        unsubscribe()
+      }
     }
   }
 }

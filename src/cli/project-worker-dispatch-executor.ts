@@ -9,6 +9,7 @@ import type { LocalDispatchNativeExecutor } from '../shared/project-assistant-ho
 import {
   buildSpawnErrorRecord,
   prepareCliDispatchWorkspace,
+  resolveTemporaryAgentCommand,
   stopCliDispatchesByDispatchId,
   sweepPendingCliCleanups,
   waitUntilCliGroupQuiet
@@ -170,6 +171,10 @@ export function createCliLocalDispatchExecutor(
         )
       }
 
+      const temporaryCommand =
+        startInput.localRepoId === null
+          ? await resolveTemporaryAgentCommand(startInput.agent)
+          : undefined
       const { worktreePath, outputFile, mcpConfigFile, baseHeadSha } =
         await prepareCliDispatchWorkspace({
           runGit,
@@ -188,11 +193,11 @@ export function createCliLocalDispatchExecutor(
         outputFile,
         mcpConfigFile
       })
-      writeCliDispatchRecordSync(recordPath(nativeDispatchId), initial)
-
       let child: CliDispatchAgentProcess
       try {
+        writeCliDispatchRecordSync(recordPath(nativeDispatchId), initial)
         child = spawnAgent({
+          temporaryCommand,
           agent: startInput.agent,
           executionPolicy: startInput.executionPolicy,
           worktreePath,

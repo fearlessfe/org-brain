@@ -1,15 +1,14 @@
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
-import type { RoomCliIntent } from '@orca-cloud/project-assistant-contract'
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   applyAgentMention,
   findAgentMention,
   matchingRoomCliAgents,
-  type AgentMention
-} from './assistant-agent-mention'
+  type AgentMention,
+  type RoomCliAgent
+} from '../../../../shared/project-assistant-agent-mention'
 
-type RoomCliAgent = RoomCliIntent['stages'][number]['agent']
 // Keys the agent list answers itself; any other key may move the caret or change the `@query`.
 const LIST_KEYS = ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape']
 
@@ -25,6 +24,8 @@ export function AssistantComposerTextarea({
   onPaste,
   onEnter,
   mentionEnabled,
+  onMentionOpen,
+  findingAgents,
   agents
 }: {
   id: string
@@ -36,6 +37,8 @@ export function AssistantComposerTextarea({
   onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void
   onEnter: () => void
   mentionEnabled: boolean
+  onMentionOpen?: () => void | (() => void)
+  findingAgents?: boolean
   agents: readonly RoomCliAgent[]
 }) {
   const t = useTranslate()
@@ -46,6 +49,13 @@ export function AssistantComposerTextarea({
   const matches = mention ? matchingRoomCliAgents(agents, mention.query) : []
   // With nothing to call the list still opens, to say why.
   const open = mentionEnabled && mention !== null && (matches.length > 0 || agents.length === 0)
+
+  const mentioning = mentionEnabled && mention !== null
+  useEffect(() => {
+    if (mentioning) {
+      return onMentionOpen?.()
+    }
+  }, [mentioning, onMentionOpen])
 
   const syncMention = (textarea: HTMLTextAreaElement) => {
     setMention(mentionEnabled ? findAgentMention(textarea.value, textarea.selectionStart) : null)
@@ -79,7 +89,9 @@ export function AssistantComposerTextarea({
       setMention(null)
     } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      onEnter()
+      if (!open) {
+        onEnter()
+      }
     }
   }
 
@@ -94,10 +106,12 @@ export function AssistantComposerTextarea({
         >
           {matches.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">
-              {t(
-                'projectAssistant.agentMentionNone',
-                'No local agent is available. Open Orca Desktop with a repository of this project ready and an agent switched on.'
-              )}
+              {findingAgents
+                ? t('projectAssistant.loading', 'Loading…')
+                : t(
+                    'projectAssistant.agentMentionNone',
+                    'No local agent is available. Open Orca Desktop and enable an agent.'
+                  )}
             </div>
           ) : (
             matches.map((agent, index) => (

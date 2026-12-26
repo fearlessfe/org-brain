@@ -119,11 +119,18 @@ export async function submitTurn(
           ...parseRoomCliRequest(input.text),
           hostId: input.roomCli.hostId,
           repositoryId: input.roomCli.repositoryId,
+          projectWorkspace: input.roomCli.projectWorkspace,
+          temporaryWorkspace: input.roomCli.temporaryWorkspace,
           version: 2
         })
         if (
           input.mode.kind !== 'chat' ||
           input.images?.length ||
+          (input.roomCli.projectWorkspace &&
+            (input.roomCli.temporaryWorkspace ||
+              input.roomCli.repositoryId ||
+              !input.roomCli.hostId)) ||
+          (input.roomCli.temporaryWorkspace && input.roomCli.repositoryId) ||
           !intent.success ||
           JSON.stringify(intent.data) !== JSON.stringify(input.roomCli)
         )

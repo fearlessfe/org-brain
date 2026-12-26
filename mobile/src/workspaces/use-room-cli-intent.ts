@@ -9,6 +9,13 @@ import {
   type ProjectAssistantBridge,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
+import {
+  applyAgentMention,
+  callableRoomCliAgents,
+  findAgentMention,
+  matchingRoomCliAgents,
+  type RoomCliAgent
+} from '../../../src/shared/project-assistant-agent-mention'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { valueOf } from './workspace-service'
 import { useDeviceExecutionHosts } from './use-device-execution-hosts'
@@ -23,6 +30,7 @@ export function useRoomCliIntent({
   apiOrigin,
   plan,
   text,
+  setText,
   hasImages,
   capabilities
 }: {
@@ -32,6 +40,7 @@ export function useRoomCliIntent({
   apiOrigin?: string
   plan: boolean
   text: string
+  setText: (text: string) => void
   hasImages: boolean
   capabilities: {
     data: Capabilities | undefined
@@ -40,24 +49,31 @@ export function useRoomCliIntent({
   }
 }) {
   const t = useMobileTranslation()
+  const [caret, setCaret] = useState<number | null>(text.length)
+  const [pendingSelection, setPendingSelection] = useState<{ start: number; end: number }>()
   const request = plan ? null : parseRoomCliRequest(text)
   const suggested = plan ? null : suggestRoomCliRequest(text)
   const roomCliSupported = Boolean(capabilities.data && supportsRoomCli(capabilities.data))
+  const mention =
+    !plan && !hasImages && roomCliSupported && caret !== null ? findAgentMention(text, caret) : null
   const hosts = useDeviceExecutionHosts(
     bridge,
     projectId,
-    Boolean(request && !hasImages && roomCliSupported),
+    Boolean((request || mention) && !hasImages && roomCliSupported),
     { expectedSubject: subject, apiOrigin }
   )
   const labelMatches = hosts.data?.filter((host) => !request?.host || host.label === request.host)
-  const matches = labelMatches?.filter(
-    (host) =>
-      host.roomStageAgents === undefined ||
-      (host.roomStageAgents !== null &&
-        (request?.stages.every((stage) => host.roomStageAgents?.includes(stage.agent)) ?? true))
-  )
+  const matches = labelMatches?.filter((host) => {
+    if (!host.capabilities?.dispatchProtocolV2 && host.roomStageAgents === undefined) {
+      return true
+    }
+    const available = callableRoomCliAgents(host)
+    return request?.stages.every((stage) => available.includes(stage.agent)) ?? true
+  })
   const [workerId, selectWorker] = useState<string>()
   const target = matches?.length === 1 ? matches[0] : matches?.find((host) => host.id === workerId)
+  const agents = callableRoomCliAgents(target ?? null)
+  const suggestions = mention ? matchingRoomCliAgents(agents, mention.query) : []
   const checkRepositories = Boolean(
     request && !hasImages && roomCliSupported && target?.capabilities?.dispatchProtocolV2
   )
@@ -79,13 +95,24 @@ export function useRoomCliIntent({
     : candidates.length === 1
       ? candidates[0]
       : undefined
+  const withoutRepository =
+    checkRepositories &&
+    !selectedId &&
+    repositories.data?.items.length === 0 &&
+    request?.stages.every((stage) =>
+      target?.capabilities?.temporaryWorkspaceAgents?.some((agent) => agent === stage.agent)
+    )
+  const projectWorkspace = withoutRepository && target?.capabilities?.projectWorkspace
   const cli =
-    request && !hasImages && target && (!checkRepositories || repository)
+    request && !hasImages && target && (!checkRepositories || repository || withoutRepository)
       ? RoomCliIntentSchema.safeParse({
           ...request,
           version: 2,
           hostId: target.id,
-          repositoryId: repository?.repositoryId
+          repositoryId: repository?.repositoryId,
+          ...(projectWorkspace
+            ? { projectWorkspace: true }
+            : withoutRepository && { temporaryWorkspace: true })
         })
       : null
   const legacyMayExecute =
@@ -98,7 +125,7 @@ export function useRoomCliIntent({
   )
 
   function executionProblem() {
-    if (!request) {
+    if (!request && !mention) {
       if (!suggested) {
         return null
       }
@@ -139,6 +166,9 @@ export function useRoomCliIntent({
     if (matches && matches.length > 1 && !target) {
       return t('home.workspaceWorkerAmbiguous', 'Choose a worker on this computer.')
     }
+    if (mention && target && !agents.length) {
+      return t('home.workspaceNoAgent', 'This computer reports no available agents.')
+    }
     if (checkRepositories) {
       if (repositories.error) {
         return repositories.error.message
@@ -146,42 +176,67 @@ export function useRoomCliIntent({
       if (repositories.isPending) {
         return null
       }
-      if (!repositories.data.items.length) {
-        return t(
-          'home.workspaceAddRepository',
-          'This project has no repositories. Add one on your paired computer, then check again.'
-        )
-      }
-      if (!candidates.length) {
-        return t(
-          'home.workspaceConfirmRepository',
-          'No project repository is ready. Confirm a repository in Orca on your paired computer, then check again.'
-        )
-      }
       if (selectedId && !repository) {
         return t(
           'home.workspaceRepositoryChanged',
           'The selected repository is no longer ready. Which repository should I use instead?'
         )
       }
-      if (!repository) {
+      if (!repositories.data.items.length && !withoutRepository) {
+        return t(
+          'home.workspaceTemporaryUnavailable',
+          'Update Orca on your computer to run this agent without a repository.'
+        )
+      }
+      if (!withoutRepository && !candidates.length) {
+        return t(
+          'home.workspaceConfirmRepository',
+          'No project repository is ready. Confirm a repository in Orca on your paired computer, then check again.'
+        )
+      }
+      if (!withoutRepository && !repository) {
         return t(
           'home.workspaceChooseRepository',
           'Multiple repositories are ready. Which one should I use?'
         )
       }
     }
-    return cli && !cli.success
+    if (request?.stages.at(-1)?.instruction === '') {
+      return null
+    }
+    return !mention && cli && !cli.success
       ? t('home.workspaceInvalidStages', 'Include an instruction for each requested agent.')
       : null
   }
 
   const cliProblem = executionProblem()
   const executionBlocked = Boolean(
-    cliProblem || (request && !cli?.success) || (!request && suggested && capabilities.isPending)
+    mention ||
+    cliProblem ||
+    (request && !cli?.success) ||
+    (!request && suggested && capabilities.isPending)
   )
   return {
     request,
+    mention,
+    suggestions,
+    findingAgents: mention && hosts.isPending,
+    projectWorkspace,
+    temporaryWorkspace: withoutRepository && !projectWorkspace,
+    pendingSelection,
+    onSelectionChange: ({ start, end }: { start: number; end: number }) => {
+      setCaret(start === end ? start : null)
+      setPendingSelection(undefined)
+    },
+    chooseAgent: (agent: RoomCliAgent) => {
+      if (!mention) {
+        return
+      }
+      const next = applyAgentMention(text, mention, agent)
+      setText(next.value)
+      setCaret(next.caret)
+      setPendingSelection({ start: next.caret, end: next.caret })
+    },
     matches,
     target,
     selectWorker,
@@ -194,7 +249,9 @@ export function useRoomCliIntent({
     },
     clearRepository: () => setSelection(undefined),
     recheck:
-      checkRepositories && (repositories.error || (!repositories.isPending && !candidates.length))
+      !withoutRepository &&
+      checkRepositories &&
+      (repositories.error || (!repositories.isPending && !candidates.length))
         ? () => {
             void hosts.refetch()
             void repositories.refetch()

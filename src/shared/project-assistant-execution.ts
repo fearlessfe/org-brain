@@ -11,8 +11,31 @@ export async function listExecutionHosts(bridge: ProjectAssistantBridge, project
     includeRework: true,
     includeProtocolCapabilities: true,
     includeParallel: true,
+    includeTemporaryWorkspaceAgents: true,
+    includeProjectWorkspace: true,
     includeVerification: true
   })
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.listExecutionHosts({
+      projectId,
+      includeCapabilities: true,
+      includeRework: true,
+      includeProtocolCapabilities: true,
+      includeParallel: true,
+      includeTemporaryWorkspaceAgents: true,
+      includeVerification: true
+    })
+  }
+  if (result.kind === 'error' && result.error.code === 'invalid-input') {
+    result = await bridge.listExecutionHosts({
+      projectId,
+      includeCapabilities: true,
+      includeRework: true,
+      includeProtocolCapabilities: true,
+      includeParallel: true,
+      includeVerification: true
+    })
+  }
   if (result.kind === 'error' && result.error.code === 'invalid-input') {
     result = await bridge.listExecutionHosts({
       projectId,

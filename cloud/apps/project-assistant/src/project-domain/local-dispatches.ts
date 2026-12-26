@@ -324,13 +324,18 @@ export async function readLocalDispatchRecord(
   dispatchId: string,
   viewerSubject: string
 ): Promise<LocalDispatchRecord> {
-  const res = await client.query<Record<string, unknown>>(
-    `${DISPATCH_SELECT} WHERE d.id = $1`,
-    [dispatchId]
-  )
+  const res = await client.query<Record<string, unknown>>(`${DISPATCH_SELECT} WHERE d.id = $1`, [
+    dispatchId
+  ])
   if (!res.rows[0]) fail('not-found')
   return projectDispatchForViewer(res.rows[0], viewerSubject)
 }
+
+const temporaryRoomProposal = LocalDispatchToolInputSchema.extend({
+  action: z.literal('modify'),
+  repositoryIds: z.array(z.never()).length(0),
+  compoundModifyAfterInspect: z.literal(false)
+})
 
 export async function createLocalDispatchFromTool(
   client: PoolClient,
@@ -343,6 +348,7 @@ export async function createLocalDispatchFromTool(
     identity: Identity
     grant: LocalExecutionGrant
     rawProposal: LocalDispatchToolInput
+    folderDelivery?: 'project-directory' | 'temporary-directory'
     /** Determined strictly by server based on actual routing input messages, never trusting model self-report. */
     usesSharedRoomContext: boolean
     recordChange?: ProjectChangeRecorder
@@ -350,7 +356,9 @@ export async function createLocalDispatchFromTool(
 ): Promise<LocalDispatchToolResult> {
   if (!isLocalDispatchV2Enabled()) fail('unsupported-capability')
   const grant = LocalExecutionGrantSchema.parse(input.grant)
-  const proposal = LocalDispatchToolInputSchema.parse(input.rawProposal)
+  const proposal = (
+    input.folderDelivery ? temporaryRoomProposal : LocalDispatchToolInputSchema
+  ).parse(input.rawProposal)
 
   // Dedupe repeated model/network tool invocations for the same generation attempt + toolCallId.
   const existing = (
@@ -377,7 +385,7 @@ export async function createLocalDispatchFromTool(
       executionPolicy: existing.execution_policy,
       status: existing.status === 'queued' ? 'queued' : 'awaiting-confirmation',
       proposalHash: existing.proposal_hash,
-      repositoryId: existing.repository_ids[0],
+      repositoryId: existing.repository_ids[0] ?? null,
       resultVisibility: existing.result_visibility
     })
   }
@@ -418,20 +426,23 @@ export async function createLocalDispatchFromTool(
     client,
     input.projectId,
     proposal.repositoryIds,
-    grant.allowedRepositoryIds
+    grant.allowedRepositoryIds,
+    Boolean(input.folderDelivery)
   )
   if (projectStatus === 'archived') fail('project-archived')
 
   // Compound diagnose-and-fix requests run an isolated read-only inspect first, then propose a new modify dispatch on completion (AC-7).
   const effectiveAction =
-    proposal.action === 'modify' && proposal.compoundModifyAfterInspect ? 'inspect' : proposal.action
+    proposal.action === 'modify' && proposal.compoundModifyAfterInspect
+      ? 'inspect'
+      : proposal.action
   const compoundModifyAfterInspect = Boolean(
     grant.mode === 'propose-modify' &&
-      (proposal.compoundModifyAfterInspect ||
-        (proposal.action === 'inspect' && proposal.compoundModifyAfterInspect))
+    (proposal.compoundModifyAfterInspect ||
+      (proposal.action === 'inspect' && proposal.compoundModifyAfterInspect))
   )
   const executionPolicy = effectiveAction === 'inspect' ? 'read-only' : 'workspace-write'
-  const gitDelivery = 'local-worktree-only' as const
+  const gitDelivery = input.folderDelivery ?? 'local-worktree-only'
   const resultVisibility =
     effectiveAction === 'inspect' ? ('requester-only' as const) : ('shared-room' as const)
   const taskTitle = sanitizeDispatchSummary(proposal.taskTitle, 200)
@@ -451,8 +462,7 @@ export async function createLocalDispatchFromTool(
   })
 
   // Mandatory confirmation gate (§4.3.2.3): ALL modify proposals and any inspect relying on shared room context require requester confirmation.
-  const requiresConfirmation =
-    effectiveAction === 'modify' || Boolean(input.usesSharedRoomContext)
+  const requiresConfirmation = effectiveAction === 'modify' || Boolean(input.usesSharedRoomContext)
   const initialStatus = requiresConfirmation ? 'awaiting-confirmation' : 'queued'
 
   if (initialStatus === 'queued') {
@@ -547,7 +557,7 @@ export async function createLocalDispatchFromTool(
     executionPolicy,
     status: initialStatus,
     proposalHash,
-    repositoryId: proposal.repositoryIds[0],
+    repositoryId: proposal.repositoryIds[0] ?? null,
     resultVisibility
   })
 }
@@ -675,9 +685,7 @@ export async function confirmLocalDispatch(
           )
         }
       }
-      const repositoryKeys = z
-        .array(RepositoryIdentityBindingSchema)
-        .parse(locked.repository_keys)
+      const repositoryKeys = z.array(RepositoryIdentityBindingSchema).parse(locked.repository_keys)
       await assertBoundRepositoryIdentityUnchanged(client, command.projectId, repositoryKeys, {
         storedProposalHash: String(locked.proposal_hash),
         action: LocalDispatchActionSchema.parse(locked.action),
@@ -890,7 +898,10 @@ export async function retryLocalDispatch(
         currentStatus !== 'cancelled' &&
         currentStatus !== 'recovery-pending'
       ) {
-        failWithMessage('attempt-conflict', `Dispatch cannot be retried from status ${currentStatus}`)
+        failWithMessage(
+          'attempt-conflict',
+          `Dispatch cannot be retried from status ${currentStatus}`
+        )
       }
       if (
         (currentStatus === 'cancelled' || currentStatus === 'recovery-pending') &&
@@ -916,9 +927,7 @@ export async function retryLocalDispatch(
           )
         }
       }
-      const repositoryKeys = z
-        .array(RepositoryIdentityBindingSchema)
-        .parse(locked.repository_keys)
+      const repositoryKeys = z.array(RepositoryIdentityBindingSchema).parse(locked.repository_keys)
       await assertBoundRepositoryIdentityUnchanged(client, command.projectId, repositoryKeys, {
         storedProposalHash: String(locked.proposal_hash),
         action: LocalDispatchActionSchema.parse(locked.action),
@@ -991,7 +1000,13 @@ export async function retryLocalDispatch(
         `INSERT INTO project_assistant.local_dispatch_attempts(
            id, dispatch_id, attempt_number, host_id, client_request_id, status
          ) VALUES ($1, $2, $3, $4, $5, 'queued')`,
-        [attemptId, command.dispatchId, nextAttemptNumber, String(locked.host_id), command.requestId]
+        [
+          attemptId,
+          command.dispatchId,
+          nextAttemptNumber,
+          String(locked.host_id),
+          command.requestId
+        ]
       )
       await client.query(
         `UPDATE project_assistant.local_agent_dispatches

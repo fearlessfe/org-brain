@@ -14,8 +14,21 @@ export function resolveRoomIntent(
   request: NonNullable<ReturnType<typeof parseRoomCliRequest>>,
   state: ReturnType<AssistantRuntime['get']>
 ) {
-  const hostId = request.host ? undefined : selectEligibleV2Host(state).selectedHost?.id
-  return RoomCliIntentSchema.safeParse({ ...request, version: 2, ...(hostId && { hostId }) })
+  const host = request.host ? null : selectEligibleV2Host(state).selectedHost
+  const withoutRepository =
+    state.selectedProject?.repositories?.length === 0 &&
+    request.stages.every((stage) =>
+      host?.capabilities?.temporaryWorkspaceAgents?.some((agent) => agent === stage.agent)
+    )
+  return RoomCliIntentSchema.safeParse({
+    ...request,
+    version: 2,
+    ...(host && { hostId: host.id }),
+    ...(withoutRepository &&
+      (host?.capabilities?.projectWorkspace
+        ? { projectWorkspace: true }
+        : { temporaryWorkspace: true }))
+  })
 }
 
 export function resolveSubmitLocalExecutionGrant(
@@ -74,7 +87,10 @@ export function selectEligibleV2Host(state: ReturnType<AssistantRuntime['get']>)
   const withReadyRepos = v2Hosts.find(
     (host) => (host.capabilities?.readyRepositoryIds?.length ?? 0) > 0
   )
-  const selectedHost = explicit ?? withReadyRepos ?? v2Hosts[0] ?? null
+  const withTemporaryAgents = v2Hosts.find(
+    (host) => host.capabilities?.temporaryWorkspaceAgents?.length
+  )
+  const selectedHost = explicit ?? withReadyRepos ?? withTemporaryAgents ?? v2Hosts[0] ?? null
   return { v2Hosts, legacyCliOnly, selectedHost }
 }
 

@@ -88,7 +88,12 @@ export const HostCapabilitiesSchema = z
     checkedAt: TimestampSchema,
     hostKind: z.enum(['desktop', 'cli']).optional(),
     dispatchProtocolV2: z.boolean().optional(),
-    readyRepositoryIds: z.array(id).max(100).optional()
+    readyRepositoryIds: z.array(id).max(100).optional(),
+    projectWorkspace: z.literal(true).optional(),
+    temporaryWorkspaceAgents: z
+      .array(z.enum(LegacyExecutionAgents))
+      .max(LegacyExecutionAgents.length)
+      .optional()
   })
   .strict()
 const host = z
@@ -160,7 +165,9 @@ export const ProjectExecutionOperations = {
         includeRework: z.literal(true).optional(),
         includeVerification: z.literal(true).optional(),
         includeParallel: z.literal(true).optional(),
-        includeProtocolCapabilities: z.literal(true).optional()
+        includeProtocolCapabilities: z.literal(true).optional(),
+        includeProjectWorkspace: z.literal(true).optional(),
+        includeTemporaryWorkspaceAgents: z.literal(true).optional()
       })
       .strict(),
     output: z.object({ hosts: z.array(host), canReassign: z.literal(true).optional() }).strict()
@@ -249,6 +256,8 @@ export const RoomCliIntentSchema = z
     hostId: id.optional(),
     host: z.string().trim().min(1).max(160).optional(),
     repositoryId: id.optional(),
+    projectWorkspace: z.literal(true).optional(),
+    temporaryWorkspace: z.literal(true).optional(),
     stages: RoomCliStagesSchema
   })
   .strict()
@@ -335,7 +344,11 @@ export type LocalDispatchAction = z.infer<typeof LocalDispatchActionSchema>
 export const LocalDispatchExecutionPolicySchema = z.enum(['read-only', 'workspace-write'])
 export type LocalDispatchExecutionPolicy = z.infer<typeof LocalDispatchExecutionPolicySchema>
 
-export const LocalDispatchGitDeliverySchema = z.enum(['local-worktree-only'])
+export const LocalDispatchGitDeliverySchema = z.enum([
+  'local-worktree-only',
+  'temporary-directory',
+  'project-directory'
+])
 export type LocalDispatchGitDelivery = z.infer<typeof LocalDispatchGitDeliverySchema>
 
 export const LocalDispatchResultVisibilitySchema = z.enum(['requester-only', 'shared-room'])
@@ -416,7 +429,7 @@ export const LocalDispatchToolResultSchema = z
     executionPolicy: LocalDispatchExecutionPolicySchema,
     status: z.enum(['awaiting-confirmation', 'queued']),
     proposalHash: ProposalHashSchema,
-    repositoryId: z.string().uuid(),
+    repositoryId: z.string().uuid().nullable(),
     resultVisibility: LocalDispatchResultVisibilitySchema
   })
   .strict()
@@ -444,8 +457,8 @@ export const LocalDispatchRecordSchema = z
     executionPolicy: LocalDispatchExecutionPolicySchema,
     preferredAgent: LocalExecutionPreferredAgentSchema,
     resolvedAgent: ExecutionAgentSchema.nullable(),
-    repositoryIds: z.array(z.string().uuid()).min(1).max(1),
-    repositories: z.array(RepositoryIdentityBindingSchema).min(1).max(1),
+    repositoryIds: z.array(z.string().uuid()).max(1),
+    repositories: z.array(RepositoryIdentityBindingSchema).max(1),
     taskTitle: z.string().min(1).max(200),
     taskPrompt: z.string().max(16_000).nullable(),
     usesSharedRoomContext: z.boolean(),
@@ -472,6 +485,14 @@ export const LocalDispatchRecordSchema = z
     updatedAt: z.string().min(1)
   })
   .strict()
+  .refine((record) =>
+    record.gitDelivery !== 'local-worktree-only'
+      ? record.action === 'modify' &&
+        record.repositoryIds.length === 0 &&
+        record.repositories.length === 0
+      : record.repositoryIds.length === 1 &&
+        record.repositories[0]?.repositoryId === record.repositoryIds[0]
+  )
 export type LocalDispatchRecord = z.infer<typeof LocalDispatchRecordSchema>
 
 export const LocalDispatchOperations = {

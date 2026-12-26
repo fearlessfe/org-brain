@@ -64,6 +64,7 @@ export const ProjectLocalSyncStateSchema = lazyZodSchema(() =>
   z
     .object({
       cloudProjectId: z.string().uuid(),
+      projectFolder: z.string().optional(),
       localProjectId: z.string().min(1).max(256).nullable(),
       localProjectName: z.string().max(256).nullable(),
       linkMode: CloudProjectLinkModeSchema.nullable(),
@@ -74,6 +75,16 @@ export const ProjectLocalSyncStateSchema = lazyZodSchema(() =>
     .strict()
 )
 export type ProjectLocalSyncState = z.infer<typeof ProjectLocalSyncStateSchema>
+
+export function preserveProjectFolder(
+  previous: ProjectLocalSyncState | null,
+  next: ProjectLocalSyncState
+) {
+  if (next.projectFolder || previous?.cloudProjectId !== next.cloudProjectId) {
+    return next
+  }
+  return { ...next, projectFolder: previous.projectFolder }
+}
 
 export const ExistingLocalProjectLinkPreviewSchema = lazyZodSchema(() =>
   z

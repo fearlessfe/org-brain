@@ -8,26 +8,49 @@ export type LocalDispatchHostAuth = {
   workerId: string
 }
 
+export const LocalDispatchClaimSchema = lazyZodSchema(() =>
+  z.object({
+    dispatchId: z.string().uuid(),
+    attemptId: z.string().uuid(),
+    attemptNumber: z.number().int().positive(),
+    claimEpoch: z.number().int().nonnegative(),
+    action: z.enum(['inspect', 'modify']),
+    executionPolicy: z.enum(['read-only', 'workspace-write']),
+    agent: z.enum(['codex', 'claude', 'kimi', 'pi']),
+    repositoryId: z.string().uuid().nullable(),
+    projectName: z.string().max(200).optional(),
+    taskTitle: z.string(),
+    taskPrompt: z.string(),
+    gitDelivery: z.enum(['local-worktree-only', 'temporary-directory', 'project-directory']),
+    resultVisibility: z.enum(['requester-only', 'shared-room'])
+  })
+)
+
+export type LocalDispatchClaim = z.infer<typeof LocalDispatchClaimSchema>
+
+export function validDispatchWorkspace(claim: LocalDispatchClaim): boolean {
+  return claim.gitDelivery !== 'local-worktree-only'
+    ? claim.repositoryId === null &&
+        claim.action === 'modify' &&
+        claim.executionPolicy === 'workspace-write' &&
+        claim.agent !== 'pi'
+    : claim.repositoryId !== null
+}
+
 export const ClaimedLocalDispatchPayloadSchema = lazyZodSchema(() =>
-  z
-    .object({
-      dispatchId: z.string().uuid(),
-      attemptId: z.string().uuid(),
-      attemptNumber: z.number().int().positive(),
-      claimEpoch: z.number().int().positive(),
-      leaseSeconds: z.number().int().positive(),
-      action: z.enum(['inspect', 'modify']),
-      executionPolicy: z.enum(['read-only', 'workspace-write']),
-      agent: z.enum(['codex', 'claude', 'kimi', 'pi']),
-      repositoryId: z.string().uuid(),
-      repositoryIds: z.array(z.string().uuid()),
-      taskTitle: z.string(),
-      taskPrompt: z.string(),
-      gitDelivery: z.literal('local-worktree-only'),
-      resultVisibility: z.enum(['requester-only', 'shared-room']),
-      contextToken: z.string().min(1)
-    })
+  LocalDispatchClaimSchema.extend({
+    claimEpoch: z.number().int().positive(),
+    leaseSeconds: z.number().int().positive(),
+    repositoryIds: z.array(z.string().uuid()),
+    contextToken: z.string().min(1)
+  })
     .passthrough()
+    .refine(validDispatchWorkspace)
+    .refine((claim) =>
+      claim.repositoryId === null
+        ? claim.repositoryIds.length === 0
+        : claim.repositoryIds.length === 1 && claim.repositoryIds[0] === claim.repositoryId
+    )
 )
 
 export type ClaimedLocalDispatchPayload = z.infer<typeof ClaimedLocalDispatchPayloadSchema>
@@ -90,6 +113,8 @@ export type LocalDispatchProtocolClient = {
       hostKind: 'desktop' | 'cli'
       dispatchProtocolV2: true
       readyRepositoryIds: string[]
+      projectWorkspace?: true
+      temporaryWorkspaceAgents?: string[]
     }
     activeDispatchIds: string[]
     signal: AbortSignal

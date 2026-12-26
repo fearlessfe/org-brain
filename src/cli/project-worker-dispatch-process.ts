@@ -245,6 +245,7 @@ export function buildCliAgentEnv(
 }
 
 export function defaultSpawnCliAgent(input: {
+  temporaryCommand?: { program: string; env: NodeJS.ProcessEnv }
   agent: StartNativeLocalDispatchInput['agent']
   executionPolicy: StartNativeLocalDispatchInput['executionPolicy']
   worktreePath: string
@@ -260,16 +261,20 @@ export function defaultSpawnCliAgent(input: {
     hasContextToken: Boolean(input.contextToken)
   })
   const child = spawnProcess({
-    program,
+    program: input.temporaryCommand?.program ?? program,
     args,
     cwd: input.worktreePath,
-    env: buildCliAgentEnv(input.executionPolicy, input.contextToken),
+    env: input.temporaryCommand?.env ?? buildCliAgentEnv(input.executionPolicy, input.contextToken),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true
   })
   const chunks: Buffer[] = []
   child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk))
-  child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk))
+  if (input.temporaryCommand) {
+    child.stderr?.resume()
+  } else {
+    child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk))
+  }
   child.stdout?.on('error', () => {})
   child.stderr?.on('error', () => {})
   const outputFlushed = new Promise<void>((resolve) => {

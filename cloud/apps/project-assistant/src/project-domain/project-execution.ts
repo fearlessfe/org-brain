@@ -90,6 +90,9 @@ export function createProjectExecution(options: {
           : ''
         const stripCapabilityKeys: string[] = []
         if (!input.includeRework) stripCapabilityKeys.push('rework')
+        if (!input.includeProjectWorkspace) stripCapabilityKeys.push('projectWorkspace')
+        if (!input.includeTemporaryWorkspaceAgents)
+          stripCapabilityKeys.push('temporaryWorkspaceAgents')
         if (!input.includeProtocolCapabilities)
           stripCapabilityKeys.push('hostKind', 'dispatchProtocolV2', 'readyRepositoryIds')
         const capabilitiesSelect = input.includeCapabilities

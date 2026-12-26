@@ -307,5 +307,11 @@ export const migrations: readonly Migration[] = [
     name: 'office-connectors',
     checksum: '76ad3c510c4bfdc0d19c7702bdc9e2eb0fb101b05eb6dea5975ccda6f73119cb',
     sql: readFileSync(new URL('./sql/049-office-connectors.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 50,
+    name: 'project-directory',
+    checksum: 'cb38108e49e33d1ddb846256cd1d6c28d1e5c361c26d1028cd9d057ce8303854',
+    sql: readFileSync(new URL('./sql/050-project-directory.sql', import.meta.url), 'utf8')
   }
 ]

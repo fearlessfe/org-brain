@@ -1,3 +1,4 @@
+import { projectCatalogWithFolders } from './workspace-project-folders'
 import {
   API_PREFIX,
   CapabilitiesSchema,
@@ -32,6 +33,7 @@ export function createWorkspaceClient(input: {
   credentialStore: CredentialStore
   request?: typeof fetch
   openChannel?: OpenProjectChannel
+  prepareFolder?: (subject: string, projectId: string, projectName: string) => Promise<void>
 }): ProjectAssistantClient {
   const { config } = input
   const http = createHttpTransport(config, input.request)
@@ -283,7 +285,7 @@ export function createWorkspaceClient(input: {
     onSessionChanged: owner.subscribe
   } satisfies ProjectAssistantBridge
   return {
-    bridge,
+    bridge: { ...bridge, ...projectCatalogWithFolders(bridge, owner, input.prepareFolder) },
     acceptAuthCallback: auth.acceptAuthCallback,
     dispose: owner.dispose,
     async readRelaySession() {

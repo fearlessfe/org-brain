@@ -1,4 +1,5 @@
 import {
+  executorForEntry,
   handleDispatchTransportRevocations,
   HEARTBEAT_INTERVAL_MS,
   materializeNativeDispatchWorker,
@@ -22,13 +23,14 @@ export async function stopSupersededAttemptWorker(
     return await revokeSingleDispatchEntry(ctx, entry, entry.revocationCode, signal, true)
   }
   const reason = 'Superseded by a newer local dispatch attempt'
-  if (ctx.executor.stopByDispatchId) {
-    return await ctx.executor.stopByDispatchId(entry.dispatchId, reason).catch(() => false)
+  const executor = executorForEntry(ctx, entry)
+  if (executor.stopByDispatchId) {
+    return await executor.stopByDispatchId(entry.dispatchId, reason).catch(() => false)
   }
   if (!entry.nativeDispatchId) {
     return true
   }
-  return await ctx.executor.stopDispatch(entry.nativeDispatchId, reason).catch(() => false)
+  return await executor.stopDispatch(entry.nativeDispatchId, reason).catch(() => false)
 }
 
 export async function heartbeatOtherActiveDispatches(
@@ -90,9 +92,10 @@ export async function reconcileSingleDispatchEntry(
     return { kind: 'ok' }
   }
   let current = entry
+  const executor = executorForEntry(ctx, current)
   const snapshot = current.nativeDispatchId
-    ? await ctx.executor.observeDispatch(current.nativeDispatchId, current.action)
-    : await ctx.executor.lookupByExternalKey(current.externalDispatchKey, current.action)
+    ? await executor.observeDispatch(current.nativeDispatchId, current.action)
+    : await executor.lookupByExternalKey(current.externalDispatchKey, current.action)
   if (snapshot) {
     current = await patchLedgerFromNativeSnapshot(ctx, current, snapshot, true)
   } else if (current.nativeDispatchId) {
@@ -110,7 +113,7 @@ export async function reconcileSingleDispatchEntry(
     localState: reconcileState,
     resolvedAgent: current.agent,
     branchName: current.branchName,
-    worktreeName: current.worktreeName,
+    worktreeName: current.gitDelivery !== 'local-worktree-only' ? null : current.worktreeName,
     stageLabel: current.stageLabel,
     summary:
       reconcileState === 'completed' ? current.summaryText || 'Completed on local host.' : null,
@@ -173,7 +176,10 @@ export async function syncActiveDispatchEntry(
   const previousState = current.localState
   const previousStage = current.stageLabel
   if (current.nativeDispatchId && !isTerminalLedgerState(current.localState)) {
-    const snapshot = await ctx.executor.observeDispatch(current.nativeDispatchId, current.action)
+    const snapshot = await executorForEntry(ctx, current).observeDispatch(
+      current.nativeDispatchId,
+      current.action
+    )
     current = snapshot
       ? await patchLedgerFromNativeSnapshot(ctx, current, snapshot)
       : await markNativeOutcomeUnknown(ctx, current)
@@ -190,7 +196,8 @@ export async function syncActiveDispatchEntry(
             claimEpoch: current.claimEpoch,
             summary: current.summaryText || 'Completed on local host.',
             branchName: current.branchName,
-            worktreeName: current.worktreeName,
+            worktreeName:
+              current.gitDelivery !== 'local-worktree-only' ? null : current.worktreeName,
             diffStats: current.diffStats,
             signal
           })
@@ -231,7 +238,8 @@ export async function syncActiveDispatchEntry(
             status: mapLedgerStateToCloudActiveStatus(current.localState),
             resolvedAgent: current.agent,
             branchName: current.branchName,
-            worktreeName: current.worktreeName,
+            worktreeName:
+              current.gitDelivery !== 'local-worktree-only' ? null : current.worktreeName,
             stageLabel: current.stageLabel,
             signal
           })

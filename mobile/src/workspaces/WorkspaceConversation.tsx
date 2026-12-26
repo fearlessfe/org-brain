@@ -185,6 +185,7 @@ export function WorkspaceConversation({
     apiOrigin,
     plan,
     text,
+    setText,
     hasImages: images.length > 0,
     capabilities
   })
@@ -323,7 +324,9 @@ export function WorkspaceConversation({
             title={title}
             setTitle={setTitle}
             local={localDispatches}
-            cli={!!intent.request}
+            cli={Boolean(intent.request || intent.mention)}
+            selection={intent.pendingSelection}
+            onSelectionChange={intent.onSelectionChange}
             busy={busy}
             running={!!running}
             canSend={canSend}

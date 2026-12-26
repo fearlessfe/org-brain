@@ -55,6 +55,11 @@ export type WorkspaceLocalProjectSync = Omit<LocalSyncBridge, 'getHostStatus'> &
 export function createWorkspaceLocalProjectSync(input: {
   userDataPath: string
   store: LocalProjectStoreAdapter
+  projectFolder?: (
+    account: ActiveWorkspaceAccount,
+    projectId: string,
+    projectName?: string
+  ) => Promise<string>
   getActiveAccount(): Promise<ActiveWorkspaceAccount | null>
 }): WorkspaceLocalProjectSync {
   const filePath = path.join(input.userDataPath, 'project-assistant', 'local-project-sync.json')
@@ -84,7 +89,10 @@ export function createWorkspaceLocalProjectSync(input: {
           subject: account.subject,
           cloudProjectId
         })
-        return buildSyncState(input.store, cloudProjectId, persisted.projects[key])
+        return {
+          ...(await buildSyncState(input.store, cloudProjectId, persisted.projects[key])),
+          projectFolder: await input.projectFolder?.(account, cloudProjectId)
+        }
       })
     },
 
@@ -98,6 +106,7 @@ export function createWorkspaceLocalProjectSync(input: {
           cloudProjectId
         })
         const validatedItems = WorkspaceRepositoryItemsSchema.parse(items)
+        const projectFolder = await input.projectFolder?.(account, cloudProjectId, cloudProjectName)
         const binding = await reconcileCloudProjectSync({
           store: input.store,
           persisted,
@@ -108,7 +117,7 @@ export function createWorkspaceLocalProjectSync(input: {
           items: validatedItems
         })
         await persistence.write(persisted)
-        return buildSyncState(input.store, cloudProjectId, binding)
+        return { ...(await buildSyncState(input.store, cloudProjectId, binding)), projectFolder }
       })
     },
 

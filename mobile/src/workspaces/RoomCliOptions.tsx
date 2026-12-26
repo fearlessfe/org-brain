@@ -17,6 +17,12 @@ export function RoomCliOptions({
   const t = useMobileTranslation()
   const {
     request,
+    mention,
+    suggestions,
+    findingAgents,
+    chooseAgent,
+    projectWorkspace,
+    temporaryWorkspace,
     matches,
     target,
     selectWorker,
@@ -29,7 +35,42 @@ export function RoomCliOptions({
   } = intent
   return (
     <>
-      {request && !hasImages && matches && matches.length > 1 && (
+      {findingAgents && (
+        <Text style={styles.meta}>
+          {t('home.workspaceFindingAgents', 'Checking available agents…')}
+        </Text>
+      )}
+      {mention && suggestions.length > 0 && (
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.row}
+          style={{ flexGrow: 0 }}
+        >
+          {suggestions.map((agent) => (
+            <Action
+              key={agent}
+              disabled={busy}
+              label={`@${agent}`}
+              onPress={() => chooseAgent(agent)}
+            />
+          ))}
+        </ScrollView>
+      )}
+      {projectWorkspace && !mention && (
+        <Text style={styles.meta}>
+          {t(
+            'home.workspaceProjectFolder',
+            'No repository · Files stay in the project folder on this computer'
+          )}
+        </Text>
+      )}
+      {temporaryWorkspace && !mention && (
+        <Text style={styles.meta}>
+          {t('home.workspaceTemporary', 'No repository · Runs in a temporary folder')}
+        </Text>
+      )}
+      {(request || mention) && !hasImages && matches && matches.length > 1 && (
         <View style={styles.row}>
           {matches.map((host) => (
             <Action

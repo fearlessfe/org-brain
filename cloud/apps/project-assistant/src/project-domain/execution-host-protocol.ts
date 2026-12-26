@@ -246,6 +246,14 @@ export function createExecutionHostProtocol(options: { pool: Pool; issuer: strin
           : v2Parsed?.success && v2Parsed.data.kind === 'poll-dispatches'
             ? (v2Parsed.data.capabilities ?? null)
             : null
+        // Plan heartbeats alternate with dispatch polls, which alone advertise repository-free workspaces.
+        if (v1Parsed?.success && reportedCapabilities?.dispatchProtocolV2) {
+          const previous = HostCapabilitiesSchema.safeParse(h.capabilities)
+          if (previous.success && previous.data.temporaryWorkspaceAgents) {
+            reportedCapabilities.temporaryWorkspaceAgents = previous.data.temporaryWorkspaceAgents
+            reportedCapabilities.projectWorkspace = previous.data.projectWorkspace
+          }
+        }
         const reportedRoomAgents =
           v1Parsed?.success && v1Parsed.data.kind === 'poll'
             ? (v1Parsed.data.roomStageAgents ?? null)

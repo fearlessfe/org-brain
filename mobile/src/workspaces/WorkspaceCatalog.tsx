@@ -16,6 +16,9 @@ import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { WorkspaceCreateSheet } from './WorkspaceCreateSheet'
+import { useHostClient } from '../transport/connection/host-client-hooks'
+import { useWorkspaceComputer } from './WorkspaceComputer'
+import { preparePairedProject } from './device-execution-host-resolver'
 import { WorkspaceProject } from './WorkspaceProject'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
@@ -39,6 +42,8 @@ export function WorkspaceCatalog({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const tabTitle = useMobileHomeTabTitle()
+  const { computer } = useWorkspaceComputer()
+  const { client, state } = useHostClient(computer?.id)
   const [id, select] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'create' | 'account' | null>(null)
   const page = useWorkspacePage(
@@ -141,6 +146,12 @@ export function WorkspaceCatalog({
         onClose={() => setSheet(null)}
         create={async (name, requestId) => {
           const project = await valueOf(bridge.createProject({ name, requestId }))
+          if (computer && client && state === 'connected') {
+            // Desktop catalog sync retries offline or unavailable folders.
+            void preparePairedProject(client, project.id, subject, apiOrigin, project.name).catch(
+              () => {}
+            )
+          }
           select(project.id)
         }}
       />

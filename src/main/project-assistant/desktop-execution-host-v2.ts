@@ -1,4 +1,6 @@
 import path from 'node:path'
+import { desktopFolderScope } from './project-folder'
+import { createCliLocalDispatchExecutor } from '../../cli/project-worker-dispatch-executor'
 import {
   createLocalDispatchHostController,
   createLocalDispatchLedgerStore,
@@ -52,9 +54,13 @@ export async function runDesktopV2DispatchStep(input: {
       projectId: input.credential.projectId,
       hostId: input.credential.hostId,
       hostKind: 'desktop',
+      projectFolderScope: desktopFolderScope(input.credential),
       ledger: createLocalDispatchLedgerStore(ledgerPath),
       protocol: createLocalDispatchProtocolClient(() => input.entry.credential),
       executor: input.localDispatchExecutor,
+      temporaryExecutor: createCliLocalDispatchExecutor({
+        root: path.join(input.dispatchesDirectory, input.credential.hostId)
+      }),
       onWake: input.onWake
     })
   }

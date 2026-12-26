@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Text, View, type TextInputInstance } from 'react-native'
 import {
   ClipboardList,
   FilePenLine,
@@ -29,6 +29,8 @@ import type { useWorkspaceLocalDispatches } from './use-workspace-local-dispatch
 type Props = {
   text: string
   setText: (value: string) => void
+  selection?: { start: number; end: number }
+  onSelectionChange: (selection: { start: number; end: number }) => void
   plan: boolean
   setPlan: (enabled: boolean) => void
   title: string
@@ -46,6 +48,8 @@ type Props = {
 export function WorkspaceComposer({
   text,
   setText,
+  selection,
+  onSelectionChange,
   plan,
   setPlan,
   title,
@@ -60,6 +64,12 @@ export function WorkspaceComposer({
   attach
 }: Props) {
   const [open, setOpen] = useState(false)
+  const inputRef = useRef<TextInputInstance>(null)
+  useLayoutEffect(() => {
+    if (selection) {
+      inputRef.current?.focus()
+    }
+  }, [selection])
   const styles = useWorkspaceStyles()
   const input = useThemedStyles(composerInputStylesSheet)
   const colors = useMobileColors()
@@ -167,6 +177,7 @@ export function WorkspaceComposer({
           />
         )}
         <MessageBox
+          inputRef={inputRef}
           inline
           style={styles.messageField}
           placeholder={t('projectAssistant.messagePlaceholder', 'Write a message')}
@@ -174,6 +185,8 @@ export function WorkspaceComposer({
           value={text}
           editable={!busy}
           onChangeText={setText}
+          selection={selection}
+          onSelectionChange={(event) => onSelectionChange(event.nativeEvent.selection)}
           maxLength={48000}
           onSend={stop ? undefined : send}
           sendAccessibilityLabel={t('projectAssistant.send', 'Send')}

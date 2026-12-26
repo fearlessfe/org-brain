@@ -139,7 +139,7 @@ export async function resolveDesktopPairingHostResult(input: {
     capabilities: {
       hostKind: 'desktop',
       dispatchProtocolV2: Boolean(input.dispatchProtocolV2),
-      agents: boundedReadyIds.length > 0 ? tools.agents : [],
+      agents: input.dispatchProtocolV2 || boundedReadyIds.length > 0 ? tools.agents : [],
       readyRepositoryIds: boundedReadyIds
     },
     readyRepositoryIds: boundedReadyIds

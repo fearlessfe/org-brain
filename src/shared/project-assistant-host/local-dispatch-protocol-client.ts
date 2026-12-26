@@ -136,22 +136,43 @@ export function createLocalDispatchProtocolClient(
     }
   }
 
+  let supportsProjectWorkspace = true
+  let supportsTemporaryWorkspace = true
   return {
-    pollDispatches(input) {
-      return post(
-        {
-          kind: 'poll-dispatches',
-          capabilities: input.capabilities,
-          activeDispatchIds: input.activeDispatchIds.slice(0, 32)
-        },
-        {
-          isHostLevel: true,
-          signal: input.signal,
-          parse: (payload) => ({
-            dispatch: PollDispatchesPayloadSchema.parse(payload ?? { dispatch: null }).dispatch
-          })
+    async pollDispatches(input) {
+      const { projectWorkspace, ...withoutProject } = input.capabilities
+      const { temporaryWorkspaceAgents, ...legacy } = withoutProject
+      const poll = (capabilities: typeof input.capabilities) =>
+        post(
+          {
+            kind: 'poll-dispatches',
+            capabilities,
+            activeDispatchIds: input.activeDispatchIds.slice(0, 32)
+          },
+          {
+            isHostLevel: true,
+            signal: input.signal,
+            parse: (payload) => ({
+              dispatch: PollDispatchesPayloadSchema.parse(payload ?? { dispatch: null }).dispatch
+            })
+          }
+        )
+      if (!supportsTemporaryWorkspace || !temporaryWorkspaceAgents) {
+        return poll(legacy)
+      }
+      if (projectWorkspace && supportsProjectWorkspace) {
+        const current = await poll(input.capabilities)
+        if (current.kind !== 'unsupported') {
+          return current
         }
-      )
+        supportsProjectWorkspace = false
+      }
+      const result = await poll(withoutProject)
+      if (result.kind !== 'unsupported') {
+        return result
+      }
+      supportsTemporaryWorkspace = false
+      return poll(legacy)
     },
     reconcileDispatch(input) {
       return post(

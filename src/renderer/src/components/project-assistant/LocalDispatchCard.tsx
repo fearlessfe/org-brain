@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import {
   isActiveLocalDispatchStatus,
   localDispatchActionAvailability,
-  localDispatchStatusText
+  localDispatchStatusText,
+  localDispatchWorkspaceText
 } from '../../../../shared/project-assistant-dispatch-presentation'
 import type { LocalDispatchResolvedTarget } from '../../../../shared/project-assistant-local-sync'
 import { AssistantMarkdown } from './AssistantMarkdown'
@@ -37,12 +38,15 @@ export function LocalDispatchCard({
       : null
   const isRequester = viewerSubject !== null && dispatch.requestedBy === viewerSubject
   const busy = state.pending !== null
-  const repoName =
-    dispatch.repositories[0]?.repositoryName ?? t('projectAssistant.repository', 'Repository')
+  const { repoName, actionLabel, delivery, warning } = localDispatchWorkspaceText(dispatch, t)
   const agentLabel = dispatch.resolvedAgent ?? dispatch.preferredAgent
 
   useEffect(() => {
-    if (!isRequester || dispatch.status === 'awaiting-confirmation') {
+    if (
+      !isRequester ||
+      dispatch.gitDelivery !== 'local-worktree-only' ||
+      dispatch.status === 'awaiting-confirmation'
+    ) {
       return
     }
     const localSync = window.api?.projectAssistantLocalSync
@@ -64,7 +68,14 @@ export function LocalDispatchCard({
     return () => {
       cancelled = true
     }
-  }, [dispatch.id, dispatch.projectId, dispatch.status, dispatch.updatedAt, isRequester])
+  }, [
+    dispatch.id,
+    dispatch.projectId,
+    dispatch.gitDelivery,
+    dispatch.status,
+    dispatch.updatedAt,
+    isRequester
+  ])
 
   const openLocalSession = () => {
     if (!localTarget || openingSession) {
@@ -88,11 +99,6 @@ export function LocalDispatchCard({
   const statusText = localDispatchStatusText(dispatch, t)
   const actions = localDispatchActionAvailability(dispatch, isRequester, !readOnly)
 
-  const actionLabel =
-    dispatch.action === 'inspect'
-      ? t('projectAssistant.dispatchActionInspect', 'Inspect · read-only')
-      : t('projectAssistant.dispatchActionModify', 'Modify · local worktree')
-
   const inner = (
     <div className="space-y-2.5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -101,8 +107,12 @@ export function LocalDispatchCard({
             <Terminal className="size-3.5 shrink-0" />
             {actionLabel}
           </span>
-          <span>·</span>
-          <span className="font-mono">{repoName}</span>
+          {repoName && (
+            <>
+              <span>·</span>
+              <span className="font-mono">{repoName}</span>
+            </>
+          )}
           <span>·</span>
           <span>{agentLabel}</span>
           {dispatch.hostLabel && (
@@ -131,12 +141,7 @@ export function LocalDispatchCard({
             {dispatch.taskPrompt}
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-            <span>
-              {t(
-                'projectAssistant.dispatchDeliveryLocalOnly',
-                'Delivery: local Git worktree only (no auto-commit, push, or PR)'
-              )}
-            </span>
+            <span>{delivery}</span>
             <span>·</span>
             <span>
               {dispatch.resultVisibility === 'requester-only'
@@ -144,12 +149,7 @@ export function LocalDispatchCard({
                 : t('projectAssistant.dispatchVisibilityRoom', 'Visibility: shared room')}
             </span>
           </div>
-          <p className="text-muted-foreground">
-            {t(
-              'projectAssistant.dispatchTrustBoundaryWarning',
-              'Confirming runs this agent on your computer with your local user permissions inside an isolated Git worktree. A Git worktree isolates branches, not your operating system.'
-            )}
-          </p>
+          <p className="text-muted-foreground">{warning}</p>
         </div>
       )}
 

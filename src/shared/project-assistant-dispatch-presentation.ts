@@ -15,6 +15,53 @@ export function isActiveLocalDispatchStatus(status: LocalDispatchRecord['status'
   )
 }
 
+export function localDispatchWorkspaceText(dispatch: LocalDispatchRecord, t: Translate) {
+  if (dispatch.gitDelivery === 'project-directory') {
+    return {
+      actionLabel: t('projectAssistant.dispatchProjectFolder', 'Project folder'),
+      repoName: null,
+      delivery: t(
+        'projectAssistant.dispatchProjectDelivery',
+        'Files stay on this computer for future tasks in this project.'
+      ),
+      warning: t(
+        'projectAssistant.dispatchProjectWarning',
+        'The agent can change existing project files and access other files with your local user permissions.'
+      )
+    }
+  }
+  if (dispatch.gitDelivery === 'temporary-directory') {
+    return {
+      actionLabel: t('projectAssistant.dispatchTemporary', 'Temporary folder'),
+      repoName: null,
+      delivery: t(
+        'projectAssistant.dispatchTemporaryDelivery',
+        'The reply appears here. Temporary files are removed after the task.'
+      ),
+      warning: t(
+        'projectAssistant.dispatchTemporaryWarning',
+        'The agent runs with your local user permissions in an empty folder. It can still access other files on this computer.'
+      )
+    }
+  }
+  return {
+    actionLabel:
+      dispatch.action === 'inspect'
+        ? t('projectAssistant.dispatchActionInspect', 'Inspect · read-only')
+        : t('projectAssistant.dispatchActionModify', 'Modify · local worktree'),
+    repoName:
+      dispatch.repositories[0]?.repositoryName ?? t('projectAssistant.repository', 'Repository'),
+    delivery: t(
+      'projectAssistant.dispatchDeliveryLocalOnly',
+      'Delivery: local Git worktree only (no auto-commit, push, or PR)'
+    ),
+    warning: t(
+      'projectAssistant.dispatchTrustBoundaryWarning',
+      'Confirming runs this agent on your computer with your local user permissions inside an isolated Git worktree. A Git worktree isolates branches, not your operating system.'
+    )
+  }
+}
+
 export function localDispatchStatusText(dispatch: LocalDispatchRecord, t: Translate): string {
   switch (dispatch.status) {
     case 'awaiting-confirmation':
@@ -23,7 +70,9 @@ export function localDispatchStatusText(dispatch: LocalDispatchRecord, t: Transl
     case 'claimed':
       return t('projectAssistant.dispatchStatusQueued', 'Queued')
     case 'starting':
-      return t('projectAssistant.dispatchStatusStarting', 'Starting worktree…')
+      return dispatch.gitDelivery !== 'local-worktree-only'
+        ? t('projectAssistant.dispatchAgentStarting', 'Starting agent…')
+        : t('projectAssistant.dispatchStatusStarting', 'Starting worktree…')
     case 'running':
       return (
         localDispatchStageText(dispatch.stageLabel, t) ??

@@ -71,12 +71,34 @@ async function createCompatLocalDispatchForRoomCli(
 
   const projectRow = (
     await client.query<{ repository_items: unknown }>(
-      'SELECT repository_items FROM project_assistant.projects WHERE id = $1',
+      'SELECT repository_items FROM project_assistant.projects WHERE id = $1 FOR SHARE',
       [claim.projectId]
     )
   ).rows[0]
   if (!projectRow) fail('not-found')
   const items = WorkspaceRepositoryItemsSchema.parse(projectRow.repository_items ?? [])
+  const withoutRepository = items.length === 0 && !intent.repositoryId
+  if ((intent.temporaryWorkspace || intent.projectWorkspace) && !withoutRepository) {
+    throw new DomainError({
+      code: 'version-conflict',
+      retryable: false,
+      message: 'The project repositories changed. Check the target before sending this task again.'
+    })
+  }
+  if (
+    (intent.projectWorkspace && !hostCaps.projectWorkspace) ||
+    (withoutRepository &&
+      !intent.stages.every((stage) =>
+        hostCaps.temporaryWorkspaceAgents?.some((agent) => agent === stage.agent)
+      ))
+  ) {
+    throw new DomainError({
+      code: 'unsupported-capability',
+      retryable: false,
+      message:
+        'The selected computer cannot run this agent without a repository. Update Orca and check that the agent is enabled.'
+    })
+  }
   const readySet = new Set(hostCaps.readyRepositoryIds ?? [])
   const readyItems = items.filter((item) => readySet.has(item.repositoryId))
   const targetRepo = intent.repositoryId
@@ -84,10 +106,10 @@ async function createCompatLocalDispatchForRoomCli(
     : readyItems.length === 1
       ? readyItems[0]
       : undefined
-  if (!targetRepo) {
+  if (!targetRepo && !withoutRepository) {
     let message: string
     if (!items.length) {
-      message = 'Add a repository to this project before running a local agent.'
+      message = 'The selected repository no longer belongs to this project.'
     } else if (readyItems.length) {
       message = intent.repositoryId
         ? 'The selected repository is no longer ready. Which available repository should run this task?'
@@ -124,9 +146,14 @@ async function createCompatLocalDispatchForRoomCli(
       mode: 'propose-modify',
       includeSharedRoomContext: false
     },
+    ...(withoutRepository && {
+      folderDelivery: intent.projectWorkspace
+        ? ('project-directory' as const)
+        : ('temporary-directory' as const)
+    }),
     rawProposal: {
       action: 'modify',
-      repositoryIds: [targetRepo.repositoryId],
+      repositoryIds: targetRepo ? [targetRepo.repositoryId] : [],
       taskTitle,
       taskPrompt: combinedPrompt,
       compoundModifyAfterInspect: false
@@ -135,7 +162,7 @@ async function createCompatLocalDispatchForRoomCli(
     recordChange: recordProjectChange
   })
 
-  return { hostLabel: targetHost.label, repoName: targetRepo.name, receipt }
+  return { hostLabel: targetHost.label, repoName: targetRepo?.name, receipt }
 }
 
 export async function* streamRoomCli(
@@ -157,9 +184,12 @@ export async function* streamRoomCli(
 
   yield {
     kind: 'delta',
-    text:
-      `Created local dispatch proposal for **${adapted.repoName}** on **${adapted.hostLabel}** ` +
-      `(status: \`${adapted.receipt.status}\`). Confirm the dispatch card below to run it asynchronously in an isolated local worktree.`
+    text: intent.projectWorkspace
+      ? `Confirm the dispatch below to run on **${adapted.hostLabel}**. Files in this project folder are kept for future tasks on this computer.`
+      : !adapted.repoName
+        ? `Confirm the dispatch below to run on **${adapted.hostLabel}** in an empty temporary directory. The agent’s reply will appear here. Temporary files are removed after the task.`
+        : `Created local dispatch proposal for **${adapted.repoName}** on **${adapted.hostLabel}** ` +
+          `(status: \`${adapted.receipt.status}\`). Confirm the dispatch card below to run it asynchronously in an isolated local worktree.`
   }
   yield { kind: 'finished', reason: 'complete', usage: { inputTokens: 0, outputTokens: 0 } }
 }

@@ -3,6 +3,11 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
+import {
+  LocalDispatchClaimSchema,
+  validDispatchWorkspace,
+  type LocalDispatchClaim
+} from './local-dispatch-protocol-types'
 
 export const LocalDispatchLedgerStateSchema = lazyZodSchema(() =>
   z.enum([
@@ -34,41 +39,29 @@ export const LocalDispatchDiffStatsLedgerSchema = lazyZodSchema(() =>
 export type LocalDispatchDiffStatsLedger = z.infer<typeof LocalDispatchDiffStatsLedgerSchema>
 
 export const LocalDispatchLedgerEntrySchema = lazyZodSchema(() =>
-  z
-    .object({
-      dispatchId: z.string().uuid(),
-      attemptId: z.string().uuid(),
-      attemptNumber: z.number().int().positive(),
-      claimEpoch: z.number().int().nonnegative(),
-      projectId: z.string().uuid(),
-      hostId: z.string().uuid(),
-      action: z.enum(['inspect', 'modify']),
-      executionPolicy: z.enum(['read-only', 'workspace-write']),
-      agent: z.enum(['codex', 'claude', 'kimi', 'pi']),
-      repositoryId: z.string().uuid(),
-      taskTitle: z.string(),
-      taskPrompt: z.string(),
-      gitDelivery: z.literal('local-worktree-only'),
-      resultVisibility: z.enum(['requester-only', 'shared-room']),
-      externalDispatchKey: z.string().min(1),
-      worktreeName: z.string().min(1),
-      branchName: z.string().nullable(),
-      localState: LocalDispatchLedgerStateSchema,
-      nativeDispatchId: z.string().nullable(),
-      taskId: z.string().nullable(),
-      runId: z.string().nullable(),
-      worktreeId: z.string().nullable(),
-      sessionId: z.string().nullable(),
-      stageLabel: z.string().nullable(),
-      summaryText: z.string().nullable(),
-      diffStats: LocalDispatchDiffStatsLedgerSchema.nullable(),
-      errorMessage: z.string().nullable(),
-      revocationCode: z.string().nullable(),
-      cloudSettled: z.boolean(),
-      stopAcked: z.boolean(),
-      updatedAt: z.string()
-    })
+  LocalDispatchClaimSchema.extend({
+    projectId: z.string().uuid(),
+    hostId: z.string().uuid(),
+    externalDispatchKey: z.string().min(1),
+    worktreeName: z.string().min(1),
+    branchName: z.string().nullable(),
+    localState: LocalDispatchLedgerStateSchema,
+    nativeDispatchId: z.string().nullable(),
+    taskId: z.string().nullable(),
+    runId: z.string().nullable(),
+    worktreeId: z.string().nullable(),
+    sessionId: z.string().nullable(),
+    stageLabel: z.string().nullable(),
+    summaryText: z.string().nullable(),
+    diffStats: LocalDispatchDiffStatsLedgerSchema.nullable(),
+    errorMessage: z.string().nullable(),
+    revocationCode: z.string().nullable(),
+    cloudSettled: z.boolean(),
+    stopAcked: z.boolean(),
+    updatedAt: z.string()
+  })
     .strict()
+    .refine(validDispatchWorkspace)
 )
 
 export type LocalDispatchLedgerEntry = z.infer<typeof LocalDispatchLedgerEntrySchema>
@@ -109,20 +102,7 @@ export function isTerminalLedgerState(state: LocalDispatchLedgerState): boolean 
 }
 
 export function buildReceivedLedgerEntry(input: {
-  claimed: {
-    dispatchId: string
-    attemptId: string
-    attemptNumber: number
-    claimEpoch: number
-    action: 'inspect' | 'modify'
-    executionPolicy: 'read-only' | 'workspace-write'
-    agent: 'codex' | 'claude' | 'kimi' | 'pi'
-    repositoryId: string
-    taskTitle: string
-    taskPrompt: string
-    gitDelivery: 'local-worktree-only'
-    resultVisibility: 'requester-only' | 'shared-room'
-  }
+  claimed: LocalDispatchClaim
   projectId: string
   hostId: string
   externalDispatchKey: string
@@ -131,20 +111,10 @@ export function buildReceivedLedgerEntry(input: {
   updatedAt: string
 }): LocalDispatchLedgerEntry {
   return {
-    dispatchId: input.claimed.dispatchId,
-    attemptId: input.claimed.attemptId,
-    attemptNumber: input.claimed.attemptNumber,
-    claimEpoch: input.claimed.claimEpoch,
+    // Strip lease details and the per-attempt context token before persisting.
+    ...LocalDispatchClaimSchema.parse(input.claimed),
     projectId: input.projectId,
     hostId: input.hostId,
-    action: input.claimed.action,
-    executionPolicy: input.claimed.executionPolicy,
-    agent: input.claimed.agent,
-    repositoryId: input.claimed.repositoryId,
-    taskTitle: input.claimed.taskTitle,
-    taskPrompt: input.claimed.taskPrompt,
-    gitDelivery: input.claimed.gitDelivery,
-    resultVisibility: input.claimed.resultVisibility,
     externalDispatchKey: input.externalDispatchKey,
     worktreeName: input.worktreeName,
     branchName: input.branchName,

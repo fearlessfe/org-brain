@@ -109,6 +109,9 @@ export function createDesktopLocalDispatchExecutor(
       if (!runtime) {
         throw new Error('Local Orca runtime is not initialized')
       }
+      if (!startInput.localRepoId) {
+        throw new Error('A confirmed repository is required to create a worktree.')
+      }
       const coordinator = deriveDispatchCoordinatorIdentity(
         startInput.dispatchId,
         startInput.attemptId

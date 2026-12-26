@@ -1,4 +1,5 @@
 import { AlertTriangle, FolderOpen, GitBranch, Link2, MonitorCheck } from 'lucide-react'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type {
   DesktopExecutionHostStatus,
@@ -79,6 +80,7 @@ export function LocalProjectLinkSummary({
   onOpenLinkDialog: () => void
 }) {
   const t = useTranslate()
+  const { projectFolder } = syncState
   const linkedLabel =
     syncState.linkMode === 'user-linked'
       ? t('projectAssistant.linkedLocalProject', 'Linked local project: {{name}}', {
@@ -106,6 +108,22 @@ export function LocalProjectLinkSummary({
           {t('projectAssistant.linkExistingLocalProject', 'Link existing local project…')}
         </Button>
       </div>
+      {projectFolder && (
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 select-text break-all font-mono text-xs text-muted-foreground">
+            {projectFolder}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void window.api.shell.openPath(projectFolder, LOCAL_EXECUTION_HOST_ID)}
+          >
+            <FolderOpen className="size-3" />
+            {t('projectAssistant.revealProjectFolder', 'Show project folder')}
+          </Button>
+        </div>
+      )}
       {syncState.localOnlyMembers.length > 0 && (
         <div className="space-y-1 border-t border-border pt-2">
           <p className="text-2xs font-medium text-muted-foreground">

@@ -37,10 +37,11 @@ export type StartNativeLocalDispatchInput = {
   dispatchId: string
   attemptId: string
   externalDispatchKey: string
+  projectFolder?: { projectId: string; scope: string; projectName?: string }
   action: 'inspect' | 'modify'
   executionPolicy: 'read-only' | 'workspace-write'
   agent: 'codex' | 'claude' | 'kimi' | 'pi'
-  localRepoId: string
+  localRepoId: string | null
   hooksTrusted: boolean
   worktreeName: string
   branchName: string | null
@@ -70,10 +71,18 @@ export type LocalDispatchNativeExecutor = {
 }
 
 export function buildLocalDispatchWorkerSpec(input: {
+  projectWorkspace?: boolean
+  temporaryWorkspace?: boolean
   action: 'inspect' | 'modify'
   taskTitle: string
   taskPrompt: string
 }): string {
+  if (input.projectWorkspace) {
+    return `${input.taskPrompt.trim()}\n\n---\nWork only in the provided project directory. Files persist across tasks. Preserve existing work and summarize changes in your reply.`
+  }
+  if (input.temporaryWorkspace) {
+    return `${input.taskPrompt.trim()}\n\n---\nUse only the empty temporary directory provided for this task. No project repository is linked. Return the full result in your reply. Temporary files will be removed.`
+  }
   const directive =
     input.action === 'inspect'
       ? 'Execution policy: read-only inspection in a temporary detached Git worktree. Do NOT modify files or run mutating git commands. Report your findings concisely using worker_done.'
