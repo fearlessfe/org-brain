@@ -3,6 +3,11 @@ import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import type {
+  ProjectFolderRequest,
+  ProjectFolderState
+} from '../../shared/remote-runtime/pairing/workspace-project-folder-contract'
+import { FolderLinkSchema, isOriginalDirectory, linkDirectory } from './project-folder-link'
 import { withFileTransactionLock } from '../filesystem/file-transaction-lock'
 
 export function desktopFolderScope(account: { apiOrigin: string; subject: string }) {
@@ -60,14 +65,20 @@ async function ensureDirectory(path: string) {
   }
 }
 
-type Binding = { base: string; name: string; inode: string; previous?: string }
+type Binding = {
+  base: string
+  name: string
+  inode: string
+  previous?: string
+  linked?: z.infer<typeof FolderLinkSchema>
+}
 
 async function readBinding(file: string): Promise<Binding | null> {
   const stat = await inspect(file)
   if (!stat) {
     return null
   }
-  if (!stat.isFile() || stat.size > 2048) {
+  if (!stat.isFile() || stat.size > 32768) {
     throw new Error('Invalid project folder binding.')
   }
   const binding = z
@@ -75,7 +86,8 @@ async function readBinding(file: string): Promise<Binding | null> {
       base: z.string(),
       name: z.string(),
       inode: z.string(),
-      previous: z.string().optional()
+      previous: z.string().optional(),
+      linked: FolderLinkSchema.optional()
     })
     .parse(JSON.parse(await readFile(file, 'utf8')))
   if (
@@ -101,8 +113,13 @@ async function saveBinding(file: string, binding: Binding) {
   await rename(temp, file)
 }
 
-async function resolveFolder(root: string, file: string, projectId: string, projectName?: string) {
-  const binding = await readBinding(file)
+async function resolveFolder(
+  root: string,
+  file: string,
+  projectId: string,
+  binding: Binding | null,
+  projectName?: string
+) {
   let currentName = binding?.name ?? projectId
   let current = join(root, currentName)
   if (!binding) {
@@ -120,7 +137,7 @@ async function resolveFolder(root: string, file: string, projectId: string, proj
   }
   const base = projectName ? folderName(projectName) : binding?.base
   if (!base || (binding?.base === base && binding.name === currentName)) {
-    return current
+    return { defaultPath: current, binding }
   }
   let name = base
   for (let n = 2; ; n++) {
@@ -134,20 +151,36 @@ async function resolveFolder(root: string, file: string, projectId: string, proj
     name = `${base} (${n})`
   }
   const target = join(root, name)
-  const next = { base, name, inode: existing.ino.toString() }
+  const next = { base, name, linked: binding?.linked, inode: existing.ino.toString() }
   await saveBinding(file, { ...next, previous: currentName })
   if (target !== current) {
     await rename(current, target)
   }
   await saveBinding(file, next)
-  return target
+  return { defaultPath: target, binding: next }
 }
 
-export async function ensureProjectFolder(folder: {
+type ProjectFolder = {
   projectId: string
   scope: string
   projectName?: string
-}) {
+}
+
+export async function ensureProjectFolder(folder: ProjectFolder) {
+  const state = await manageProjectFolder(folder)
+  if (!state.available) {
+    throw new Error(
+      'Linked project folder unavailable or replaced. Relink it or restore the default folder.'
+    )
+  }
+  return state.path
+}
+
+export async function manageProjectFolder(
+  folder: ProjectFolder,
+  change?: ProjectFolderRequest['change'],
+  mobile = false
+): Promise<ProjectFolderState> {
   const projectId = z.string().uuid().parse(folder.projectId)
   const scope = z.union([z.string().regex(/^[a-f0-9]{16}$/), z.string().uuid()]).parse(folder.scope)
   const parent = join(homedir(), 'OrcaProjects')
@@ -156,7 +189,32 @@ export async function ensureProjectFolder(folder: {
   for (const path of [parent, root, index]) {
     await ensureDirectory(path)
   }
-  return withFileTransactionLock(join(index, 'catalog'), () =>
-    resolveFolder(root, join(index, projectId), projectId, folder.projectName)
-  )
+  return withFileTransactionLock(join(index, 'catalog'), async () => {
+    const file = join(index, projectId)
+    const saved = await readBinding(file)
+    // A custom folder stays independent of renames or moves of the unused default.
+    const { defaultPath, binding } =
+      saved?.linked && change?.path !== null
+        ? { defaultPath: join(root, saved.name), binding: saved }
+        : await resolveFolder(
+            root,
+            file,
+            projectId,
+            saved,
+            saved?.linked ? undefined : folder.projectName
+          )
+    let linked = binding?.linked
+    if (change) {
+      if (!binding || (linked?.path ?? defaultPath) !== change.expectedPath) {
+        throw new Error('The project folder changed. Refresh and try again.')
+      }
+      linked = change.path === null ? undefined : await linkDirectory(change.path, mobile)
+      await saveBinding(file, { ...binding, linked })
+    }
+    return {
+      path: linked?.path ?? defaultPath,
+      defaultPath,
+      available: !linked || (await isOriginalDirectory(linked))
+    }
+  })
 }

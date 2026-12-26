@@ -18,6 +18,7 @@ import {
 } from './identity.js'
 
 export function canonicalCloneKey(url: string) {
+  if (url.startsWith('local-git://')) return url
   const parsed = new URL(url.replace(/^git@([\w.-]+):(.+)$/, 'ssh://git@$1/$2'))
   const path = parsed.pathname.replace(/\/+$/, '').replace(/\.git$/, '')
   const port = parsed.protocol === 'ssh:' && parsed.port === '22' ? '' : parsed.port

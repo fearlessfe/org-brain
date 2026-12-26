@@ -139,7 +139,10 @@ export function createAssistantTurns(
       runtime.retain('turn', result.value.unsubscribe)
     }
   }
-  const submit = (input: OperationInput<'submitTurn'>) => {
+  const submit = (
+    input: OperationInput<'submitTurn'>,
+    target?: { hostId: string; value: string }
+  ) => {
     const state = get()
     const room =
       state.conversations.kind === 'ready'
@@ -177,7 +180,7 @@ export function createAssistantTurns(
             capabilities.value.model.revision.endsWith(':room-cli-v1'))
         const ambiguousLegacyChat =
           input.mode.kind === 'chat' && mayInferCli && suggestRoomCliRequest(input.text)
-        const cli = request ? resolveRoomIntent(request, get()) : null
+        const cli = request ? resolveRoomIntent(request, get(), target) : null
         if (
           ambiguousLegacyChat ||
           (request &&

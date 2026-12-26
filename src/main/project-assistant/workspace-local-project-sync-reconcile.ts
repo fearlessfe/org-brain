@@ -214,7 +214,7 @@ export async function reconcileCloudProjectSync(input: {
         createdBySync = createdBySync || attached.createdBySync
         membersMutated = membersMutated || attached.mutated
       }
-    } else if (!explicitlyUnbound) {
+    } else if (!explicitlyUnbound && !item.repositoryUrl.startsWith('local-git://')) {
       const matched = await findMatchingLocalRepo(store, item.canonicalCloneKey, claimedRepoIds)
       if (matched) {
         claimedRepoIds.add(matched.id)

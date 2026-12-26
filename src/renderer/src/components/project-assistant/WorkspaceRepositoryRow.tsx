@@ -105,6 +105,7 @@ export function StructuredRepositoryRow({
   onSaveItems: (nextItems: WorkspaceRepositoryItemInput[]) => Promise<boolean>
 }) {
   const t = useTranslate()
+  const localOnly = item.repositoryUrl.startsWith('local-git://')
   const [editing, setEditing] = useState(false)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const row = useRepositoryRowActions({
@@ -159,7 +160,9 @@ export function StructuredRepositoryRow({
             )}
           </div>
           <p className="select-all break-all font-mono text-xs text-muted-foreground">
-            {item.repositoryUrl}
+            {localOnly
+              ? t('projectAssistant.repoNoOrigin', 'Local Git repository without a remote')
+              : item.repositoryUrl}
           </p>
           {item.description && (
             <p className="break-words text-xs text-muted-foreground">{item.description}</p>
@@ -249,7 +252,7 @@ export function StructuredRepositoryRow({
         )}
 
       <div className="flex flex-wrap items-center gap-2">
-        {!row.isMismatch && (
+        {!row.isMismatch && (!localOnly || !!binding?.localRepoId) && (
           <Button
             type="button"
             size="sm"
@@ -271,7 +274,7 @@ export function StructuredRepositoryRow({
         >
           {t('projectAssistant.linkDirectory', 'Link existing directory')}
         </Button>
-        {editable && (
+        {editable && !localOnly && (
           <Button
             type="button"
             variant="ghost"

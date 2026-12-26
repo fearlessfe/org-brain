@@ -35,6 +35,8 @@ import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { WorkspaceConversation } from './WorkspaceConversation'
 import { WorkspaceCreateSheet } from './WorkspaceCreateSheet'
 import { WorkspacePersonalConnectors } from './WorkspacePersonalConnectors'
+import { WorkspaceGitRepositories } from './WorkspaceGitRepositories'
+import { WorkspaceProjectFolder } from './WorkspaceProjectFolder'
 import { WorkspaceTask } from './WorkspaceTask'
 import { useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
@@ -242,34 +244,64 @@ export function WorkspaceProject({
               )}
             </>
           ) : tab === 'repositories' ? (
-            project.repositories?.length ? (
-              <ListGroup separatorInset={LIST_LEADING_INSET}>
-                {project.repositories.map((url) => (
-                  <View key={url} style={styles.repository}>
-                    <BookMarked size={24} color={colors.textSecondary} />
-                    <Text selectable style={styles.repositoryUrl}>
-                      {url}
-                    </Text>
-                  </View>
-                ))}
-              </ListGroup>
-            ) : (
-              <MobileStateView
-                icon={BookMarked}
-                title={t('projectAssistant.repositories', 'Repositories')}
-                message={
-                  project.repositories
-                    ? t(
-                        'projectAssistant.noRepositories',
-                        'No repositories linked to this project.'
-                      )
-                    : t(
-                        'projectAssistant.repositoriesUnavailable',
-                        'Update the workspace service to use shared repositories.'
-                      )
+            <>
+              {writable && (
+                <WorkspaceProjectFolder
+                  projectId={projectId}
+                  projectName={project.name}
+                  expectedSubject={subject}
+                  apiOrigin={apiOrigin}
+                />
+              )}
+              <WorkspaceGitRepositories
+                request={{
+                  projectId,
+                  projectName: project.name,
+                  expectedSubject: subject,
+                  apiOrigin
+                }}
+                editable={
+                  project.owner === subject ||
+                  project.memberRole === 'maintainer' ||
+                  project.memberRole === 'owner'
                 }
-              />
-            )
+                readOnly={!writable}
+              >
+                {project.repositories?.length ? (
+                  <ListGroup separatorInset={LIST_LEADING_INSET}>
+                    {project.repositories.map((url) => (
+                      <View key={url} style={styles.repository}>
+                        <BookMarked size={24} color={colors.textSecondary} />
+                        <Text selectable style={styles.repositoryUrl}>
+                          {url.startsWith('local-git://')
+                            ? t(
+                                'projectAssistant.repoNoOrigin',
+                                'Local Git repository without a remote'
+                              )
+                            : url}
+                        </Text>
+                      </View>
+                    ))}
+                  </ListGroup>
+                ) : (
+                  <MobileStateView
+                    icon={BookMarked}
+                    title={t('projectAssistant.repositories', 'Repositories')}
+                    message={
+                      project.repositories
+                        ? t(
+                            'projectAssistant.noRepositories',
+                            'No repositories linked to this project.'
+                          )
+                        : t(
+                            'projectAssistant.repositoriesUnavailable',
+                            'Update the workspace service to use shared repositories.'
+                          )
+                    }
+                  />
+                )}
+              </WorkspaceGitRepositories>
+            </>
           ) : tab === 'context' ? (
             <WorkspaceContext bridge={bridge} project={project} />
           ) : (

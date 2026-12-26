@@ -86,6 +86,8 @@ import {
   PairingWorkspaceDispatchTargetParamsSchema,
   PairingWorkspaceExecutionHostParamsSchema
 } from '../remote-runtime/pairing/workspace-execution-host-contract'
+import { PairingWorkspaceProjectFolderParamsSchema } from '../remote-runtime/pairing/workspace-project-folder-contract'
+import { PairedRepositoriesParamsSchema } from '../remote-runtime/pairing/workspace-repositories-contract'
 import {
   PairingGetEndpointsParamsSchema,
   PairingProvisionRelayParamsSchema
@@ -2246,6 +2248,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'pairing.revokeDevice': PairingRevokeDeviceParamsSchema,
   'pairing.workspaceDispatchTarget': PairingWorkspaceDispatchTargetParamsSchema,
   'pairing.workspaceExecutionHost': PairingWorkspaceExecutionHostParamsSchema,
+  'pairing.workspaceProjectFolder': PairingWorkspaceProjectFolderParamsSchema,
+  'pairing.workspaceRepositories': PairedRepositoriesParamsSchema,
   'plugins.catalogAdd': PluginCatalogAddParams,
   'plugins.catalogList': null,
   'plugins.catalogRemove': PluginCatalogRemoveParams,

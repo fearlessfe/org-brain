@@ -1,3 +1,15 @@
+import {
+  DesktopRepositoriesParamsSchema,
+  PairedRepositoriesResultSchema,
+  type DesktopRepositoriesParams,
+  type PairedRepositoriesResult
+} from './remote-runtime/pairing/workspace-repositories-contract'
+import {
+  ProjectFolderRequestSchema,
+  ProjectFolderStateSchema,
+  type ProjectFolderRequest,
+  type ProjectFolderState
+} from './remote-runtime/pairing/workspace-project-folder-contract'
 import type { WorkspaceRepositoryItem } from '@orca-cloud/project-assistant-contract'
 import { z } from 'zod'
 import { lazyZodSchema } from './schema/lazy-zod-schema'
@@ -132,6 +144,11 @@ export const LocalDispatchResolvedTargetSchema = lazyZodSchema(() =>
 export type LocalDispatchResolvedTarget = z.infer<typeof LocalDispatchResolvedTargetSchema>
 
 export const LocalSyncOperationSchemas = {
+  manageRepositories: {
+    input: DesktopRepositoriesParamsSchema,
+    output: PairedRepositoriesResultSchema
+  },
+  projectFolder: { input: ProjectFolderRequestSchema, output: ProjectFolderStateSchema },
   getState: {
     input: lazyZodSchema(() => z.object({ cloudProjectId: z.string().uuid() }).strict()),
     output: ProjectLocalSyncStateSchema
@@ -233,6 +250,8 @@ export const LocalSyncOperationSchemas = {
 
 export type LocalSyncOperation = keyof typeof LocalSyncOperationSchemas
 export type LocalSyncBridge = {
+  manageRepositories(input: DesktopRepositoriesParams): Promise<PairedRepositoriesResult>
+  projectFolder(input: ProjectFolderRequest): Promise<ProjectFolderState>
   getState(input: { cloudProjectId: string }): Promise<ProjectLocalSyncState>
   syncProject(input: {
     cloudProjectId: string

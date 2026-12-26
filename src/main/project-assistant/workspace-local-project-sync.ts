@@ -1,3 +1,4 @@
+import { desktopFolderScope, manageProjectFolder } from './project-folder'
 import path from 'node:path'
 import { WorkspaceRepositoryItemsSchema } from '@orca-cloud/project-assistant-contract'
 import type {
@@ -47,7 +48,10 @@ export type ReadyWorkspaceRepository = {
   linkMode?: CloudProjectLinkMode
 }
 
-export type WorkspaceLocalProjectSync = Omit<LocalSyncBridge, 'getHostStatus'> & {
+export type WorkspaceLocalProjectSync = Omit<
+  LocalSyncBridge,
+  'getHostStatus' | 'manageRepositories'
+> & {
   getReadyRepositories(scope: WorkspaceProjectScope): Promise<ReadyWorkspaceRepository[]>
   listSyncedProjectIds(): Promise<string[]>
 }
@@ -77,6 +81,17 @@ export function createWorkspaceLocalProjectSync(input: {
   }
 
   return {
+    async projectFolder({ projectId, projectName, expectedSubject, change }) {
+      const account = await requireAccount()
+      if (account.subject !== expectedSubject) {
+        throw new Error('Sign in with the same project account.')
+      }
+      return manageProjectFolder(
+        { projectId, projectName, scope: desktopFolderScope(account) },
+        change
+      )
+    },
+
     async getState({ cloudProjectId }) {
       const account = await input.getActiveAccount()
       if (!account) {

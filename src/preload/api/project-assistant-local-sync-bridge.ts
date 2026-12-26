@@ -22,6 +22,8 @@ export function createProjectAssistantLocalSyncBridge(ipc: {
   }
   const s = LocalSyncOperationSchemas
   return {
+    projectFolder: invoke('projectFolder', s.projectFolder),
+    manageRepositories: invoke('manageRepositories', s.manageRepositories),
     getState: invoke('getState', s.getState),
     syncProject: invoke('syncProject', s.syncProject),
     previewExistingProjectLink: invoke('previewExistingProjectLink', s.previewExistingProjectLink),

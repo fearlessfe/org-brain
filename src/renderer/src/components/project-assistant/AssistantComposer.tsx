@@ -10,6 +10,7 @@ import {
   type TurnMode
 } from '@orca-cloud/project-assistant-contract'
 import { AssistantComposerTextarea } from './AssistantComposerTextarea'
+import { useRoomTargetChoice } from './RoomTargetChoice'
 import { AssistantLocalExecutionBar } from './AssistantLocalExecutionBar'
 import { startsWithRoomCliDirective } from '../../../../shared/project-assistant-agent-mention'
 import { pastedImageFiles } from './assistant-image-preparation'
@@ -94,12 +95,14 @@ export function AssistantComposer({
     state.session.kind === 'ready' &&
     state.session.value.kind === 'signed-in' &&
     state.selectedProject?.status === 'active'
+  const roomTarget = useRoomTargetChoice(state, store, canRunCli ? text : '', busy)
   const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
   const { agents, findingAgents, refreshMentionAgents } = useAgentMentions(store, state, canRunCli)
   const submit = async (message = text) => {
     const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
     if (
       sendBusy ||
+      roomTarget.required ||
       attaching ||
       readOnly ||
       staleRevision ||
@@ -114,21 +117,26 @@ export function AssistantComposer({
       images: attached,
       mode,
       conversationId: state.conversationId,
+      target: roomTarget.target,
       localExecution: state.localExecution
     })
     if (request.current?.fingerprint !== fingerprint) {
       request.current = { fingerprint, requestId: createBrowserUuid() }
     }
     if (
-      await store.submit({
-        conversationId: state.conversationId,
-        text: message,
-        ...(attached.length ? { images: attached } : {}),
-        mode,
-        requestId: request.current.requestId
-      })
+      await store.submit(
+        {
+          conversationId: state.conversationId,
+          text: message,
+          ...(attached.length ? { images: attached } : {}),
+          mode,
+          requestId: request.current.requestId
+        },
+        roomTarget.target
+      )
     ) {
       setText((current) => (current === text ? '' : current))
+      roomTarget.clear()
       draftImages.clear()
       request.current = null
       if (mode.kind !== 'chat' && currentMode.current === mode) {
@@ -194,6 +202,7 @@ export function AssistantComposer({
           )}
         </p>
       )}
+      {roomTarget.choice}
       {suggestion && (
         <SecuritySurface>
           <div className="flex items-center gap-2">
@@ -347,6 +356,7 @@ export function AssistantComposer({
                 aria-label={t('projectAssistant.send', 'Send')}
                 disabled={
                   sendBusy ||
+                  roomTarget.required ||
                   attaching ||
                   readOnly ||
                   staleRevision ||

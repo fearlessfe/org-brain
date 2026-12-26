@@ -46,17 +46,45 @@ import {
   PairingRevokeDeviceParamsSchema
 } from '../../../../../shared/remote-runtime/pairing/pairing-device-admin-contract'
 import {
+  PAIRING_WORKSPACE_PROJECT_FOLDER_METHOD,
+  PairingWorkspaceProjectFolderParamsSchema,
+  type PairingWorkspaceProjectFolderResult
+} from '../../../../../shared/remote-runtime/pairing/workspace-project-folder-contract'
+import {
+  desktopFolderScope,
+  manageProjectFolder
+} from '../../../../project-assistant/project-folder'
+import { browseProjectDirectories } from '../../../../project-assistant/project-folder-link'
+import {
   PAIRING_WORKSPACE_DISPATCH_TARGET_METHOD,
   PAIRING_WORKSPACE_EXECUTION_HOST_METHOD,
   PairingWorkspaceDispatchTargetParamsSchema,
   PairingWorkspaceExecutionHostParamsSchema
 } from '../../../../../shared/remote-runtime/pairing/workspace-execution-host-contract'
 import {
+  resolvePairedRepositories,
   resolveDesktopWorkspaceDispatchTarget,
   resolveDesktopWorkspaceExecutionHost
 } from '../../../../project-assistant/desktop-execution-host-registry'
 
+import {
+  PAIRING_WORKSPACE_REPOSITORIES_METHOD,
+  PairedRepositoriesParamsSchema
+} from '../../../../../shared/remote-runtime/pairing/workspace-repositories-contract'
+
 export const PAIRING_METHODS = [
+  defineMethod({
+    name: PAIRING_WORKSPACE_REPOSITORIES_METHOD,
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PairedRepositoriesParamsSchema,
+    handler: async (params, ctx) => {
+      if (ctx.clientKind !== 'mobile' || !ctx.pairedDeviceId || ctx.pairedDeviceParentId) {
+        return { kind: 'error', code: 'unavailable' } as const
+      }
+      return resolvePairedRepositories(params, ctx.runtime)
+    }
+  }),
   defineMethod({
     name: 'pairing.projectWorkerIds',
     permission: 'workspace',
@@ -72,6 +100,36 @@ export const PAIRING_METHODS = [
     share: 'not-shared',
     params: PairingWorkspaceExecutionHostParamsSchema,
     handler: async (params) => await resolveDesktopWorkspaceExecutionHost(params)
+  }),
+  defineMethod({
+    name: PAIRING_WORKSPACE_PROJECT_FOLDER_METHOD,
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PairingWorkspaceProjectFolderParamsSchema,
+    handler: async (params, ctx): Promise<PairingWorkspaceProjectFolderResult> => {
+      if (ctx.clientKind !== 'mobile' || !ctx.pairedDeviceId || ctx.pairedDeviceParentId) {
+        return { status: 'unavailable' }
+      }
+      const { apiOrigin, expectedSubject, projectId, projectName, change, browse } = params
+      const host = await resolveDesktopWorkspaceExecutionHost({
+        apiOrigin,
+        expectedSubject,
+        projectId
+      })
+      if (host.status !== 'ready') {
+        return { status: host.status }
+      }
+      try {
+        if (browse) {
+          return await browseProjectDirectories(browse)
+        }
+        const scope = desktopFolderScope({ apiOrigin, subject: expectedSubject })
+        const folder = await manageProjectFolder({ projectId, projectName, scope }, change, true)
+        return { status: 'ready', folder }
+      } catch {
+        return { status: 'folder-error' }
+      }
+    }
   }),
   defineMethod({
     name: PAIRING_WORKSPACE_DISPATCH_TARGET_METHOD,

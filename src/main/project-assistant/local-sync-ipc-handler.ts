@@ -12,6 +12,10 @@ function invokeLocalSync(
 ): Promise<unknown> {
   const s = LocalSyncOperationSchemas
   switch (name) {
+    case 'projectFolder':
+      return localSync.projectFolder(s.projectFolder.input.parse(raw))
+    case 'manageRepositories':
+      return localSync.manageRepositories(s.manageRepositories.input.parse(raw))
     case 'getState':
       return localSync.getState(s.getState.input.parse(raw))
     case 'syncProject':

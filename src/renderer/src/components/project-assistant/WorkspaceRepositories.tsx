@@ -1,3 +1,4 @@
+import { LinkGitRepository } from './LinkGitRepository'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ApiError,
@@ -32,7 +33,11 @@ import {
   useDelayedBusy,
   useEligibleRepositoryCatalogs
 } from './use-repository-row-actions'
-import { DesktopHostStatusBadge, LocalProjectLinkSummary } from './WorkspaceRepositoriesHeader'
+import {
+  runReenableDesktopHost,
+  DesktopHostStatusBadge,
+  LocalProjectLinkSummary
+} from './WorkspaceRepositoriesHeader'
 import { StructuredRepositoriesSection } from './WorkspaceRepositoryRow'
 
 type LoadState =
@@ -46,30 +51,6 @@ type LoadedScope = { projectId: string; subject: string; revision: number; name:
 
 const LEGACY_FALLBACK_CODES = new Set(['invalid-input', 'not-found', 'unsupported-capability'])
 const EMPTY_MESSAGES: readonly Message[] = []
-
-async function runReenableDesktopHost(input: {
-  localSync: LocalSyncBridge
-  cloudProjectId: string
-  isCurrent: () => boolean
-  onSuccess: (status: DesktopExecutionHostStatus) => void
-  onError: (message: string) => void
-  onSettled: () => void
-}): Promise<void> {
-  try {
-    const status = await input.localSync.reenableHost({ cloudProjectId: input.cloudProjectId })
-    if (input.isCurrent()) {
-      input.onSuccess(status)
-    }
-  } catch (cause) {
-    if (input.isCurrent()) {
-      input.onError(cause instanceof Error ? cause.message : String(cause))
-    }
-  } finally {
-    if (input.isCurrent()) {
-      input.onSettled()
-    }
-  }
-}
 
 export default function WorkspaceRepositories(props: {
   project: Project
@@ -346,6 +327,21 @@ export default function WorkspaceRepositories(props: {
           )}
         </div>
       </div>
+      {localSync && editable && loadState.kind === 'structured' && (
+        <LinkGitRepository
+          key={[subject, project.id, loadState.revision].join(':')}
+          sync={localSync}
+          projectId={project.id}
+          projectName={project.name}
+          expectedSubject={subject}
+          revision={loadState.revision}
+          disabled={busy}
+          onSaved={() => {
+            void store.refreshProject()
+            void loadRepositories()
+          }}
+        />
+      )}
       {hostStatus?.status === 'error' && hostStatus.error && (
         <p role="alert" className="text-xs text-destructive">
           {hostStatus.error}

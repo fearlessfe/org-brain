@@ -95,13 +95,17 @@ export function useRoomCliIntent({
     : candidates.length === 1
       ? candidates[0]
       : undefined
-  const withoutRepository =
+  const folderSupported =
     checkRepositories &&
-    !selectedId &&
-    repositories.data?.items.length === 0 &&
     request?.stages.every((stage) =>
       target?.capabilities?.temporaryWorkspaceAgents?.some((agent) => agent === stage.agent)
     )
+  const canSelectFolder = Boolean(
+    folderSupported && target?.capabilities?.projectWorkspace && repositories.data?.items.length
+  )
+  const withoutRepository =
+    (canSelectFolder && selectedId === 'folder') ||
+    (folderSupported && !selectedId && repositories.data?.items.length === 0)
   const projectWorkspace = withoutRepository && target?.capabilities?.projectWorkspace
   const cli =
     request && !hasImages && target && (!checkRepositories || repository || withoutRepository)
@@ -176,7 +180,7 @@ export function useRoomCliIntent({
       if (repositories.isPending) {
         return null
       }
-      if (selectedId && !repository) {
+      if (selectedId && !repository && !withoutRepository) {
         return t(
           'home.workspaceRepositoryChanged',
           'The selected repository is no longer ready. Which repository should I use instead?'
@@ -221,6 +225,7 @@ export function useRoomCliIntent({
     mention,
     suggestions,
     findingAgents: mention && hosts.isPending,
+    canSelectFolder,
     projectWorkspace,
     temporaryWorkspace: withoutRepository && !projectWorkspace,
     pendingSelection,

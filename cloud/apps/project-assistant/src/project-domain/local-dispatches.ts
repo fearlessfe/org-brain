@@ -427,7 +427,7 @@ export async function createLocalDispatchFromTool(
     input.projectId,
     proposal.repositoryIds,
     grant.allowedRepositoryIds,
-    Boolean(input.folderDelivery)
+    input.folderDelivery
   )
   if (projectStatus === 'archived') fail('project-archived')
 

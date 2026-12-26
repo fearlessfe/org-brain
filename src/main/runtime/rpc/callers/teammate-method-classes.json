@@ -1143,6 +1143,8 @@
     "pairing.revokeDevice",
     "pairing.workspaceDispatchTarget",
     "pairing.workspaceExecutionHost",
+    "pairing.workspaceProjectFolder",
+    "pairing.workspaceRepositories",
     "plugins.catalogAdd",
     "plugins.catalogList",
     "plugins.catalogRemove",

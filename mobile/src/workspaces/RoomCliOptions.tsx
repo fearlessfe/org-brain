@@ -21,6 +21,7 @@ export function RoomCliOptions({
     suggestions,
     findingAgents,
     chooseAgent,
+    canSelectFolder,
     projectWorkspace,
     temporaryWorkspace,
     matches,
@@ -59,10 +60,7 @@ export function RoomCliOptions({
       )}
       {projectWorkspace && !mention && (
         <Text style={styles.meta}>
-          {t(
-            'home.workspaceProjectFolder',
-            'No repository · Files stay in the project folder on this computer'
-          )}
+          {t('home.workspaceProjectFolder', 'Files stay in the project folder on this computer')}
         </Text>
       )}
       {temporaryWorkspace && !mention && (
@@ -95,13 +93,21 @@ export function RoomCliOptions({
           onPress={recheck}
         />
       )}
-      {candidates.length > 0 && (
+      {(canSelectFolder || candidates.length > 0) && (
         <ScrollView
           horizontal
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.row}
           style={{ flexGrow: 0 }}
         >
+          {canSelectFolder && (
+            <Action
+              disabled={busy}
+              label={t('projectAssistant.folderTitle', 'Project folder')}
+              selected={Boolean(projectWorkspace)}
+              onPress={() => selectRepository('folder')}
+            />
+          )}
           {candidates.map((item) => (
             <Action
               key={item.repositoryId}
@@ -110,7 +116,9 @@ export function RoomCliOptions({
                 candidates.some(
                   (other) => other.repositoryId !== item.repositoryId && other.name === item.name
                 )
-                  ? item.repositoryUrl
+                  ? item.repositoryUrl.startsWith('local-git://')
+                    ? [item.name, item.repositoryId.slice(0, 6)].join(' · ')
+                    : item.repositoryUrl
                   : item.name
               }
               disabled={busy}

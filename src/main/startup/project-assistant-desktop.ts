@@ -1,4 +1,5 @@
-import { desktopFolderScope, ensureProjectFolder } from '../project-assistant/project-folder'
+import { connectDesktopRepositories } from './project-assistant-repositories'
+import { desktopFolderScope, manageProjectFolder } from '../project-assistant/project-folder'
 import { API_PREFIX } from '@orca-cloud/project-assistant-contract'
 import { cleanCloudServiceOrigin } from '../../shared/network/cloud-service-url'
 import type { LocalSyncBridge } from '../../shared/project-assistant-local-sync'
@@ -15,6 +16,7 @@ import {
 } from '../project-assistant/desktop-execution-host'
 import { createDesktopLocalDispatchExecutor } from '../project-assistant/desktop-local-dispatch-executor'
 import {
+  setPairedRepositoriesResolver,
   setDesktopWorkspaceDispatchTargetResolver,
   setDesktopWorkspaceExecutionHostResolver
 } from '../project-assistant/desktop-execution-host-registry'
@@ -166,7 +168,7 @@ export function registerProjectAssistantDesktop(): void {
           return
         }
         try {
-          await ensureProjectFolder({ projectId, scope, projectName })
+          await manageProjectFolder({ projectId, scope, projectName })
           preparedFolders.set(key, projectName)
         } catch {
           logStartupMilestone('project-folder-unavailable', { reason: 'filesystem' })
@@ -180,8 +182,14 @@ export function registerProjectAssistantDesktop(): void {
       const activeClient = client
       const localProjectSync = createWorkspaceLocalProjectSync({
         userDataPath,
-        projectFolder: (account, projectId, projectName) =>
-          ensureProjectFolder({ projectId, projectName, scope: desktopFolderScope(account) }),
+        projectFolder: async (account, projectId, projectName) =>
+          (
+            await manageProjectFolder({
+              projectId,
+              projectName,
+              scope: desktopFolderScope(account)
+            })
+          ).path,
         store: createOrcaStoreLocalProjectAdapter(() => mainProcessState.store),
         async getActiveAccount() {
           if (typeof activeClient.bridge.getSession !== 'function') {
@@ -228,42 +236,7 @@ export function registerProjectAssistantDesktop(): void {
           resumeSyncedHosts()
         }
       })
-      localSync = {
-        ...localProjectSync,
-        async syncProject(arg) {
-          const state = await localProjectSync.syncProject(arg)
-          void host.ensureHostForProject(arg.cloudProjectId)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        async linkExistingProject(arg) {
-          const state = await localProjectSync.linkExistingProject(arg)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        async bindRepository(arg) {
-          const state = await localProjectSync.bindRepository(arg)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        async unbindRepository(arg) {
-          const state = await localProjectSync.unbindRepository(arg)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        async confirmRepository(arg) {
-          const state = await localProjectSync.confirmRepository(arg)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        async trustRepositoryHooks(arg) {
-          const state = await localProjectSync.trustRepositoryHooks(arg)
-          host.notifyRepositoriesChanged(arg.cloudProjectId)
-          return state
-        },
-        getHostStatus: ({ cloudProjectId }) => host.getHostStatus(cloudProjectId),
-        resolveDispatchTarget: (arg) => host.resolveDispatchTarget(arg)
-      }
+      localSync = connectDesktopRepositories(localProjectSync, host, activeClient.bridge)
     } catch {
       logStartupMilestone('project-assistant-unavailable', { reason: 'initialization' })
     }
@@ -283,6 +256,7 @@ export function registerProjectAssistantDesktop(): void {
     deliverCallback(callback)
   }
   app.once('will-quit', () => {
+    setPairedRepositoriesResolver(null)
     setDesktopWorkspaceExecutionHostResolver(null)
     setDesktopWorkspaceDispatchTargetResolver(null)
     executionHost?.dispose()

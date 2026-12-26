@@ -369,6 +369,7 @@ describe('desktop execution host revocation of a real run', () => {
       },
       localSync: {
         ...localProjectSync,
+        manageRepositories: async () => ({ kind: 'error', code: 'unavailable' }),
         getHostStatus: ({ cloudProjectId }) => hostAfterRestart.getHostStatus(cloudProjectId)
       },
       permitted: () => true

@@ -1,8 +1,8 @@
 import { AlertTriangle, FolderOpen, GitBranch, Link2, MonitorCheck } from 'lucide-react'
-import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type {
   DesktopExecutionHostStatus,
+  LocalSyncBridge,
   ProjectLocalSyncState
 } from '../../../../shared/project-assistant-local-sync'
 import { Badge } from '@/components/ui/badge'
@@ -80,7 +80,6 @@ export function LocalProjectLinkSummary({
   onOpenLinkDialog: () => void
 }) {
   const t = useTranslate()
-  const { projectFolder } = syncState
   const linkedLabel =
     syncState.linkMode === 'user-linked'
       ? t('projectAssistant.linkedLocalProject', 'Linked local project: {{name}}', {
@@ -108,22 +107,6 @@ export function LocalProjectLinkSummary({
           {t('projectAssistant.linkExistingLocalProject', 'Link existing local project…')}
         </Button>
       </div>
-      {projectFolder && (
-        <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 select-text break-all font-mono text-xs text-muted-foreground">
-            {projectFolder}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void window.api.shell.openPath(projectFolder, LOCAL_EXECUTION_HOST_ID)}
-          >
-            <FolderOpen className="size-3" />
-            {t('projectAssistant.revealProjectFolder', 'Show project folder')}
-          </Button>
-        </div>
-      )}
       {syncState.localOnlyMembers.length > 0 && (
         <div className="space-y-1 border-t border-border pt-2">
           <p className="text-2xs font-medium text-muted-foreground">
@@ -177,4 +160,28 @@ export function RepositoryLocation({ repo }: { repo: Repo }) {
         ))}
     </div>
   )
+}
+
+export async function runReenableDesktopHost(input: {
+  localSync: LocalSyncBridge
+  cloudProjectId: string
+  isCurrent: () => boolean
+  onSuccess: (status: DesktopExecutionHostStatus) => void
+  onError: (message: string) => void
+  onSettled: () => void
+}): Promise<void> {
+  try {
+    const status = await input.localSync.reenableHost({ cloudProjectId: input.cloudProjectId })
+    if (input.isCurrent()) {
+      input.onSuccess(status)
+    }
+  } catch (cause) {
+    if (input.isCurrent()) {
+      input.onError(cause instanceof Error ? cause.message : String(cause))
+    }
+  } finally {
+    if (input.isCurrent()) {
+      input.onSettled()
+    }
+  }
 }

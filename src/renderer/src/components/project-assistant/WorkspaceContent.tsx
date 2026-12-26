@@ -12,6 +12,7 @@ import { AssistantContext } from './AssistantContext'
 import { AssistantProposals } from './AssistantProposals'
 import { AssistantPlans } from './AssistantPlans'
 import { AssistantError } from './AssistantFeedback'
+import { ProjectFolderSettings } from './ProjectFolderSettings'
 import { WorkspaceDetailsDrawer } from './WorkspaceDetailsDrawer'
 import { canManageProjectMembers, resolveProjectRole } from './project-member-roles'
 
@@ -154,6 +155,13 @@ export function WorkspaceContent({
         <TabsContent value="repositories" className="min-h-0 overflow-hidden">
           {state.session.kind === 'ready' && state.session.value.kind === 'signed-in' && (
             <div className="h-full overflow-y-auto scrollbar-sleek">
+              <ProjectFolderSettings
+                key={JSON.stringify([project.id, state.session.value.subject])}
+                projectId={project.id}
+                projectName={project.name}
+                expectedSubject={state.session.value.subject}
+                readOnly={readOnly}
+              />
               <Suspense>
                 <WorkspaceRepositories
                   key={`${project.id}:${state.session.value.subject}`}

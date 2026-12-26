@@ -12,9 +12,18 @@ import { connectionError, type LocalExecutionComposerConfig } from './assistant-
 
 export function resolveRoomIntent(
   request: NonNullable<ReturnType<typeof parseRoomCliRequest>>,
-  state: ReturnType<AssistantRuntime['get']>
+  state: ReturnType<AssistantRuntime['get']>,
+  target?: { hostId: string; value: string }
 ) {
   const host = request.host ? null : selectEligibleV2Host(state).selectedHost
+  if (target) {
+    return RoomCliIntentSchema.safeParse({
+      ...request,
+      version: 2,
+      hostId: target.hostId,
+      ...(target.value === 'folder' ? { projectWorkspace: true } : { repositoryId: target.value })
+    })
+  }
   const withoutRepository =
     state.selectedProject?.repositories?.length === 0 &&
     request.stages.every((stage) =>

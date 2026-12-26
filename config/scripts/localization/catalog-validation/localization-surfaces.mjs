@@ -17,6 +17,11 @@ const REPORTED_SKILL_COPY = path.join(
   'composer',
   'native-chat-reported-skill.ts'
 )
+const PROJECT_ASSISTANT_REPOSITORY_COPY = path.join(
+  'src',
+  'shared',
+  'project-assistant-repository-errors.ts'
+)
 const PROJECT_ASSISTANT_DISPATCH_COPY = path.join(
   'src',
   'shared',
@@ -58,6 +63,7 @@ export const LOCALIZATION_SURFACES = {
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
+      PROJECT_ASSISTANT_REPOSITORY_COPY,
       path.join('src', 'shared', 'use-personal-connectors.ts'),
       path.join('src', 'shared', 'personal-connector-labels.ts'),
       path.join('src', 'shared', 'office-connector-form.ts'),
@@ -110,6 +116,7 @@ export const LOCALIZATION_SURFACES = {
       ),
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
+      PROJECT_ASSISTANT_REPOSITORY_COPY,
       path.join('src', 'shared', 'use-personal-connectors.ts'),
       path.join('src', 'shared', 'personal-connector-labels.ts'),
       path.join('src', 'shared', 'office-connector-form.ts'),

@@ -1,3 +1,8 @@
+import type {
+  PairedRepositoriesParams,
+  PairedRepositoriesResult
+} from '../../shared/remote-runtime/pairing/workspace-repositories-contract'
+import type { RepositoryRuntime } from './paired-repository-selection'
 import type { DesktopExecutionHostStatus } from '../../shared/project-assistant-local-sync'
 import type {
   PairingWorkspaceDispatchTargetParams,
@@ -77,4 +82,33 @@ export async function resolveDesktopWorkspaceDispatchTarget(
     return { status: 'unavailable', reason: 'Project assistant host is not configured' }
   }
   return await activeDispatchTargetResolver(params)
+}
+
+type PairedRepositoriesResolver = (
+  params: PairedRepositoriesParams,
+  runtime: RepositoryRuntime
+) => Promise<PairedRepositoriesResult>
+let repositoriesResolver: PairedRepositoriesResolver | null = null
+
+export function setPairedRepositoriesResolver(resolver: PairedRepositoriesResolver | null) {
+  repositoriesResolver = resolver
+}
+
+export async function resolvePairedRepositories(
+  params: PairedRepositoriesParams,
+  runtime: RepositoryRuntime
+): Promise<PairedRepositoriesResult> {
+  if (!repositoriesResolver) {
+    return { kind: 'error', code: 'unavailable' }
+  }
+  const { apiOrigin, projectId, expectedSubject } = params
+  const host = await resolveDesktopWorkspaceExecutionHost({
+    apiOrigin,
+    projectId,
+    expectedSubject
+  })
+  if (host.status !== 'ready') {
+    return { kind: 'error', code: host.status === 'unavailable' ? 'unavailable' : 'account' }
+  }
+  return repositoriesResolver(params, runtime)
 }

@@ -24,6 +24,8 @@ export const PAIRED_DESKTOP_METHODS = [
   'pairing.projectWorkerIds',
   'pairing.workspaceDispatchTarget',
   'pairing.workspaceExecutionHost',
+  'pairing.workspaceProjectFolder',
+  'pairing.workspaceRepositories',
   'pairing.getEndpoints',
   'pairing.getDirectEndpoints',
   'pairing.provisionRelay',

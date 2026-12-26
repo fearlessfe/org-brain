@@ -77,7 +77,7 @@ async function createCompatLocalDispatchForRoomCli(
   ).rows[0]
   if (!projectRow) fail('not-found')
   const items = WorkspaceRepositoryItemsSchema.parse(projectRow.repository_items ?? [])
-  const withoutRepository = items.length === 0 && !intent.repositoryId
+  const withoutRepository = (items.length === 0 || intent.projectWorkspace === true) && !intent.repositoryId
   if ((intent.temporaryWorkspace || intent.projectWorkspace) && !withoutRepository) {
     throw new DomainError({
       code: 'version-conflict',
@@ -101,7 +101,7 @@ async function createCompatLocalDispatchForRoomCli(
   }
   const readySet = new Set(hostCaps.readyRepositoryIds ?? [])
   const readyItems = items.filter((item) => readySet.has(item.repositoryId))
-  const targetRepo = intent.repositoryId
+  const targetRepo = withoutRepository ? undefined : intent.repositoryId
     ? readyItems.find((item) => item.repositoryId === intent.repositoryId)
     : readyItems.length === 1
       ? readyItems[0]

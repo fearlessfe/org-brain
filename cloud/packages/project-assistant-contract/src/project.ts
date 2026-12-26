@@ -46,10 +46,16 @@ export function deriveRepositoryName(repositoryUrl: string): string {
   return canonicalCloneKey(repositoryUrl).slice(0, 120)
 }
 
+// Local checkouts without an origin have an opaque project-scoped identity, never a clone URL.
+const WorkspaceRepositoryLocation = z.union([
+  GitRepositorySchema.shape.repositoryUrl,
+  z.string().regex(/^local-git:\/\/[a-f0-9]{64}$/)
+])
+
 export const WorkspaceRepositoryItemSchema = z
   .object({
     repositoryId: z.string().uuid(),
-    repositoryUrl: GitRepositorySchema.shape.repositoryUrl,
+    repositoryUrl: WorkspaceRepositoryLocation,
     canonicalCloneKey: z.string().min(1).max(8192),
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(1000).default(''),
@@ -62,7 +68,7 @@ export type WorkspaceRepositoryItem = z.infer<typeof WorkspaceRepositoryItemSche
 export const WorkspaceRepositoryItemInputSchema = z
   .object({
     repositoryId: z.string().uuid().optional(),
-    repositoryUrl: GitRepositorySchema.shape.repositoryUrl,
+    repositoryUrl: WorkspaceRepositoryLocation,
     name: z.string().trim().min(1).max(120).optional(),
     description: z.string().trim().max(1000).default(''),
     defaultBranch: DefaultBranchSchema.optional(),
@@ -96,7 +102,7 @@ export const WorkspaceRepositoryItemInputsSchema = z
   }, 'Repository URLs must be unique')
 
 export const WorkspaceRepositoriesSchema = z
-  .array(GitRepositorySchema.shape.repositoryUrl)
+  .array(WorkspaceRepositoryLocation)
   .max(100)
   .refine((urls) => {
     const valid = urls.filter((url) => URL.canParse(url))
