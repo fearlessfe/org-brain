@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
-  Bot,
+  BookMarked,
   ChevronLeft,
   ClipboardList,
   MessageCircle,
@@ -20,7 +20,7 @@ import {
 import { BottomDrawer } from '../components/bottom-drawer/BottomDrawer'
 import { MobileSegmentedControl } from '../components/controls/MobileSegmentedControl'
 import { MobileStateView } from '../components/feedback/MobileStateView'
-import { ListGroup, ListRow, LIST_LEADING_INSET } from '../components/list/ListGroup'
+import { ListGroup, ListRow, LIST_LEADING_INSET, SectionHeader } from '../components/list/ListGroup'
 import { NavBar } from '../components/nav-bar/NavBar'
 import { NavBarButton } from '../components/nav-bar/NavBarButton'
 import { SheetHeader } from '../components/nav-bar/SheetHeader'
@@ -28,6 +28,7 @@ import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useBackClaim } from '../navigation/use-back-claim'
 import { useSoftKeyboard } from '../platform/keyboard/keyboard-occlusion'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
+import { JieshengMark } from './JieshengMark'
 import { RoomShareForm } from './TaskTeam'
 import { WorkspaceContext } from './WorkspaceContext'
 import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
@@ -92,6 +93,8 @@ export function WorkspaceProject({
   }
   useBackClaim(goBack)
   const conversations = rooms.data?.pages.flatMap((p) => p.items) ?? []
+  const agent = conversations.find(isWorkspaceAgentConversation)
+  const chats = conversations.filter((r) => r !== agent)
   const tasks = plans.data?.pages.flatMap((p) => p.items) ?? []
   const selectedPlan = plan && (tasks.find((p) => p.id === plan.id) ?? plan)
   const writable = project.status === 'active'
@@ -113,6 +116,9 @@ export function WorkspaceProject({
           />
         }
         title={room ? roomTitle(room) : (selectedPlan?.title ?? project.name)}
+        titleLeading={
+          room && isWorkspaceAgentConversation(room) ? <JieshengMark size={22} /> : undefined
+        }
         subtitle={room || plan ? project.name : undefined}
         trailing={
           room && isWorkspaceAgentConversation(room) ? (
@@ -139,6 +145,8 @@ export function WorkspaceProject({
           !room && !plan ? (
             <MobileSegmentedControl
               tabs
+              largeTargets
+              onSheet
               scrollWhenCrowded
               style={styles.tabs}
               selected={tab}
@@ -184,22 +192,39 @@ export function WorkspaceProject({
           {tab === 'chat' ? (
             <>
               <QueryFeedback query={rooms} />
-              {conversations.length > 0 && (
-                <ListGroup separatorInset={LIST_LEADING_INSET}>
-                  {conversations.map((r) => {
-                    const Icon = isWorkspaceAgentConversation(r) ? Bot : MessageCircle
-                    return (
+              {agent && (
+                <ListGroup>
+                  <ListRow
+                    title={roomTitle(agent)}
+                    strong
+                    leading={<JieshengMark size={32} />}
+                    navigates
+                    onPress={() => setRoom(agent)}
+                  />
+                </ListGroup>
+              )}
+              {chats.length > 0 && (
+                <View>
+                  <SectionHeader
+                    first
+                    title={t('projectAssistant.conversations', 'Chats')}
+                    count={rooms.hasNextPage ? undefined : chats.length}
+                  />
+                  <ListGroup separatorInset={LIST_LEADING_INSET}>
+                    {chats.map((r) => (
                       <ListRow
                         key={r.id}
                         title={roomTitle(r)}
                         emphasis="content"
-                        leading={<Icon size={20} color={colors.textSecondary} />}
+                        wrapTitle
+                        titleLines={2}
+                        leading={<MessageCircle size={20} color={colors.textSecondary} />}
                         navigates
                         onPress={() => setRoom(r)}
                       />
-                    )
-                  })}
-                </ListGroup>
+                    ))}
+                  </ListGroup>
+                </View>
               )}
               {rooms.isSuccess && conversations.length === 0 && (
                 <MobileStateView
@@ -218,20 +243,32 @@ export function WorkspaceProject({
             </>
           ) : tab === 'repositories' ? (
             project.repositories?.length ? (
-              project.repositories.map((url) => (
-                <Text key={url} selectable style={styles.body}>
-                  {url}
-                </Text>
-              ))
+              <ListGroup separatorInset={LIST_LEADING_INSET}>
+                {project.repositories.map((url) => (
+                  <View key={url} style={styles.repository}>
+                    <BookMarked size={24} color={colors.textSecondary} />
+                    <Text selectable style={styles.repositoryUrl}>
+                      {url}
+                    </Text>
+                  </View>
+                ))}
+              </ListGroup>
             ) : (
-              <Text style={styles.meta}>
-                {project.repositories
-                  ? t('projectAssistant.noRepositories', 'No repositories linked to this project.')
-                  : t(
-                      'projectAssistant.repositoriesUnavailable',
-                      'Update the workspace service to use shared repositories.'
-                    )}
-              </Text>
+              <MobileStateView
+                icon={BookMarked}
+                title={t('projectAssistant.repositories', 'Repositories')}
+                message={
+                  project.repositories
+                    ? t(
+                        'projectAssistant.noRepositories',
+                        'No repositories linked to this project.'
+                      )
+                    : t(
+                        'projectAssistant.repositoriesUnavailable',
+                        'Update the workspace service to use shared repositories.'
+                      )
+                }
+              />
             )
           ) : tab === 'context' ? (
             <WorkspaceContext bridge={bridge} project={project} />
@@ -244,6 +281,9 @@ export function WorkspaceProject({
                     <ListRow
                       key={p.id}
                       title={p.title}
+                      wrapTitle
+                      titleLines={2}
+                      value={t('task.version', 'v{{version}}', { version: p.currentVersion })}
                       emphasis="content"
                       leading={<ClipboardList size={20} color={colors.textSecondary} />}
                       navigates
@@ -260,12 +300,14 @@ export function WorkspaceProject({
                 />
               )}
               {plans.isSuccess && !tasks.length && (
-                <Text style={styles.meta}>
-                  {t(
+                <MobileStateView
+                  icon={ClipboardList}
+                  title={t('projectAssistant.plans', 'Plans')}
+                  message={t(
                     'home.workspacePlanHint',
                     'Generate a plan from a conversation to create a task.'
                   )}
-                </Text>
+                />
               )}
             </>
           )}

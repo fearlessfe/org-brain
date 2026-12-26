@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Animated, Text, View } from 'react-native'
-import { CircleUserRound, Folder, FolderPlus, LogOut } from 'lucide-react-native'
+import { Archive, CircleUserRound, Folder, FolderPlus, LogOut } from 'lucide-react-native'
 import type { ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
 import { listWorkspaceProjects } from '../../../src/shared/project-assistant-repositories'
 import { MobileStateView } from '../components/feedback/MobileStateView'
-import { ListGroup, ListRow, LIST_LEADING_INSET, SectionHeader } from '../components/list/ListGroup'
+import { ListGroup, ListRow, LIST_FACE_INSET, SectionHeader } from '../components/list/ListGroup'
 import { NavBarButton } from '../components/nav-bar/NavBarButton'
 import { ActionSheetModal } from '../components/sheets/ActionSheetModal'
 import {
@@ -67,6 +67,18 @@ export function WorkspaceCatalog({
       />
     )
   }
+  const groups = [
+    {
+      title: t('projectAssistant.projects', 'Projects'),
+      icon: Folder,
+      items: projects.filter((p) => p.status === 'active')
+    },
+    {
+      title: t('projectAssistant.archived', 'Archived'),
+      icon: Archive,
+      items: projects.filter((p) => p.status === 'archived')
+    }
+  ]
   const title = t('home.cloudWorkspaces', 'Jiesheng')
   const create = t('projectAssistant.newWorkspace', 'New project')
   const account = t('projectAssistant.account', 'Jiesheng account')
@@ -99,29 +111,44 @@ export function WorkspaceCatalog({
               {action.error.message}
             </Text>
           )}
-          {projects.length > 0 && (
-            <View>
-              <SectionHeader first title={t('projectAssistant.projects', 'Projects')} />
-              <ListGroup separatorInset={LIST_LEADING_INSET}>
-                {projects.map((p) => (
-                  <ListRow
-                    key={p.id}
-                    title={p.name}
-                    emphasis="content"
-                    subtitle={p.description || undefined}
-                    subtitleLines={1}
-                    value={
-                      p.status === 'archived'
-                        ? t('projectAssistant.archived', 'Archived')
-                        : undefined
-                    }
-                    leading={<Folder size={20} color={colors.textSecondary} />}
-                    navigates
-                    onPress={() => select(p.id)}
+          {groups.map(
+            ({ title: label, icon: Icon, items }) =>
+              items.length > 0 && (
+                <View key={label}>
+                  <SectionHeader
+                    first
+                    title={label}
+                    count={page.hasNextPage ? undefined : items.length}
                   />
-                ))}
-              </ListGroup>
-            </View>
+                  <ListGroup separatorInset={LIST_FACE_INSET}>
+                    {items.map((p) => (
+                      <ListRow
+                        key={p.id}
+                        title={p.name}
+                        emphasis="content"
+                        wrapTitle
+                        titleLines={2}
+                        subtitle={p.description || undefined}
+                        subtitleLines={2}
+                        accessibilityLabel={[
+                          p.name,
+                          p.description,
+                          p.status === 'archived' && label
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                        leading={
+                          <View style={styles.iconTile}>
+                            <Icon size={19} color={colors.textPrimary} />
+                          </View>
+                        }
+                        navigates
+                        onPress={() => select(p.id)}
+                      />
+                    ))}
+                  </ListGroup>
+                </View>
+              )
           )}
           {page.hasNextPage && (
             <Action

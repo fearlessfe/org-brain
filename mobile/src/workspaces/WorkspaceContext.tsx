@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import type { Project, ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
-import { TextField } from '../components/composer-input/TextField'
+import { MessageBox } from '../components/composer-input/MessageBox'
+import { ListGroup, SectionHeader } from '../components/list/ListGroup'
+import { SheetPrimaryButton } from '../components/sheets/SheetPrimaryButton'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
+import { QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
 
@@ -30,21 +32,35 @@ export function WorkspaceContext({
       <QueryFeedback query={query} />
       {!query.error && query.data && (
         <>
-          <Text style={styles.meta}>v{query.data.version}</Text>
-          {query.data.entries.map((entry) => (
-            <Text key={entry.id} selectable style={styles.body}>
-              {entry.text}
-            </Text>
-          ))}
+          <View>
+            <SectionHeader
+              first
+              title={t('projectAssistant.context', 'Context')}
+              count={query.data.entries.length}
+              trailing={t('task.version', 'v{{version}}', { version: query.data.version })}
+            />
+            {query.data.entries.length > 0 && (
+              <ListGroup>
+                {query.data.entries.map((entry) => (
+                  <View key={entry.id} style={styles.entry}>
+                    <Text selectable style={styles.body}>
+                      {entry.text}
+                    </Text>
+                  </View>
+                ))}
+              </ListGroup>
+            )}
+          </View>
           {project.status === 'active' && (
             <>
-              <TextField
-                multiline
+              <MessageBox
                 value={text}
                 onChangeText={setText}
-                label={t('projectAssistant.background', 'Background')}
+                placeholder={t('projectAssistant.background', 'Background')}
+                accessibilityLabel={t('projectAssistant.background', 'Background')}
               />
-              <Action
+              <SheetPrimaryButton
+                busy={action.busy}
                 label={t('projectAssistant.save', 'Save')}
                 disabled={action.busy || !text.trim()}
                 onPress={async () => {

@@ -257,7 +257,7 @@ export function WorkspaceConversation({
         ref={scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        contentContainerStyle={styles.stack}
+        contentContainerStyle={styles.transcript}
         onContentSizeChange={() => {
           if (atBottom.current) {
             scroll.current?.scrollToEnd({ animated: false })

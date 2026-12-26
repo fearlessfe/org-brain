@@ -1,30 +1,48 @@
-import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import { spacing, radii, type, typography } from '../theme/mobile-theme'
+import { LIST_FACE_SLOT } from '../components/list/ListGroup'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { feedback, pressedStyle, spacing, radii, type } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 
 const workspaceStylesSheet = themedStyleSheet((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bgBase },
   page: { flex: 1, backgroundColor: colors.groupedPage },
+  signIn: { flexGrow: 1, justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
   grow: { flexGrow: 1 },
   list: { paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl },
+  iconTile: {
+    width: LIST_FACE_SLOT,
+    height: LIST_FACE_SLOT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.tile,
+    backgroundColor: colors.cardPillFill
+  },
+  entry: { padding: spacing.lg },
+  repository: { flexDirection: 'row', gap: spacing.md, alignItems: 'center', padding: spacing.lg },
+  repositoryUrl: { flex: 1, ...type.body, color: colors.textPrimary },
   tabs: { marginHorizontal: spacing.lg },
+  transcript: { padding: spacing.lg, gap: spacing.lg },
+  timestamp: { ...type.chatMeta, color: colors.textSecondary, textAlign: 'center' },
   chat: { ...type.chatBody, color: colors.textPrimary },
   ownChat: { ...type.chatBody, color: colors.bgBase },
   stack: { padding: spacing.lg, gap: spacing.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
-  title: { fontSize: typography.titleSize, fontWeight: '600', color: colors.textPrimary },
-  body: { fontSize: typography.bodySize, color: colors.textPrimary },
-  meta: { fontSize: typography.metaSize, color: colors.textSecondary },
-  error: { color: colors.statusRed },
+  title: { ...type.detailTitle, color: colors.textPrimary },
+  body: { ...type.body, color: colors.textPrimary },
+  meta: { ...type.footnote, color: colors.textSecondary },
+  error: { ...type.footnote, color: colors.statusRed },
   button: {
     maxWidth: '100%',
     minHeight: 44,
     justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.bgRaised,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.translucentFill,
     borderRadius: radii.control
   },
+  buttonText: { ...type.button, color: colors.textPrimary, textAlign: 'center' },
   primary: { backgroundColor: colors.surfaceBright },
   primaryText: { color: colors.bgBase },
   selected: {
@@ -32,14 +50,16 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
     borderColor: colors.choiceBorder,
     backgroundColor: colors.choiceSelectedFill
   },
-  disabled: { opacity: 0.5 },
+  disabled: { opacity: feedback.disabledOpacity },
   user: {
     alignSelf: 'flex-end',
-    maxWidth: '90%',
-    padding: spacing.md,
+    maxWidth: '88%',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
     gap: spacing.sm,
     backgroundColor: colors.surfaceBright,
-    borderRadius: radii.surface
+    borderRadius: radii.surface,
+    borderBottomEndRadius: radii.mark
   },
   composer: {
     paddingHorizontal: spacing.md,
@@ -53,11 +73,10 @@ const workspaceStylesSheet = themedStyleSheet((colors) => ({
   editor: { minHeight: 160, maxHeight: 280 },
   group: { gap: spacing.sm },
   panel: {
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radii.control,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radii.surface,
+    backgroundColor: colors.sheetGroup
   },
   imageGrid: {
     flexDirection: 'row',
@@ -145,14 +164,15 @@ export function Action({
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.button,
+        pressed && pressedStyle,
         primary && styles.primary,
         selected && styles.selected,
         disabled && styles.disabled
       ]}
     >
-      <Text style={[styles.body, primary && styles.primaryText]}>{label}</Text>
+      <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>
     </Pressable>
   )
 }

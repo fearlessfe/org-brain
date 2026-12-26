@@ -6,6 +6,10 @@ import type {
   Plan,
   Project
 } from '@orca-cloud/project-assistant-contract'
+import { ChevronRight } from 'lucide-react-native'
+import { DisclosureChevron } from '../components/list/DisclosureChevron'
+import { ListGroup, ListRow } from '../components/list/ListGroup'
+import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { useWorkspaceAction } from './workspace-queries'
 import { Action, useWorkspaceStyles } from './WorkspaceControls'
 
@@ -36,9 +40,23 @@ export function TaskGroup({
 }) {
   const [open, setOpen] = useState(initial)
   const styles = useWorkspaceStyles()
+  const colors = useMobileColors()
   return (
     <View style={styles.group}>
-      <Action label={(open ? '▾  ' : '▸  ') + label} onPress={() => setOpen(!open)} />
+      <ListGroup>
+        <ListRow
+          title={label}
+          wrapTitle
+          emphasis="content"
+          expanded={open}
+          onPress={() => setOpen(!open)}
+          leading={
+            <DisclosureChevron expanded={open} collapsedDeg={0} expandedDeg={90}>
+              <ChevronRight size={18} color={colors.textSecondary} />
+            </DisclosureChevron>
+          }
+        />
+      </ListGroup>
       {open && children}
     </View>
   )
