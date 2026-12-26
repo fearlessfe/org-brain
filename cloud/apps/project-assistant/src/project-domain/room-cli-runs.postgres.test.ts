@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { OperationSchemas, API_PREFIX } from '@orca-cloud/project-assistant-contract'
-import { createBackendHttpFixture } from '../../test-support/backend-http-fixture.js'
+import {
+  IdentitySchema,
+  OperationSchemas,
+  API_PREFIX
+} from '@orca-cloud/project-assistant-contract'
+import { createBackendHttpFixture, fixtureIssuer } from '../../test-support/backend-http-fixture.js'
+import { readConversationContinuation } from '../conversation-history/conversation-history.js'
+import { readCompletedTurns } from '../generation/turn-events.js'
+import { domainTransaction } from '../postgres/domain-transaction.js'
 import {
   readDispatchRevocationStopState,
   v2HostCapabilities
@@ -220,6 +227,31 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL).each([
         claimEpoch: number
         contextToken: string
       }
+
+      await domainTransaction(f.database.applicationPool, async (client) => {
+        const access = {
+          client,
+          identity: IdentitySchema.parse({
+            kind: 'project-assistant-user',
+            issuer: fixtureIssuer,
+            subject: f.subject
+          }),
+          conversationId: room.id,
+          beforeSequence: Number.MAX_SAFE_INTEGER
+        }
+        const history = await readCompletedTurns({
+          ...access,
+          contextVersion: project.contextVersion,
+          limit: 10
+        })
+        const continuation = await readConversationContinuation(access)
+        for (const messages of [history, continuation.history]) {
+          expect(messages.filter((m) => m.turnId === turn.id).map((m) => m.text)).toEqual([
+            'Local agent codex — Stage 1 (codex): 出方案',
+            'Local dispatch: claimed'
+          ])
+        }
+      })
 
       const mcpRes = await post(API_PREFIX + '/room-cli/mcp', claimed.contextToken, {
         jsonrpc: '2.0',

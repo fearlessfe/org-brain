@@ -7,7 +7,11 @@ import {
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { fail, parseCommand } from '../project-domain/domain-error.js'
-import { MessageRowsSchema, messageColumns } from '../project-domain/domain-rows.js'
+import {
+  MessageRowsSchema,
+  historyMessageColumns,
+  historyMessageJoins
+} from '../project-domain/domain-rows.js'
 import { requireConversation } from '../project-domain/project-access.js'
 import { authorizeTurn, isActive } from './generation-records.js'
 
@@ -78,8 +82,9 @@ export async function readCompletedTurns(input: {
         AND u.sequence<$3 AND (t.pi_chat OR answer.sequence<$3)
         AND NOT EXISTS (SELECT 1 FROM project_assistant.withdrawn_messages w WHERE w.message_id IN(u.id,answer.id))
       ORDER BY u.sequence DESC LIMIT $4)
-     SELECT ${messageColumns} FROM completed ct JOIN project_assistant.messages m ON m.turn_id=ct.id
+     SELECT ${historyMessageColumns} FROM completed ct JOIN project_assistant.messages m ON m.turn_id=ct.id
      JOIN project_assistant.conversation_participants cp ON cp.id=m.participant_id
+     ${historyMessageJoins('$3')}
      ORDER BY m.sequence`,
       [input.conversationId, version, before, limit]
     )

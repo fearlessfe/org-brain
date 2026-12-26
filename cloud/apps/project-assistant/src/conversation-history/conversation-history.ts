@@ -1,7 +1,11 @@
 import type { ConversationId, Identity } from '@orca-cloud/project-assistant-contract'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
-import { MessageRowSchema, messageColumns } from '../project-domain/domain-rows.js'
+import {
+  MessageRowSchema,
+  historyMessageColumns,
+  historyMessageJoins
+} from '../project-domain/domain-rows.js'
 import { requireConversation } from '../project-domain/project-access.js'
 import { fail } from '../project-domain/domain-error.js'
 import { CheckpointSchema, CompletionEventSchema } from './checkpoint-contract.js'
@@ -37,6 +41,7 @@ export async function readCompletionEvents(
     through?: number
     direction?: 'latest'
     beforeSequence?: number
+    historyAsOfSequence?: number
     limit: number
   }
 ) {
@@ -67,10 +72,14 @@ export async function readCompletionEvents(
       .parse(row)
   )
   const messages = await input.client.query<Record<string, unknown>>(
-    `SELECT ${messageColumns} FROM project_assistant.messages m
+    `SELECT ${historyMessageColumns} FROM project_assistant.messages m
        JOIN project_assistant.conversation_participants cp ON cp.id=m.participant_id
+       ${historyMessageJoins('$2')}
        WHERE m.id=ANY($1::uuid[]) ORDER BY m.sequence`,
-    [references.flatMap((row) => [row.user_message_id, row.assistant_message_id])]
+    [
+      references.flatMap((row) => [row.user_message_id, row.assistant_message_id]),
+      input.historyAsOfSequence ?? null
+    ]
   )
   const byId = new Map<string, ReturnType<typeof MessageRowSchema.parse>>(
     messages.rows.map((row) => {
@@ -98,6 +107,7 @@ export async function readConversationContinuation(
   const events = await readCompletionEvents({
     ...input,
     beforeSequence: undefined,
+    historyAsOfSequence: input.beforeSequence,
     after: checkpoint?.cursor ?? 0,
     limit: 101
   })
@@ -105,6 +115,7 @@ export async function readConversationContinuation(
     ? await readCompletionEvents({
         ...input,
         beforeSequence: undefined,
+        historyAsOfSequence: input.beforeSequence,
         after: 0,
         through: checkpoint.cursor,
         direction: 'latest',

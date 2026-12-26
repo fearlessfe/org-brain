@@ -9,9 +9,9 @@ import {
   localDispatchWorkspaceText
 } from '../../../src/shared/project-assistant-dispatch-presentation'
 import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { useDispatchSession } from './use-dispatch-session'
+import { Pressable, Text, View } from 'react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useOpenMobileSession } from '../session/use-open-mobile-session'
 import { radii, spacing } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useHostClient } from '../transport/connection/host-client-hooks'
@@ -32,6 +32,7 @@ const cardStylesSheet = themedStyleSheet((colors) => ({
     borderColor: colors.borderSubtle,
     backgroundColor: colors.bgRaised
   },
+  header: { gap: spacing.sm },
   securityBox: {
     padding: spacing.sm,
     gap: spacing.xs,
@@ -60,7 +61,6 @@ export function WorkspaceLocalDispatchCard({
   const t = useMobileTranslation()
   const cache = useQueryClient()
   const action = useWorkspaceAction()
-  const openMobileSession = useOpenMobileSession()
   const { computer } = useWorkspaceComputer()
   const pairedHostId = computer?.id
   const { client, state: hostConnectionState } = useHostClient(pairedHostId)
@@ -68,21 +68,24 @@ export function WorkspaceLocalDispatchCard({
   const isRequester = dispatch.requestedBy === viewerSubject
   const apiOrigin = explicitApiOrigin ?? resolveWorkspaceApiOrigin() ?? undefined
 
+  const canResolve =
+    isRequester &&
+    dispatch.gitDelivery === 'local-worktree-only' &&
+    dispatch.status !== 'awaiting-confirmation' &&
+    client !== null &&
+    hostConnectionState === 'connected' &&
+    Boolean(apiOrigin)
   const targetQuery = useQuery({
     queryKey: [
       'workspace-dispatch-target',
+      viewerSubject,
+      apiOrigin,
       pairedHostId,
       dispatch.projectId,
       dispatch.id,
       dispatch.status
     ],
-    enabled:
-      isRequester &&
-      dispatch.gitDelivery === 'local-worktree-only' &&
-      dispatch.status !== 'awaiting-confirmation' &&
-      client !== null &&
-      hostConnectionState === 'connected' &&
-      Boolean(apiOrigin),
+    enabled: canResolve,
     queryFn: async () => {
       if (!client) {
         return null
@@ -114,16 +117,45 @@ export function WorkspaceLocalDispatchCard({
     apiOrigin
   })
   const matched = hosts.data?.some((host) => host.id === dispatch.hostId)
-  const resolvedTarget = hostConnectionState === 'connected' ? targetQuery.data : null
-
-  return (
-    <View style={cardStyles.card}>
+  const target =
+    canResolve && targetQuery.data?.dispatchId === dispatch.id ? targetQuery.data : null
+  const { openingSession, openSession, openError } = useDispatchSession({
+    client,
+    pairedHostId,
+    target,
+    agentName
+  })
+  const openLabel = t('projectAssistant.dispatchOpenLocalSession', 'Open local session')
+  const header = (
+    <>
       <Text style={styles.meta}>
         {[actionLabel, repoName, agentName, dispatch.hostLabel, statusLabel]
           .filter(Boolean)
           .join(' · ')}
       </Text>
       <Text style={styles.title}>{dispatch.taskTitle}</Text>
+    </>
+  )
+
+  return (
+    <View style={cardStyles.card}>
+      {target?.sessionId ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint={openLabel}
+          accessibilityState={{ busy: openingSession, disabled: openingSession }}
+          disabled={openingSession}
+          onPress={() => void openSession()}
+          style={({ pressed }) => [
+            cardStyles.header,
+            (pressed || openingSession) && styles.disabled
+          ]}
+        >
+          {header}
+        </Pressable>
+      ) : (
+        header
+      )}
 
       {dispatch.status === 'awaiting-confirmation' && dispatch.taskPrompt && (
         <View style={cardStyles.securityBox}>
@@ -168,6 +200,11 @@ export function WorkspaceLocalDispatchCard({
       )}
 
       {dispatch.errorMessage && <Text style={styles.error}>{dispatch.errorMessage}</Text>}
+      {openError && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {openError}
+        </Text>
+      )}
       {action.error && <Text style={styles.error}>{action.error.message}</Text>}
 
       {canRun && !matched && (
@@ -221,18 +258,8 @@ export function WorkspaceLocalDispatchCard({
           </>
         )}
 
-        {pairedHostId && resolvedTarget && dispatch.status !== 'awaiting-confirmation' && (
-          <Action
-            label={t('projectAssistant.dispatchOpenLocalSession', 'Open local session')}
-            onPress={() => {
-              openMobileSession({
-                hostId: pairedHostId,
-                worktreeId: resolvedTarget.worktreeId,
-                name: resolvedTarget.worktreeName,
-                standalone: true
-              })
-            }}
-          />
+        {pairedHostId && target && (
+          <Action label={openLabel} disabled={openingSession} onPress={() => void openSession()} />
         )}
 
         {actions.stop && (

@@ -1,6 +1,7 @@
 import type { LocalDispatchRecord } from '@orca-cloud/project-assistant-contract'
 import { ExternalLink, GitBranch, Lock, Loader2, Share2, Terminal, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import {
   isActiveLocalDispatchStatus,
   localDispatchActionAvailability,
@@ -14,7 +15,10 @@ import { SecuritySurface } from '@/components/ui/security-surface'
 import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
-import { revealDispatchWorktree } from './reveal-dispatch-worktree'
+import {
+  activateAiVaultStructuredSession,
+  structuredSessionOpenFeedback
+} from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 
 export function LocalDispatchCard({
   dispatch,
@@ -77,14 +81,27 @@ export function LocalDispatchCard({
     isRequester
   ])
 
+  const canOpenSession =
+    isRequester &&
+    localTarget?.dispatchId === dispatch.id &&
+    dispatch.status !== 'awaiting-confirmation'
+
   const openLocalSession = () => {
-    if (!localTarget || openingSession) {
+    if (!canOpenSession || openingSession) {
       return
     }
-    // A chat session has no terminal to mirror, so only it still opens its worktree.
     if (localTarget.sessionId) {
       setOpeningSession(true)
-      void revealDispatchWorktree(localTarget.worktreeId, () => setOpeningSession(false))
+      void activateAiVaultStructuredSession({
+        structuredSession: {
+          workspaceId: localTarget.worktreeId,
+          sessionId: localTarget.sessionId
+        },
+        executionHostId: LOCAL_EXECUTION_HOST_ID,
+        agent: agentLabel
+      })
+        .catch(() => structuredSessionOpenFeedback.unavailable(agentLabel))
+        .finally(() => setOpeningSession(false))
       return
     }
     store.openLocalSessionPane({
@@ -133,7 +150,20 @@ export function LocalDispatchCard({
         </span>
       </div>
 
-      <p className="font-medium text-foreground">{dispatch.taskTitle}</p>
+      {canOpenSession && localTarget.sessionId ? (
+        <Button
+          type="button"
+          variant="link"
+          size="inlineInherit"
+          className="max-w-full whitespace-normal break-words text-left"
+          disabled={openingSession}
+          onClick={openLocalSession}
+        >
+          {dispatch.taskTitle}
+        </Button>
+      ) : (
+        <p className="font-medium text-foreground">{dispatch.taskTitle}</p>
+      )}
 
       {dispatch.status === 'awaiting-confirmation' && dispatch.taskPrompt && (
         <div className="space-y-2 rounded-md border border-border/70 bg-background/60 p-2.5 text-xs">
@@ -216,7 +246,7 @@ export function LocalDispatchCard({
           </>
         )}
 
-        {localTarget && dispatch.status !== 'awaiting-confirmation' && (
+        {canOpenSession && (
           <Button
             type="button"
             size="sm"
