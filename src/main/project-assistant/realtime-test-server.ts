@@ -22,6 +22,7 @@ const FrameSchema = lazyZodSchema(() =>
 )
 export async function realtimeFixture(input: {
   read(after: number, response: ServerResponse): void | Promise<void>
+  rejectUpgrade?: boolean
   joinError?(attempt: number): string | undefined
 }) {
   const cursors: number[] = []
@@ -47,7 +48,10 @@ export async function realtimeFixture(input: {
       )
     )
   })
-  const ws = new WebSocketServer({ server })
+  const ws = new WebSocketServer({
+    server,
+    verifyClient: (_info, done) => (input.rejectUpgrade ? done(false, 401) : done(true))
+  })
   ws.on('connection', (socket) => {
     socket.on('message', (data) => {
       const frame = FrameSchema.parse(JSON.parse(data.toString()))

@@ -79,11 +79,19 @@ export function openPrivateProjectChannel(input: {
     isOpen(): boolean
     updateToken(token: string): void
     close(): void
-  }>((resolve, reject) => {
+  } | null>((resolve, reject) => {
     function unavailable() {
       reject(clientError('service-unavailable', 'Project notification channel unavailable', true))
       socket.terminate()
     }
+    socket.on('unexpected-response', (_request, response) => {
+      // Upgrade authenticates the gateway key only. User authorization happens at join and on every HTTP replay.
+      if (response.statusCode === 401) {
+        resolve(null)
+      }
+      response.destroy()
+      socket.terminate()
+    })
     socket.on('open', () => {
       socket.send(
         JSON.stringify({

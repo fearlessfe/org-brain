@@ -17,6 +17,8 @@ export function setBrowserSessionClassifier(classifier: BrowserSessionClassifier
 }
 
 export class ElectronAppEnvironment implements AppEnvironment {
+  private readonly quitHandlers: (() => void)[] = []
+
   getPath(name: AppPathName): string {
     return app.getPath(name)
   }
@@ -34,7 +36,18 @@ export class ElectronAppEnvironment implements AppEnvironment {
   }
 
   onWillQuit(handler: () => void): void {
-    app.on('will-quit', handler)
+    if (this.quitHandlers.length === 0) {
+      app.once('will-quit', () => {
+        for (const cleanup of this.quitHandlers.splice(0)) {
+          try {
+            cleanup()
+          } catch (error) {
+            console.error('[shutdown] Service cleanup failed', error)
+          }
+        }
+      })
+    }
+    this.quitHandlers.push(handler)
   }
 
   exit(code = 0): void {

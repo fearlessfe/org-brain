@@ -18,7 +18,7 @@ export type OpenProjectChannel = (input: {
   token: string
   signal: AbortSignal
   wake(): void
-}) => Promise<{ isOpen(): boolean; updateToken(token: string): void; close(): void }>
+}) => Promise<{ isOpen(): boolean; updateToken(token: string): void; close(): void } | null>
 
 export function createProjectChangeWatcher(input: {
   config: WorkspaceConnection
@@ -46,6 +46,7 @@ export function createProjectChangeWatcher(input: {
         dirty = true
         resume?.()
       }
+      const needsConnection = () => !!openChannel && channel !== null && !channel?.isOpen()
       async function connect(open: OpenProjectChannel) {
         const session = await input.owner.fresh(ticket.generation)
         const connected = await open({
@@ -56,7 +57,7 @@ export function createProjectChangeWatcher(input: {
           wake
         })
         if (signal.aborted) {
-          connected.close()
+          connected?.close()
           throw clientError('cancelled', 'Project subscription cancelled')
         }
         input.owner.check(ticket.generation)
@@ -111,7 +112,10 @@ export function createProjectChangeWatcher(input: {
             resume = undefined
             resolve()
           }
-          const timer = setTimeout(done, pollIntervalMs)
+          const timer = setTimeout(
+            done,
+            channel === null ? (input.pollIntervalMs ?? 5_000) : pollIntervalMs
+          )
           unrefTimer(timer)
           resume = done
           signal.addEventListener('abort', done, { once: true })
@@ -123,7 +127,7 @@ export function createProjectChangeWatcher(input: {
       async function synchronize() {
         for (let retries = 0; ; retries++) {
           try {
-            if (openChannel && !channel?.isOpen()) {
+            if (openChannel && needsConnection()) {
               channel = await connect(openChannel)
             }
             await replay()
@@ -159,7 +163,7 @@ export function createProjectChangeWatcher(input: {
           if (signal.aborted) {
             break
           }
-          const reconnecting = !!openChannel && !channel?.isOpen()
+          const reconnecting = needsConnection()
           if (reconnecting) {
             if (Date.now() - connectedAt < 5_000) {
               rapidDisconnects = Math.min(rapidDisconnects + 1, 6)

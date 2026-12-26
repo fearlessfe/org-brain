@@ -15,12 +15,19 @@ import type { Scope } from '../../../../shared/office-connector-form'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { useTranslate } from '@/i18n/use-translate'
+import { openSystemHttpLinkReportingOutcome } from '@/lib/browser/navigation/http-link-routing'
 import {
   createPersonalConnectorsHook,
   type PersonalConnectorProps
 } from '../../../../shared/use-personal-connectors'
 
 const usePersonalConnectors = createPersonalConnectorsHook({ useEffect, useRef, useState })
+
+async function openAuthorization(url: string): Promise<void> {
+  if (!(await openSystemHttpLinkReportingOutcome(url))) {
+    throw new Error('Could not open connector authorization')
+  }
+}
 
 export function PersonalConnectors(props: Omit<PersonalConnectorProps, 'openAuthorization'>) {
   const t = useTranslate()
@@ -53,7 +60,7 @@ export function PersonalConnectors(props: Omit<PersonalConnectorProps, 'openAuth
               scope={scope}
               onScope={setScope}
               {...props}
-              openAuthorization={(url) => window.api.shell.openUrl(url)}
+              openAuthorization={openAuthorization}
             />
           )
         )}

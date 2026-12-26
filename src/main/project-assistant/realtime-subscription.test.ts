@@ -145,6 +145,21 @@ describe('project assistant private notifications', () => {
     expect(seen).toEqual([{ kind: 'ok', value: change(1) }])
   })
 
+  it('keeps authenticated change replay when the gateway rejects the upgrade before joining', async () => {
+    const f = await fixture({
+      rejectUpgrade: true,
+      read: (_after, response) => json(response, { items: [change(1)], hasMore: false })
+    })
+    const seen: Result<ProjectChange>[] = []
+    const result = await f.watch(watchInput(), (event) => seen.push(event))
+    if (result.kind === 'ok') {
+      result.value.unsubscribe()
+    }
+    expect(result.kind).toBe('ok')
+    expect(f.tokens).toEqual([`Bearer ${stored().accessToken}`])
+    expect(seen).toEqual([{ kind: 'ok', value: change(1) }])
+  })
+
   it('does not read project data when a private channel join is denied', async () => {
     const f = await fixture({
       joinError: () => 'Unauthorized: You do not have permissions to read from this Channel topic',

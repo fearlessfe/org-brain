@@ -1,5 +1,6 @@
 import { readBrowserTabLiveRowFields } from '../browser/guest-lifecycle/manager/browser-tab-live-row-fields'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../shared/workspace-layout/layout-owner-switch'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { app, nativeTheme, shell, webContents } from 'electron'
 import { performance } from 'node:perf_hooks'
 import { initializeSharedCodexServerRollout } from '../codex/app-server/shared-servers/codex-shared-server-rollout'
@@ -227,6 +228,6 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
       isPackaged: app.isPackaged
     },
     native: desktopCoreNative(store),
-    registerCleanup: (cleanup) => app.once('will-quit', cleanup)
+    registerCleanup: (cleanup) => getAppEnvironment().onWillQuit(cleanup)
   })
 }

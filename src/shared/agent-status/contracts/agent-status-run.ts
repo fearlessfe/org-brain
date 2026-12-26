@@ -1,7 +1,7 @@
 import {
   isAgentHookSource,
   type AgentHookSource
-} from '../../agent-hook-listener/transport/agent-hook-relay'
+} from '../../agent-hook-listener/transport/agent-hook-source'
 import type { AgentProviderSessionKey } from '../../agent-session/lifecycle/agent-session-resume'
 
 export const AGENT_STATUS_PROVIDER_SESSION_CHAIN_MAX = 256
