@@ -1,5 +1,6 @@
 import { ArrowLeft, BookOpen, Inbox } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
@@ -85,23 +86,24 @@ export function WorkspacePageHeader({ store, state, account }: Props & { account
     if (!enabled || state.workspacePage === 'work') {
       return
     }
-    let serial = 0
+    let serial: symbol | null = null
     const count = async () => {
-      const ticket = ++serial
+      const ticket = Symbol()
+      serial = ticket
       const valid = store.captureWorkspacePage()
       const result = await store.listMyWork({ countOnly: true })
       if (ticket === serial && valid()) {
         store.setWorkCount(result.kind === 'ok' ? result.value.badgeCount : null)
       }
     }
-    const refresh = () => void count()
-    refresh()
-    const timer = setInterval(refresh, 60000)
-    window.addEventListener('focus', refresh)
+    const stop = installWindowVisibilityInterval({
+      run: () => void count(),
+      intervalMs: 60_000,
+      slowWhileUnfocused: true
+    })
     return () => {
-      serial++
-      clearInterval(timer)
-      window.removeEventListener('focus', refresh)
+      serial = null
+      stop()
     }
   }, [store, enabled, state.workspacePage])
   if (state.workspacePage === 'project') {
