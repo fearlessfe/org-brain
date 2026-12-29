@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   EntryIdSchema,
-  PageCursorSchema,
+  FingerprintSchema,
   ProjectIdSchema,
   TimestampSchema,
   VisibleMemoryOperations,
@@ -11,30 +11,19 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import type { Pool } from 'pg'
 import { z } from 'zod'
-import { domainResult, fail, parseCommand } from '../project-domain/domain-error.js'
+import { domainResult, parseCommand } from '../project-domain/domain-error.js'
 import { roomOfPlanVersion } from '../project-domain/plan-roles.js'
+import { encodeScopedCursor, readScopedCursor } from '../project-domain/scoped-cursor.js'
 
 const cursorSchema = z
   .object({
-    scope: z.string(),
+    scope: FingerprintSchema,
     exact: z.boolean(),
     changed: TimestampSchema,
     projectId: ProjectIdSchema,
     entryId: EntryIdSchema
   })
   .strict()
-
-function readCursor(encoded: string, scope: string) {
-  try {
-    const cursor = cursorSchema.parse(
-      JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'))
-    )
-    if (cursor.scope !== scope) return fail('invalid-input')
-    return cursor
-  } catch {
-    return fail('invalid-input')
-  }
-}
 
 // Match visibleContextSources for a personal reader, in the same snapshot as the page limit.
 const searchSql = `
@@ -96,7 +85,7 @@ export function createVisibleMemory(pool: Pool) {
         const scope = createHash('sha256')
           .update(JSON.stringify([identity.issuer, identity.subject, query, projectId, category]))
           .digest('hex')
-        const after = cursor && readCursor(cursor, scope)
+        const after = readScopedCursor(cursor, scope, cursorSchema)
         const { rows } = await pool.query<VisibleMemoryItem & { exact: boolean; changed: string }>(
           searchSql,
           [
@@ -115,17 +104,13 @@ export function createVisibleMemory(pool: Pool) {
         const last = rows[limit - 1]
         const nextCursor =
           rows.length > limit && last
-            ? PageCursorSchema.parse(
-                Buffer.from(
-                  JSON.stringify({
-                    scope,
-                    exact: last.exact,
-                    changed: last.changed,
-                    projectId: last.projectId,
-                    entryId: last.entry.id
-                  })
-                ).toString('base64url')
-              )
+            ? encodeScopedCursor({
+                scope,
+                exact: last.exact,
+                changed: last.changed,
+                projectId: last.projectId,
+                entryId: last.entry.id
+              })
             : null
         return VisibleMemoryOperations.searchVisibleMemory.output.parse({ items, nextCursor })
       })
