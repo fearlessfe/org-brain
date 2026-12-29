@@ -32093,6 +32093,8 @@
     "planSection": "来源章节",
     "acceptedDecision": "你决定采纳的内容",
     "newWorkspace": "新建工作空间",
+    "joinWithInvitation": "通过邀请加入",
+    "noExecutionHostPaired": "请先在下方配对执行主机，再派发此任务。",
     "workspaceName": "工作空间名称",
     "noWorkspaces": "创建工作空间后即可开始对话。",
     "archived": "已归档",
