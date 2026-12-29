@@ -182,7 +182,12 @@ export function WorkspaceContent({
           className="min-h-0 overflow-hidden data-[state=inactive]:hidden"
         >
           <div className="h-full overflow-y-auto scrollbar-sleek">
-            <AssistantContext store={store} state={state} readOnly={readOnly} />
+            <AssistantContext
+              key={state.roomAccessRevision}
+              store={store}
+              state={state}
+              readOnly={readOnly}
+            />
           </div>
         </TabsContent>
         <TabsContent
@@ -191,7 +196,12 @@ export function WorkspaceContent({
           className="min-h-0 overflow-hidden data-[state=inactive]:hidden"
         >
           <div className="h-full overflow-y-auto scrollbar-sleek">
-            <AssistantProposals store={store} state={state} readOnly={readOnly} />
+            <AssistantProposals
+              key={state.roomAccessRevision}
+              store={store}
+              state={state}
+              readOnly={readOnly}
+            />
           </div>
         </TabsContent>
         <TabsContent
@@ -201,6 +211,7 @@ export function WorkspaceContent({
         >
           <div className="h-full overflow-y-auto scrollbar-sleek">
             <AssistantPlans
+              key={state.roomAccessRevision}
               store={store}
               state={state}
               readOnly={readOnly}

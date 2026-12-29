@@ -50,6 +50,8 @@ export type LocalSessionPaneTarget = {
 }
 export type WorkspacePage = 'project' | 'work' | 'memory'
 export type AssistantState = {
+  roomAccessRevision: number
+  workRevision: number
   workspacePage: WorkspacePage
   workCapabilities: Resource<OperationOutput<'getWorkCapabilities'>>
   workCount: number | null
@@ -107,20 +109,15 @@ export type AssistantState = {
   actionError: ApiError | null
   subscriptionError: ApiError | null
 }
-export function projectScopedInitialState() {
+export function emptyRoomEvidence() {
   return {
-    conversationId: null,
-    activeTab: 'chat' as const,
-    conversations: { kind: 'idle' as const },
-    messages: { kind: 'idle' as const },
-    messageHistory: 'latest' as const,
-    planSelection: null,
-    openInspection: null,
-    inspectionDrafts: {},
     context: { kind: 'idle' as const },
     memoryStatus: { kind: 'idle' as const },
     contextHistory: { kind: 'idle' as const },
     proposals: { kind: 'idle' as const },
+    planSelection: null,
+    openInspection: null,
+    inspectionDrafts: {},
     plans: { kind: 'idle' as const },
     planVersions: { kind: 'idle' as const },
     planWork: { kind: 'idle' as const },
@@ -129,6 +126,21 @@ export function projectScopedInitialState() {
     workEvidence: { kind: 'idle' as const },
     reviewMessages: { kind: 'idle' as const },
     contributionHistory: { kind: 'idle' as const },
+    planExecution: { kind: 'idle' as const },
+    planVersion: { kind: 'idle' as const },
+    source: { kind: 'idle' as const },
+    snapshot: { kind: 'idle' as const }
+  }
+}
+
+export function projectScopedInitialState() {
+  return {
+    ...emptyRoomEvidence(),
+    conversationId: null,
+    activeTab: 'chat' as const,
+    conversations: { kind: 'idle' as const },
+    messages: { kind: 'idle' as const },
+    messageHistory: 'latest' as const,
     executionHosts: { kind: 'idle' as const },
     localExecution: {
       enabled: false,
@@ -141,11 +153,7 @@ export function projectScopedInitialState() {
     projectMembers: { kind: 'idle' as const },
     projectInvitations: { kind: 'idle' as const },
     roomMembers: { kind: 'idle' as const },
-    planExecution: { kind: 'idle' as const },
-    planVersion: { kind: 'idle' as const },
     turn: null,
-    source: { kind: 'idle' as const },
-    snapshot: { kind: 'idle' as const },
     pending: null,
     actionError: null,
     subscriptionError: null
@@ -154,6 +162,8 @@ export function projectScopedInitialState() {
 
 export function initialAssistantState(): AssistantState {
   return {
+    roomAccessRevision: 0,
+    workRevision: 0,
     workspacePage: 'project',
     workCapabilities: { kind: 'idle' },
     workCount: null,

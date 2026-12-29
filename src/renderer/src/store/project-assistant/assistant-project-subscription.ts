@@ -55,6 +55,9 @@ export function createProjectSubscription(
           const changes = new Set(pending)
           pending.clear()
           const refreshedThrough = sequence
+          if (changes.has('plan') || changes.has('project') || changes.has('conversation')) {
+            set({ workRevision: get().workRevision + 1 })
+          }
           await Promise.all([
             changes.has('project') && refreshers.loadProjects(),
             changes.has('project') && refreshers.loadExecutionHosts(),
@@ -83,6 +86,7 @@ export function createProjectSubscription(
       if (key) {
         cursors.delete(key)
       }
+      set({ workRevision: get().workRevision + 1 })
       await refreshers.loadProjects()
       if (!current()) {
         return

@@ -1,5 +1,6 @@
 import { openWorkTarget } from '@/store/project-assistant/open-work-target'
 import { PersonalWorkPage } from './PersonalWorkPage'
+import { useWorkspaceStartup, useWorkBadge } from './use-workspace-refresh'
 import { WorkspacePageHeader } from './WorkspaceLinks'
 import { WorkspaceContent } from './WorkspaceContent'
 import { AssistantLocalSessionPane } from './AssistantLocalSessionPane'
@@ -67,6 +68,8 @@ function AssistantViewContent({
 }) {
   const t = useTranslate()
   const state = useAssistantState(store)
+  useWorkspaceStartup(store, state.session)
+  useWorkBadge(store, state)
   useTranslation()
   // Why a media query and not `lg:flex-row`: a later plugin stylesheet redefines `.flex-col` and would win.
   const sideBySide = useMediaQuery('(min-width: 64rem)')
@@ -152,6 +155,7 @@ function AssistantViewContent({
               }
             >
               <PersonalWorkPage
+                key={state.roomAccessRevision}
                 store={store}
                 state={state}
                 active={state.workspacePage === 'work'}
@@ -195,6 +199,7 @@ function AssistantViewContent({
           {state.workCapabilities.kind === 'ready' &&
             state.workCapabilities.value.visibleMemory && (
               <OrganizationMemoryPage
+                key={state.roomAccessRevision}
                 store={store}
                 state={state}
                 active={state.workspacePage === 'memory'}

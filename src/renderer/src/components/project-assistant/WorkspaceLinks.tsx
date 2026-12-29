@@ -1,6 +1,6 @@
 import { ArrowLeft, BookOpen, Inbox } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
-import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
+import type { ReactNode } from 'react'
+import { AssistantError } from './AssistantFeedback'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
@@ -11,6 +11,14 @@ type Props = { store: ProjectAssistantStore; state: AssistantState }
 
 export function WorkspaceLinks({ store, state }: Props) {
   const t = useTranslate()
+  if (state.workCapabilities.kind === 'error' && state.workCapabilities.error.retryable) {
+    return (
+      <AssistantError
+        error={state.workCapabilities.error}
+        retry={() => void store.probeWorkCapabilities()}
+      />
+    )
+  }
   if (state.workCapabilities.kind !== 'ready') {
     return null
   }
@@ -62,50 +70,6 @@ export function WorkspaceLinks({ store, state }: Props) {
 
 export function WorkspacePageHeader({ store, state, account }: Props & { account: ReactNode }) {
   const t = useTranslate()
-  const enabled =
-    state.workCapabilities.kind === 'ready' && state.workCapabilities.value.personalWork
-  useEffect(() => {
-    let untouched = true
-    const cancel = () => {
-      untouched = false
-    }
-    window.addEventListener('pointerdown', cancel, true)
-    window.addEventListener('keydown', cancel, true)
-    const cleanup = () => {
-      cancel()
-      window.removeEventListener('pointerdown', cancel, true)
-      window.removeEventListener('keydown', cancel, true)
-    }
-    void store
-      .probeWorkCapabilities()
-      .then(() => (untouched ? store.restoreWorkspacePage(() => untouched) : undefined))
-      .finally(cleanup)
-    return cleanup
-  }, [store])
-  useEffect(() => {
-    if (!enabled || state.workspacePage === 'work') {
-      return
-    }
-    let serial: symbol | null = null
-    const count = async () => {
-      const ticket = Symbol()
-      serial = ticket
-      const valid = store.captureWorkspacePage()
-      const result = await store.listMyWork({ countOnly: true })
-      if (ticket === serial && valid()) {
-        store.setWorkCount(result.kind === 'ok' ? result.value.badgeCount : null)
-      }
-    }
-    const stop = installWindowVisibilityInterval({
-      run: () => void count(),
-      intervalMs: 60_000,
-      slowWhileUnfocused: true
-    })
-    return () => {
-      serial = null
-      stop()
-    }
-  }, [store, enabled, state.workspacePage])
   if (state.workspacePage === 'project') {
     return null
   }

@@ -7,7 +7,7 @@ import type {
 import { ArrowRight, ClipboardCheck, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
+import { installWorkRefresh } from './use-workspace-refresh'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { WorkspaceFilter } from './WorkspaceFilter'
@@ -100,6 +100,7 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
   const [busy, setBusy] = useState(false)
   const showSpinner = useDelayedBusy(busy)
   const request = useRef<symbol | null>(null)
+  const loadedRevision = useRef<number | null>(null)
   const [visible, setVisible] = useState(false)
   const projects =
     state.projects.kind === 'ready'
@@ -135,6 +136,7 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       return
     }
     const valid = startRequest()
+    loadedRevision.current = store.getState().workRevision
     setExpired(mode === 'expired')
     const append = mode === 'more'
     const items = new Map((append ? page?.items : [])?.map((item) => [item.itemKey, item]))
@@ -144,6 +146,9 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       const result = await store.listMyWork({ projectId: filter, cursor: cursor ?? undefined })
       if (!valid()) {
         return
+      }
+      if (loadedRevision.current !== store.getState().workRevision) {
+        break
       }
       if (result.kind === 'error') {
         if (
@@ -223,16 +228,14 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     if (!enabled) {
       return
     }
-    let initial = true
-    return installWindowVisibilityInterval({
-      intervalMs: 30_000,
-      slowWhileUnfocused: true,
-      run: () => {
-        refresh(initial)
-        initial = false
-      }
-    })
+    return installWorkRefresh(15_000, (initial) => refresh(initial))
   }, [enabled, filter, store])
+
+  useEffect(() => {
+    if (enabled && !busy && loadedRevision.current !== state.workRevision) {
+      refresh(false)
+    }
+  }, [enabled, busy, state.workRevision])
 
   return (
     <>

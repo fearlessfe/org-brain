@@ -82,7 +82,7 @@ export function createAssistantTeamWork(
           action,
           requestId: createBrowserUuid()
         }),
-      () => {}
+      () => set({ workRevision: get().workRevision + 1 })
     )
     if (get().planSelection?.planId === planId) {
       await Promise.all([loadReviews(), loadWork()])

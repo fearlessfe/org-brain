@@ -24,10 +24,17 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
     navigation++
     set({ workspacePage, openInspection: null })
   }
+  const captureWorkspacePage = () => {
+    const current = navigation
+    const { roomAccessRevision } = get()
+    const valid = runtime.capture('session')
+    return () =>
+      valid() && current === navigation && get().roomAccessRevision === roomAccessRevision
+  }
   return {
     showWorkspacePage,
     async restoreWorkspacePage(untouched: () => boolean) {
-      const valid = runtime.capture('session')
+      const valid = captureWorkspacePage()
       const { session, workCapabilities } = get()
       if (
         session.kind !== 'ready' ||
@@ -60,11 +67,7 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
         )
       }
     },
-    captureWorkspacePage() {
-      const current = navigation
-      const valid = runtime.capture('session')
-      return () => valid() && current === navigation
-    },
+    captureWorkspacePage,
     probeWorkCapabilities: () =>
       runtime.read(
         'workCapabilities',
@@ -78,6 +81,10 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
               : workCapabilities.value.visibleMemory)
           set({
             workCapabilities,
+            ...(workCapabilities.kind !== 'loading' &&
+            (workCapabilities.kind !== 'ready' || !workCapabilities.value.personalWork)
+              ? { workCount: null }
+              : {}),
             ...(!available && page !== 'project' && workCapabilities.kind !== 'loading'
               ? { workspacePage: 'project' as const }
               : {})

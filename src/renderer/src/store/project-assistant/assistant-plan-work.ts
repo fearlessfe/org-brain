@@ -69,7 +69,7 @@ export function createAssistantPlanWork(runtime: AssistantRuntime) {
           requestId: createBrowserUuid(),
           action
         }),
-      () => {}
+      () => set({ workRevision: get().workRevision + 1 })
     )
     if (get().planSelection?.planId === version.planId) {
       await loadPlanWork()
