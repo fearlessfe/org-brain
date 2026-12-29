@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/i18n'
 import { createMessageImageCache } from './assistant-image-cache'
 import { createAssistantRoomDrafts } from './assistant-room-drafts'
 import type {
@@ -125,7 +126,14 @@ export function createAssistantRuntime(
       )
       if (removed.size) {
         denyRoomAccess(
-          { code: 'room-access-revoked', message: 'Room access revoked', retryable: false },
+          {
+            code: 'room-access-revoked',
+            message: translate(
+              'projectAssistant.errorRoomAccessRevoked',
+              'Your access to this room was revoked. Ask a workspace owner or maintainer to share it again.'
+            ),
+            retryable: false
+          },
           removed
         )
       }
