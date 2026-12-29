@@ -25,6 +25,7 @@ import {
 } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { escapeRegex } from '../../../../shared/text/regex-escaping'
+import { WorkspaceFilter } from './WorkspaceFilter'
 import { contextCategory } from './AssistantContext'
 import { AssistantEmpty, AssistantResource } from './AssistantFeedback'
 import { useDelayedBusy } from './use-repository-row-actions'
@@ -36,7 +37,8 @@ type Props = {
   onOpen: (item: VisibleMemoryItem, showSource?: boolean) => Promise<'stale' | void>
 }
 
-type SearchState = Pick<VisibleMemoryInput, 'query' | 'category' | 'projectId'> & {
+type SearchState = Pick<VisibleMemoryInput, 'query' | 'category'> & {
+  projectId?: VisibleMemoryItem['projectId']
   cursors: string[]
 }
 
@@ -75,21 +77,16 @@ function MemorySearch({ store, state, active, onOpen }: Props) {
   const scroll = useRef(0)
   const loading = results.kind === 'loading'
   const showLoading = useDelayedBusy(loading)
-  const projects =
-    state.projects.kind === 'ready'
-      ? state.projects.value.items.filter((project) => project.status === 'active')
-      : []
-  const selected = projects.find((project) => project.id === search.projectId)
-
   useEffect(() => {
     if (!active) {
       setResults({ kind: 'idle' })
       return
     }
     const { cursors, ...filters } = search
-    let generation = 0
+    let generation: symbol | null = null
     function refresh() {
-      const request = ++generation
+      const request = Symbol()
+      generation = request
       setResults({ kind: 'loading' })
       void safely(() => store.searchVisibleMemory({ ...filters, cursor: cursors.at(-1) })).then(
         (result) => {
@@ -103,7 +100,7 @@ function MemorySearch({ store, state, active, onOpen }: Props) {
     window.addEventListener('focus', refresh)
     window.addEventListener('online', refresh)
     return () => {
-      generation++
+      generation = null
       window.removeEventListener('focus', refresh)
       window.removeEventListener('online', refresh)
     }
@@ -153,7 +150,6 @@ function MemorySearch({ store, state, active, onOpen }: Props) {
   }
   const label = t('projectAssistant.organizationMemory', 'Organization memory')
   const placeholder = t('projectAssistant.memorySearchHint', 'Search saved project context')
-  const allProjects = t('projectAssistant.memoryAllProjects', 'All projects')
   return (
     <section
       className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col gap-4 px-2 pt-3 sm:px-6"
@@ -185,36 +181,12 @@ function MemorySearch({ store, state, active, onOpen }: Props) {
           maxLength={256}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Select
-          value={search.projectId ?? 'all'}
-          onValueChange={(value) => {
-            if (value === 'more') {
-              void store.loadProjects(true)
-              return
-            }
-            update({ projectId: projects.find((project) => project.id === value)?.id })
-          }}
-        >
-          <SelectTrigger aria-label={allProjects} className="max-w-52">
-            <SelectValue>
-              {selected?.name ??
-                (search.projectId
-                  ? t('projectAssistant.selectWorkspace', 'Select workspace')
-                  : allProjects)}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{allProjects}</SelectItem>
-            {projects.map((project) => (
-              <SelectItem key={project.id} value={project.id}>
-                {project.name}
-              </SelectItem>
-            ))}
-            {state.projects.kind === 'ready' && state.projects.value.nextCursor && (
-              <SelectItem value="more">{t('projectAssistant.loadMore', 'Load more')}</SelectItem>
-            )}
-          </SelectContent>
-        </Select>
+        <WorkspaceFilter
+          store={store}
+          state={state}
+          projectId={search.projectId}
+          onChange={(projectId) => update({ projectId })}
+        />
         <Select
           value={search.category ?? 'all'}
           onValueChange={(value) =>
