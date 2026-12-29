@@ -145,7 +145,11 @@ function AssistantViewContent({
           <WorkspacePageHeader store={store} state={state} account={account} />
           {state.workCapabilities.kind === 'ready' && state.workCapabilities.value.personalWork && (
             <div
-              className={state.workspacePage === 'work' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+              className={
+                state.workspacePage === 'work'
+                  ? 'mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-2 sm:px-6'
+                  : 'hidden'
+              }
             >
               <PersonalWorkPage
                 store={store}
