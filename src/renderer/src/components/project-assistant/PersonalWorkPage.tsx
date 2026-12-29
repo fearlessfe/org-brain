@@ -7,15 +7,10 @@ import type {
 import { ArrowRight, ClipboardCheck, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+import { WorkspaceFilter } from './WorkspaceFilter'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
@@ -228,46 +223,33 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     if (!enabled) {
       return
     }
-    refresh(true)
-    const update = () => refresh(false)
-    const timer = setInterval(update, 30000)
-    window.addEventListener('focus', update)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('focus', update)
-    }
+    let initial = true
+    return installWindowVisibilityInterval({
+      intervalMs: 30_000,
+      slowWhileUnfocused: true,
+      run: () => {
+        refresh(initial)
+        initial = false
+      }
+    })
   }, [enabled, filter, store])
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 border-b border-border py-3">
-        <h2 className="text-base font-semibold">{t('projectAssistant.myWork', 'My work')}</h2>
+        <h2 className="text-lg font-semibold">{t('projectAssistant.myWork', 'My work')}</h2>
         {visible && page && <Badge variant="secondary">{page.total}</Badge>}
         <div className="ml-auto flex min-w-0 items-center gap-2">
-          <Select
-            value={filter ?? 'all'}
+          <WorkspaceFilter
+            store={store}
+            state={state}
             disabled={busy}
-            onValueChange={(value) => {
+            projectId={filter}
+            onChange={(next) => {
               setPage(undefined)
-              setFilter(projects.find((project) => project.id === value)?.id)
+              setFilter(next)
             }}
-          >
-            <SelectTrigger
-              size="sm"
-              className="min-w-0 max-w-60"
-              aria-label={t('projectAssistant.workFilter', 'Filter by workspace')}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('projectAssistant.workAll', 'All workspaces')}</SelectItem>
-              {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
-                  {project.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
           <Button
             variant="ghost"
             size="icon-sm"
