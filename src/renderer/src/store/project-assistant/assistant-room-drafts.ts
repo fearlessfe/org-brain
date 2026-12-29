@@ -1,9 +1,9 @@
 import type { ConversationId, ProjectId } from '@orca-cloud/project-assistant-contract'
 import type { RoomCliAgent } from '../../../../shared/project-assistant-agent-mention'
 import type { AssistantState } from './assistant-state'
+import type { RoomTaskLocation } from './room-task-location'
 
 export type RoomAgentChoice = { agent: RoomCliAgent; hostId: string }
-export type RoomTaskLocation = { hostId: string; value: string }
 export type RoomDraft = {
   text: string
   picked: RoomAgentChoice | null

@@ -90,7 +90,8 @@ export function createAssistantDeliverables(runtime: AssistantRuntime) {
       },
       (deliverable) => {
         uploaded = deliverable
-      }
+      },
+      'evidence'
     )
     if (ok) {
       await loadDeliverables(input.planId)

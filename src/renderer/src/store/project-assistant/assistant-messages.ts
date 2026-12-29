@@ -84,7 +84,7 @@ export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => v
       (messages) => {
         if (
           messages.kind === 'error' &&
-          ['forbidden', 'not-found', 'room-access-revoked'].includes(messages.error.code)
+          (messages.error.code === 'forbidden' || messages.error.code === 'not-found')
         ) {
           runtime.denyRoomAccess(messages.error)
           return

@@ -1,10 +1,13 @@
+import { createMessageImageCache } from './assistant-image-cache'
 import { createAssistantRoomDrafts } from './assistant-room-drafts'
 import type {
   ApiError,
+  ConversationId,
   ProjectAssistantBridge,
   Result
 } from '@orca-cloud/project-assistant-contract'
 import {
+  emptyRoomEvidence,
   initialAssistantState,
   safely,
   type AssistantState,
@@ -12,7 +15,11 @@ import {
   type Session
 } from './assistant-state'
 
-export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
+export function createAssistantRuntime(
+  bridge: ProjectAssistantBridge,
+  refreshEvidence: () => void
+) {
+  const imageCache = createMessageImageCache(bridge)
   let state = initialAssistantState()
   let epoch = 0
   let alive = false
@@ -33,15 +40,16 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     }
     listeners.forEach((listener) => listener())
   }
-  const capture = (scope: 'session' | 'project' | 'conversation' = 'project') => {
+  const capture = (scope: 'session' | 'project' | 'conversation' | 'evidence' = 'project') => {
     const started = epoch
     const projectStarted = projectEpoch
     const conversationStarted = conversationEpoch
-    const { projectId, conversationId } = state
+    const { projectId, conversationId, roomAccessRevision } = state
     return () =>
       alive &&
       started === epoch &&
       (scope === 'session' || (projectId === state.projectId && projectStarted === projectEpoch)) &&
+      (scope !== 'evidence' || roomAccessRevision === state.roomAccessRevision) &&
       (scope !== 'conversation' ||
         (conversationId === state.conversationId && conversationStarted === conversationEpoch))
   }
@@ -54,18 +62,75 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
       close(key)
     }
   }
-  const denyRoomAccess = (error: ApiError) => {
-    const { projectId, conversationId, localExecution } = state
-    conversationEpoch++
-    close('turn')
-    drafts.remove((project, room) => project === projectId && room === conversationId)
+  const cancelRead = (key: string) => {
+    requests.set(key, (requests.get(key) ?? 0) + 1)
+  }
+  const denyRoomAccess = (error: ApiError, removed?: ReadonlySet<ConversationId> | 'recheck') => {
+    const { projectId, conversationId, localExecution, conversations } = state
+    const denied = (room: ConversationId) =>
+      removed === 'recheck' || (removed ? removed.has(room) : room === conversationId)
+    const active = conversationId && denied(conversationId)
+    const evidence = emptyRoomEvidence()
+    // Project-scoped reads may contain evidence from any room, even one that isn't selected.
+    Object.keys(evidence).forEach(cancelRead)
+    cancelRead('roomMembers')
+    if (conversations.kind === 'ready') {
+      cancelRead('conversations')
+    }
+    if (active) {
+      conversationEpoch++
+      close('turn')
+    }
+    imageCache.clear()
+    // Project events omit the room ID. Discard drafts only after confirming which room was lost.
+    if (removed !== 'recheck') {
+      drafts.remove((project, room) => project === projectId && denied(room))
+    }
     set({
-      messages: { kind: 'error', error },
-      turn: null,
-      localDispatches: { kind: 'idle' },
-      localSessionPane: null,
-      localExecution: { ...localExecution, enabled: false }
+      ...evidence,
+      roomAccessRevision: state.roomAccessRevision + 1,
+      workCount: null,
+      roomMembers:
+        state.roomMembers.kind === 'ready' && !denied(state.roomMembers.value.conversationId)
+          ? state.roomMembers
+          : { kind: 'idle' },
+      ...(conversations.kind === 'ready' && {
+        conversations: {
+          kind: 'ready',
+          value: {
+            ...conversations.value,
+            items: conversations.value.items.filter((room) => !denied(room.id))
+          }
+        }
+      }),
+      ...(active && {
+        messages: { kind: 'error', error },
+        turn: null,
+        localDispatches: { kind: 'idle' },
+        localSessionPane: null,
+        localExecution: { ...localExecution, enabled: false }
+      })
     })
+    refreshEvidence()
+  }
+  const reconcileRoomAccess = (rooms: AssistantState['conversations']) => {
+    if (rooms.kind !== 'ready' || rooms.value.nextCursor) {
+      return
+    }
+    const { conversations, projectId } = state
+    const visible = new Set(rooms.value.items.map((item) => item.id))
+    if (conversations.kind === 'ready') {
+      const removed = new Set(
+        conversations.value.items.map((item) => item.id).filter((id) => !visible.has(id))
+      )
+      if (removed.size) {
+        denyRoomAccess(
+          { code: 'room-access-revoked', message: 'Room access revoked', retryable: false },
+          removed
+        )
+      }
+    }
+    drafts.remove((project, room) => project === projectId && !visible.has(room))
   }
   const leaveUnavailableProject = (error: ApiError) => {
     const { projectId, projects, session } = state
@@ -74,11 +139,14 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     close('project')
     close('turn')
     drafts.remove((id) => id === projectId)
-    requests.set('projects', (requests.get('projects') ?? 0) + 1)
+    imageCache.clear()
+    cancelRead('projects')
     set({
       ...initialAssistantState(),
       session,
       workCapabilities: state.workCapabilities,
+      workRevision: state.workRevision,
+      roomAccessRevision: state.roomAccessRevision + 1,
       projects:
         projects.kind === 'ready'
           ? {
@@ -96,13 +164,13 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     bridge,
     drafts,
     denyRoomAccess,
+    reconcileRoomAccess,
+    getMessageImage: imageCache.get,
     get,
     set,
     capture,
     close,
-    cancelRead(key: string) {
-      requests.set(key, (requests.get(key) ?? 0) + 1)
-    },
+    cancelRead,
     invalidate(scope: 'project' | 'conversation') {
       if (scope === 'project') {
         projectEpoch++
@@ -135,6 +203,7 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
       close('turn')
       requests.clear()
       state = { ...initialAssistantState(), session: { kind: 'ready', value: session } }
+      imageCache.clear()
       drafts.remove(() => true)
       listeners.forEach((listener) => listener())
     },
@@ -168,26 +237,26 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
         leaveUnavailableProject(result.error)
         return
       }
+      if (
+        result.kind === 'error' &&
+        result.error.code === 'room-access-revoked' &&
+        scope === 'conversation'
+      ) {
+        denyRoomAccess(result.error)
+        return
+      }
       commit(result.kind === 'ok' ? { kind: 'ready', value: result.value } : result)
-      const { projects, projectId, conversations } = state
+      const { projects } = state
       if (key === 'projects' && projects.kind === 'ready' && !projects.value.nextCursor) {
         const visible = new Set(projects.value.items.map((item) => item.id))
         drafts.remove((id) => !visible.has(id))
-      }
-      if (
-        key === 'conversations' &&
-        conversations.kind === 'ready' &&
-        !conversations.value.nextCursor
-      ) {
-        const visible = new Set(conversations.value.items.map((item) => item.id))
-        drafts.remove((project, room) => project === projectId && !visible.has(room))
       }
     },
     async mutate<T>(
       key: string,
       request: () => Promise<Result<T>>,
       commit: (value: T) => void,
-      scope: 'session' | 'project' | 'conversation' = 'project'
+      scope: 'session' | 'project' | 'conversation' | 'evidence' = 'project'
     ): Promise<boolean> {
       if (state.pending !== null) {
         return false
