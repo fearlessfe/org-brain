@@ -201,7 +201,7 @@ export function createAssistantTurns(
           Boolean(cli?.success),
           get()
         )
-        return bridge.submitTurn({
+        const result = await bridge.submitTurn({
           conversationId: input.conversationId,
           requestId: input.requestId,
           text: input.text,
@@ -216,6 +216,11 @@ export function createAssistantTurns(
             ? { userInteractions: 1 }
             : {})
         })
+        // The user may have left the room before the server acknowledged this send.
+        if (result.kind === 'ok') {
+          runtime.drafts.accepted(state, input.requestId)
+        }
+        return result
       },
       (turn) => {
         const watching = get().turn
@@ -236,9 +241,7 @@ export function createAssistantTurns(
     await runtime.mutate(
       'reconnect',
       () => bridge.getTurn({ turnId: current.turn.id }),
-      (turn) => {
-        void watchTurn(turn, true)
-      },
+      (turn) => void watchTurn(turn, true),
       'conversation'
     )
   }
@@ -285,9 +288,7 @@ export function createAssistantTurns(
     return runtime.mutate(
       kind,
       () => (kind === 'cancel' ? bridge.cancelTurn(input) : bridge.retryTurn(input)),
-      (turn) => {
-        void watchTurn(turn, kind === 'cancel')
-      },
+      (turn) => void watchTurn(turn, kind === 'cancel'),
       'conversation'
     )
   }

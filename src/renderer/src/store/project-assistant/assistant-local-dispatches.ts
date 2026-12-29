@@ -21,7 +21,11 @@ export function resolveRoomIntent(
       ...request,
       version: 2,
       hostId: target.hostId,
-      ...(target.value === 'folder' ? { projectWorkspace: true } : { repositoryId: target.value })
+      ...(target.value === 'folder'
+        ? { projectWorkspace: true }
+        : target.value === 'temporary'
+          ? { temporaryWorkspace: true }
+          : { repositoryId: target.value })
     })
   }
   const withoutRepository =

@@ -232,15 +232,20 @@ export function AssistantChat({
           {canManageRepositories && (
             <ConversationRepositoryCandidatesBar store={store} state={state} />
           )}
-          <AssistantComposer
-            key={state.conversationId}
-            store={store}
-            state={state}
-            readOnly={readOnly}
-            sharedRoom={room !== undefined && !workspaceAgent}
-            mode={mode}
-            setMode={setMode}
-          />
+          {state.messages.kind !== 'error' &&
+            (room ||
+              state.conversations.kind !== 'ready' ||
+              state.conversations.value.nextCursor) && (
+              <AssistantComposer
+                key={state.messages.kind === 'ready' ? state.conversationId : 'loading'}
+                store={store}
+                state={state}
+                readOnly={readOnly || state.messages.kind !== 'ready'}
+                sharedRoom={room !== undefined && !workspaceAgent}
+                mode={mode}
+                setMode={setMode}
+              />
+            )}
         </>
       )}
     </section>

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTranslate } from '@/i18n/use-translate'
+import { runGuardedAction } from './use-repository-row-actions'
 
 type Props = Omit<DesktopRepositoriesParams, 'action'> & {
   sync: LocalSyncBridge
@@ -51,28 +52,28 @@ export function LinkGitRepository({ sync, revision, disabled, onSaved, ...reques
     }
     setBusy(true)
     setError('')
-    try {
-      if (!action) {
-        const path = await window.api.repos.pickFolder()
-        if (!path) {
-          return
+    await runGuardedAction(
+      async () => {
+        if (!action) {
+          const path = await window.api.repos.pickFolder()
+          if (!path) {
+            return
+          }
+          action = { kind: 'inspect', path }
         }
-        action = { kind: 'inspect', path }
-      }
-      const result = await sync.manageRepositories({ ...request, action })
-      if (result.kind === 'error') {
-        setError(problems[result.code])
-      } else if (result.kind === 'preview') {
-        setPreview({ selection: result.selection, revision })
-      } else if (result.kind === 'saved') {
-        reset()
-        onSaved()
-      }
-    } catch {
-      setError(problems.access)
-    } finally {
-      setBusy(false)
-    }
+        const result = await sync.manageRepositories({ ...request, action })
+        if (result.kind === 'error') {
+          setError(problems[result.code])
+        } else if (result.kind === 'preview') {
+          setPreview({ selection: result.selection, revision })
+        } else if (result.kind === 'saved') {
+          reset()
+          onSaved()
+        }
+      },
+      () => setError(problems.access),
+      () => setBusy(false)
+    )
   }
   const open = remote || !!preview
   const selection = preview?.selection

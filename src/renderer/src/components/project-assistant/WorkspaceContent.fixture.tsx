@@ -11,7 +11,9 @@ import {
   createAssistantFixture,
   ok,
   project,
-  subject
+  subject,
+  turn,
+  message
 } from '../../store/project-assistant/assistant.test-fixture'
 import { ProjectAssistantView } from './ProjectAssistantView'
 
@@ -129,13 +131,15 @@ function buildAgentBridge() {
           hosts: [
             {
               id: 'a0000000-0000-4000-8000-000000000010',
-              label: 'Orca Desktop (fixture-mini)',
+              label: 'Mac mini',
               lastSeen: '2026-12-13T00:00:00Z',
               capabilities: {
                 agents: ['codex', 'claude', 'kimi'],
                 checkedAt: '2026-12-13T00:00:00Z',
                 hostKind: 'desktop',
                 dispatchProtocolV2: true,
+                projectWorkspace: true,
+                temporaryWorkspaceAgents: ['codex', 'claude'],
                 readyRepositoryIds: ['a0000000-0000-4000-8000-000000000001']
               }
             }
@@ -166,5 +170,85 @@ export const agentMention = defineFixture({
     textarea.setSelectionRange(1, 1)
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
     await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+})
+
+function AgentWorkspace() {
+  const bridge = buildAgentBridge()
+  const reply =
+    '接口在 **orca-core** 中，使用游标分页。建议先检查最后一页是否还会返回 `nextCursor`，再排查前端重复请求。'
+  const answer = MessageSchema.parse({
+    ...message,
+    id: '50000000-0000-4000-8000-000000000002',
+    author: { kind: 'assistant', assistantId: 'cloud-agent' },
+    text: reply,
+    parts: [
+      { kind: 'tool', id: 'search', name: 'memory_search', category: 'tool', state: 'completed' },
+      { kind: 'tool', id: 'read', name: 'read_file', category: 'tool', state: 'completed' },
+      { kind: 'text', id: 'message', text: reply }
+    ],
+    sequence: 2
+  })
+  return (
+    <div className="h-[600px] w-full border border-border">
+      <ProjectAssistantView
+        bridge={{
+          ...bridge,
+          listMessages: async () =>
+            ok({
+              items: [{ ...message, text: '列表滚动到底后会重复加载，先从哪个仓库查起？' }, answer],
+              nextCursor: null
+            }),
+          getTurn: async () =>
+            ok({
+              ...turn,
+              attempt: {
+                ...turn.attempt,
+                state: { kind: 'completed' as const, messageId: answer.id }
+              }
+            })
+        }}
+      />
+    </div>
+  )
+}
+
+async function openPicker(frame: HTMLElement) {
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const picker = frame.querySelector<HTMLButtonElement>('[data-room-agent-picker]')
+  if (!picker) {
+    throw new Error('Agent picker missing')
+  }
+  picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 250))
+}
+
+export const agentPicker = defineFixture({
+  width: 1180,
+  render: () => <AgentWorkspace />,
+  interact: openPicker
+})
+
+export const agentTask = defineFixture({
+  width: 1180,
+  render: () => <AgentWorkspace />,
+  interact: async (frame) => {
+    await openPicker(frame)
+    const codex = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((row) =>
+      row.textContent?.includes('Codex')
+    )
+    if (!codex) {
+      throw new Error('Codex missing')
+    }
+    codex.click()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const textarea = frame.querySelector<HTMLTextAreaElement>('textarea[role=combobox]')
+    if (textarea) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        textarea,
+        '检查分页接口，修复最后一页重复加载的问题。'
+      )
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    }
   }
 })

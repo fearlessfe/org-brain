@@ -15,7 +15,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { useTranslate } from '@/i18n/use-translate'
-import { useDelayedBusy } from './use-repository-row-actions'
+import { runGuardedAction, useDelayedBusy } from './use-repository-row-actions'
 
 type Props = Omit<ProjectFolderRequest, 'change'> & { readOnly: boolean }
 
@@ -71,16 +71,16 @@ export function ProjectFolderSettings({
     }
     setError(false)
     setBusy(true)
-    try {
-      const path = await window.api.repos.pickFolder()
-      if (path && (path !== folder.path || !folder.available)) {
-        setChange({ path, expectedPath: folder.path })
-      }
-    } catch {
-      setError(true)
-    } finally {
-      setBusy(false)
-    }
+    await runGuardedAction(
+      async () => {
+        const path = await window.api.repos.pickFolder()
+        if (path && (path !== folder.path || !folder.available)) {
+          setChange({ path, expectedPath: folder.path })
+        }
+      },
+      () => setError(true),
+      () => setBusy(false)
+    )
   }
   async function save() {
     if (!change || busy) {
@@ -88,14 +88,14 @@ export function ProjectFolderSettings({
     }
     setBusy(true)
     setError(false)
-    try {
-      setFolder(await request(change))
-      setChange(undefined)
-    } catch {
-      setError(true)
-    } finally {
-      setBusy(false)
-    }
+    await runGuardedAction(
+      async () => {
+        setFolder(await request(change))
+        setChange(undefined)
+      },
+      () => setError(true),
+      () => setBusy(false)
+    )
   }
   const restore = t('projectAssistant.folderRestore', 'Restore default folder')
   const title = t('projectAssistant.folderTitle', 'Project folder')

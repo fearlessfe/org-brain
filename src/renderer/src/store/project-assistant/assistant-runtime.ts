@@ -1,3 +1,4 @@
+import { createAssistantRoomDrafts } from './assistant-room-drafts'
 import type {
   ApiError,
   ProjectAssistantBridge,
@@ -22,8 +23,14 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
   const requests = new Map<string, number>()
   const subscriptions = new Map<string, () => void>()
   const get = () => state
+  const drafts = createAssistantRoomDrafts(get)
   const set = (patch: Partial<AssistantState>) => {
+    const changedRoom =
+      patch.conversationId !== undefined && patch.conversationId !== state.conversationId
     state = { ...state, ...patch }
+    if (changedRoom && state.localExecution.enabled) {
+      state.localExecution = { ...state.localExecution, enabled: false }
+    }
     listeners.forEach((listener) => listener())
   }
   const capture = (scope: 'session' | 'project' | 'conversation' = 'project') => {
@@ -47,12 +54,26 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
       close(key)
     }
   }
+  const denyRoomAccess = (error: ApiError) => {
+    const { projectId, conversationId, localExecution } = state
+    conversationEpoch++
+    close('turn')
+    drafts.remove((project, room) => project === projectId && room === conversationId)
+    set({
+      messages: { kind: 'error', error },
+      turn: null,
+      localDispatches: { kind: 'idle' },
+      localSessionPane: null,
+      localExecution: { ...localExecution, enabled: false }
+    })
+  }
   const leaveUnavailableProject = (error: ApiError) => {
     const { projectId, projects, session } = state
     projectEpoch++
     conversationEpoch++
     close('project')
     close('turn')
+    drafts.remove((id) => id === projectId)
     requests.set('projects', (requests.get('projects') ?? 0) + 1)
     set({
       ...initialAssistantState(),
@@ -73,6 +94,8 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
   }
   return {
     bridge,
+    drafts,
+    denyRoomAccess,
     get,
     set,
     capture,
@@ -112,6 +135,7 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
       close('turn')
       requests.clear()
       state = { ...initialAssistantState(), session: { kind: 'ready', value: session } }
+      drafts.remove(() => true)
       listeners.forEach((listener) => listener())
     },
     retain(key: string, unsubscribe: () => void) {
@@ -145,6 +169,19 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
         return
       }
       commit(result.kind === 'ok' ? { kind: 'ready', value: result.value } : result)
+      const { projects, projectId, conversations } = state
+      if (key === 'projects' && projects.kind === 'ready' && !projects.value.nextCursor) {
+        const visible = new Set(projects.value.items.map((item) => item.id))
+        drafts.remove((id) => !visible.has(id))
+      }
+      if (
+        key === 'conversations' &&
+        conversations.kind === 'ready' &&
+        !conversations.value.nextCursor
+      ) {
+        const visible = new Set(conversations.value.items.map((item) => item.id))
+        drafts.remove((project, room) => project === projectId && !visible.has(room))
+      }
     },
     async mutate<T>(
       key: string,
@@ -166,6 +203,10 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
         return false
       }
       if (result.kind === 'error') {
+        if (scope === 'conversation' && result.error.code === 'room-access-revoked') {
+          denyRoomAccess(result.error)
+          return false
+        }
         set({ actionError: result.error })
         return false
       }

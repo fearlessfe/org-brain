@@ -82,6 +82,13 @@ export function createMessageReader(runtime: AssistantRuntime, onLoaded: () => v
         return { kind: 'ok', value: mergePages(page, result.value, more, history) }
       },
       (messages) => {
+        if (
+          messages.kind === 'error' &&
+          ['forbidden', 'not-found', 'room-access-revoked'].includes(messages.error.code)
+        ) {
+          runtime.denyRoomAccess(messages.error)
+          return
+        }
         if (messages.kind === 'error' && page) {
           set({ actionError: messages.error })
           return
