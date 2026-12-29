@@ -6,6 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { executionAgentNames } from './PlanDispatchDialog'
 import { useTranslate } from '@/i18n/use-translate'
 import { selectEligibleV2Host } from '@/store/project-assistant/assistant-local-dispatches'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
@@ -25,10 +26,10 @@ export function AssistantLocalExecutionBar({
   const v2ReadyCount = v2HostSelection.selectedHost?.capabilities?.readyRepositoryIds?.length ?? 0
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-1 text-xs text-muted-foreground">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 px-1 text-xs break-words text-muted-foreground">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="secondary-pill" size="pill" disabled={busy}>
+          <Button type="button" variant="ghost-muted" size="xs" disabled={busy}>
             <Laptop className="size-3.5 shrink-0" />
             <span>
               {!state.localExecution.enabled
@@ -70,7 +71,10 @@ export function AssistantLocalExecutionBar({
               <Button type="button" variant="ghost" size="xs" disabled={busy}>
                 <span>
                   {t('projectAssistant.localExecAgentLabel', 'Agent: {{agent}}', {
-                    agent: state.localExecution.preferredAgent
+                    agent:
+                      state.localExecution.preferredAgent === 'auto'
+                        ? t('projectAssistant.localExecAgentAuto', 'Auto')
+                        : executionAgentNames[state.localExecution.preferredAgent]
                   })}
                 </span>
                 <ChevronDown className="size-3 shrink-0" />
@@ -85,7 +89,9 @@ export function AssistantLocalExecutionBar({
                   key={agent}
                   onSelect={() => store.setLocalExecution({ preferredAgent: agent })}
                 >
-                  {agent === 'auto' ? t('projectAssistant.localExecAgentAuto', 'Auto') : agent}
+                  {agent === 'auto'
+                    ? t('projectAssistant.localExecAgentAuto', 'Auto')
+                    : executionAgentNames[agent]}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>

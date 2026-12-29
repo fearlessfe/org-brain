@@ -63,11 +63,11 @@ export function indexRepositoryBindings(syncState: ProjectLocalSyncState | null)
   return { byRepoId, byCloneKey }
 }
 
-async function runGuardedAction(
+export async function runGuardedAction(
   action: () => Promise<void>,
-  isAlive: () => boolean,
   onError: (message: string) => void,
-  onSettled: () => void
+  onSettled: () => void,
+  isAlive: () => boolean = () => true
 ): Promise<void> {
   try {
     await action()
@@ -168,14 +168,14 @@ export function useRepositoryRowActions({
     setError('')
     return runGuardedAction(
       action,
-      () => alive.current,
       setError,
       () => {
         inFlight.current = false
         if (alive.current) {
           setPending(false)
         }
-      }
+      },
+      () => alive.current
     )
   }
 

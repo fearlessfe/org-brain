@@ -1,8 +1,10 @@
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import { ArrowUp, ImagePlus, Plus, Square } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUp, Square } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import {
   MAX_MESSAGE_IMAGES,
+  parseRoomCliRequest,
+  RoomCliStagesSchema,
   suggestRoomCliRequest,
   supportsLocalDispatch,
   supportsRoomCli,
@@ -10,18 +12,13 @@ import {
   type TurnMode
 } from '@orca-cloud/project-assistant-contract'
 import { AssistantComposerTextarea } from './AssistantComposerTextarea'
+import { RoomAgentPicker, roomAgentName } from './RoomAgentPicker'
 import { useRoomTargetChoice } from './RoomTargetChoice'
 import { AssistantLocalExecutionBar } from './AssistantLocalExecutionBar'
-import { startsWithRoomCliDirective } from '../../../../shared/project-assistant-agent-mention'
+import { AssistantComposerActions } from './AssistantComposerActions'
 import { pastedImageFiles } from './assistant-image-preparation'
 import { AssistantDraftImages, useAssistantDraftImages } from './AssistantMessageImages'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem
-} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { Input } from '@/components/ui/input'
@@ -47,7 +44,17 @@ export function AssistantComposer({
 }) {
   const t = useTranslate()
   const id = useId()
-  const [text, setText] = useState('')
+  const { drafts } = store
+  const { text, picked, target, retry } = useSyncExternalStore(drafts.subscribe, () =>
+    drafts.read(state)
+  )
+  const setText = (next: string | ((previous: string) => string)) => {
+    const value = typeof next === 'function' ? next(text) : next
+    const nextTask = !picked && target ? parseRoomCliRequest(value) : null
+    const resetTarget =
+      !picked && target && (!nextTask || nextTask.host !== parseRoomCliRequest(text)?.host)
+    drafts.edit(state, { text: value, ...(resetTarget && { target: undefined }) })
+  }
   const fileInputRef = useRef<HTMLInputElement>(null)
   const draftImages = useAssistantDraftImages(readOnly)
   const { images, attaching } = draftImages
@@ -55,7 +62,22 @@ export function AssistantComposer({
   useLayoutEffect(() => {
     currentMode.current = mode
   }, [mode])
-  const request = useRef<{ fingerprint: string; requestId: string } | null>(null)
+  const { projectId, conversationId } = state
+  useLayoutEffect(() => {
+    if (mode.kind !== 'chat' && (picked || target)) {
+      drafts.edit(state, { picked: null, target: undefined })
+    }
+  }, [drafts, mode.kind, state, picked, target])
+  useLayoutEffect(
+    () => () => {
+      // Plan requests must never reopen in a regular chat.
+      if (currentMode.current.kind !== 'chat') {
+        drafts.remove((project, room) => project === projectId && room === conversationId)
+      }
+    },
+    [drafts, projectId, conversationId]
+  )
+  const request = useRef<{ fingerprint: string; requestId: string } | null>(retry ?? null)
   const currentPlan =
     mode.kind === 'revise-plan' && state.plans.kind === 'ready'
       ? state.plans.value.items.find((plan) => plan.id === mode.planId)
@@ -95,23 +117,30 @@ export function AssistantComposer({
     state.session.kind === 'ready' &&
     state.session.value.kind === 'signed-in' &&
     state.selectedProject?.status === 'active'
-  const roomTarget = useRoomTargetChoice(state, store, canRunCli ? text : '', busy)
-  const suggestion = canRunCli ? suggestRoomCliRequest(text) : null
+  const messageText = picked && mode.kind === 'chat' ? `@${picked.agent} ${text}` : text
+  const cli = canRunCli ? parseRoomCliRequest(messageText) : null
+  const roomTarget = useRoomTargetChoice(state, store, cli, sendBusy, target, picked?.hostId)
+  const suggestion = canRunCli && !picked ? suggestRoomCliRequest(text) : null
+  const invalidTask = Boolean(
+    (picked && !cli) || (cli && !RoomCliStagesSchema.safeParse(cli.stages).success)
+  )
+  const attachDisabled = Boolean(cli || picked || attaching || images.length >= MAX_MESSAGE_IMAGES)
   const { agents, findingAgents, refreshMentionAgents } = useAgentMentions(store, state, canRunCli)
-  const submit = async (message = text) => {
-    const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
-    if (
-      sendBusy ||
-      roomTarget.required ||
-      attaching ||
-      readOnly ||
-      staleRevision ||
-      (!message.trim() && attached.length === 0) ||
-      !state.conversationId ||
-      (mode.kind === 'new-plan' && !mode.title.trim())
-    ) {
+  const sendDisabled =
+    sendBusy ||
+    roomTarget.required ||
+    invalidTask ||
+    attaching ||
+    readOnly ||
+    staleRevision ||
+    (!text.trim() && images.length === 0) ||
+    !state.conversationId ||
+    (mode.kind === 'new-plan' && !mode.title.trim())
+  const submit = async (message = messageText) => {
+    if (sendDisabled || !state.conversationId || store.getState() !== state) {
       return
     }
+    const attached = images.map(({ mediaType, data }) => ({ mediaType, data }))
     const fingerprint = JSON.stringify({
       text: message,
       images: attached,
@@ -123,6 +152,11 @@ export function AssistantComposer({
     if (request.current?.fingerprint !== fingerprint) {
       request.current = { fingerprint, requestId: createBrowserUuid() }
     }
+    drafts.edit(state, {
+      retry: attached.length
+        ? { requestId: request.current.requestId, fingerprint: '' }
+        : request.current
+    })
     if (
       await store.submit(
         {
@@ -135,8 +169,6 @@ export function AssistantComposer({
         roomTarget.target
       )
     ) {
-      setText((current) => (current === text ? '' : current))
-      roomTarget.clear()
       draftImages.clear()
       request.current = null
       if (mode.kind !== 'chat' && currentMode.current === mode) {
@@ -202,7 +234,6 @@ export function AssistantComposer({
           )}
         </p>
       )}
-      {roomTarget.choice}
       {suggestion && (
         <SecuritySurface>
           <div className="flex items-center gap-2">
@@ -230,14 +261,25 @@ export function AssistantComposer({
           </div>
         </SecuritySurface>
       )}
+      {invalidTask && text.trim() && cli?.stages.at(-1)?.instruction !== '' && (
+        <p role="alert" className="text-xs text-destructive">
+          {cli
+            ? t(
+                'projectAssistant.taskInvalid',
+                'Use up to 8 steps with 1–12,000 characters per instruction.'
+              )
+            : t(
+                'projectAssistant.taskAgentUnavailable',
+                'Agent unavailable. Choose another agent or refresh.'
+              )}
+        </p>
+      )}
       {draftImages.error && (
         <p role="alert" className="text-xs text-destructive">
           {draftImages.error}
         </p>
       )}
-      {canUseLocalDispatch && (
-        <AssistantLocalExecutionBar store={store} state={state} busy={busy} />
-      )}
+
       <AssistantDraftImages images={images} disabled={sendBusy} onRemove={draftImages.remove} />
       <input
         ref={fileInputRef}
@@ -251,76 +293,21 @@ export function AssistantComposer({
           void draftImages.addFiles(files)
         }}
       />
-      <div className="relative flex items-end gap-2 rounded-3xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-round"
-                  aria-label={t('projectAssistant.messageActions', 'Message actions')}
-                  disabled={busy || readOnly}
-                >
-                  <Plus />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>
-              {t('projectAssistant.messageActions', 'Message actions')}
-            </TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="start" side="top">
-            <DropdownMenuItem
-              disabled={attaching || images.length >= MAX_MESSAGE_IMAGES}
-              onSelect={() => fileInputRef.current?.click()}
-            >
-              {t('projectAssistant.attachImage', 'Attach image')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setMode({ kind: 'new-plan', title: '' })}>
-              {t('projectAssistant.generatePlan', 'Generate a plan')}
-            </DropdownMenuItem>
-            {canRunCli &&
-              agents.map((agent) => (
-                <DropdownMenuItem
-                  key={agent}
-                  onSelect={() =>
-                    setText((current) =>
-                      startsWithRoomCliDirective(current.trimStart())
-                        ? `${current}\n@${agent} `
-                        : `@${agent} ${current}`
-                    )
-                  }
-                >
-                  @{agent}
-                </DropdownMenuItem>
-              ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-round"
-              aria-label={t('projectAssistant.attachImage', 'Attach image')}
-              disabled={readOnly || sendBusy || attaching || images.length >= MAX_MESSAGE_IMAGES}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <ImagePlus />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('projectAssistant.attachImage', 'Attach image')}</TooltipContent>
-        </Tooltip>
+      <div className="relative rounded-xl border border-border bg-background p-2 shadow-xs focus-within:ring-2 focus-within:ring-ring">
         <AssistantComposerTextarea
           id={id}
           value={text}
           onChange={setText}
           disabled={readOnly}
           required={images.length === 0}
-          placeholder={t('projectAssistant.sendMessage', 'Send a message')}
-          mentionEnabled={canRunCli}
+          placeholder={
+            picked
+              ? t('projectAssistant.agentTaskPrompt', 'Describe a task for {{agent}}', {
+                  agent: roomAgentName(picked.agent)
+                })
+              : t('projectAssistant.sendMessage', 'Send a message')
+          }
+          mentionEnabled={canRunCli && !picked}
           onMentionOpen={refreshMentionAgents}
           findingAgents={findingAgents}
           agents={agents}
@@ -328,50 +315,82 @@ export function AssistantComposer({
             const pasted = pastedImageFiles(event.clipboardData?.items)
             if (pasted.length > 0) {
               event.preventDefault()
-              void draftImages.addFiles(pasted)
+              if (!attachDisabled) {
+                void draftImages.addFiles(pasted)
+              }
             }
           }}
           onEnter={() => void submit()}
         />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            {showStop ? (
-              <Button
-                type="button"
-                variant="conversation"
-                size="icon-round"
-                aria-label={t('projectAssistant.stop', 'Stop')}
-                disabled={state.pending !== null}
-                onClick={() => {
-                  void store.cancel()
+        <div className="flex items-end gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            <AssistantComposerActions
+              disabled={busy || readOnly}
+              attachDisabled={attachDisabled}
+              sendBusy={readOnly || sendBusy}
+              attach={() => fileInputRef.current?.click()}
+              plan={() => setMode({ kind: 'new-plan', title: '' })}
+              agents={picked ? [] : agents}
+              setText={setText}
+            />
+            {(picked || (canRunCli && !cli)) && (
+              <RoomAgentPicker
+                state={state}
+                value={picked}
+                disabled={sendBusy || readOnly || attaching}
+                onChange={(choice) => {
+                  drafts.edit(state, {
+                    picked: choice,
+                    target: picked?.hostId === choice?.hostId ? target : undefined
+                  })
                 }}
-              >
-                <Square />
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                variant="conversation"
-                size="icon-round"
-                aria-label={t('projectAssistant.send', 'Send')}
-                disabled={
-                  sendBusy ||
-                  roomTarget.required ||
-                  attaching ||
-                  readOnly ||
-                  staleRevision ||
-                  (!text.trim() && images.length === 0) ||
-                  (mode.kind === 'new-plan' && !mode.title.trim())
-                }
-              >
-                <ArrowUp />
-              </Button>
+                refresh={refreshMentionAgents}
+                finding={findingAgents}
+                inputId={id}
+              />
             )}
-          </TooltipTrigger>
-          <TooltipContent>
-            {showStop ? t('projectAssistant.stop', 'Stop') : t('projectAssistant.send', 'Send')}
-          </TooltipContent>
-        </Tooltip>
+            {cli && (!picked || cli.stages.length > 1) && (
+              <span className="max-w-full truncate px-2 text-xs font-medium">
+                {cli.stages.map(({ agent }) => roomAgentName(agent)).join(' → ')}
+              </span>
+            )}
+            {roomTarget.choice}
+            {canUseLocalDispatch && !cli && !picked && (
+              <AssistantLocalExecutionBar store={store} state={state} busy={busy} />
+            )}
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              {showStop ? (
+                <Button
+                  type="button"
+                  variant="conversation"
+                  size="icon-round"
+                  aria-label={t('projectAssistant.stop', 'Stop')}
+                  disabled={state.pending !== null}
+                  onClick={() => {
+                    void store.cancel()
+                  }}
+                >
+                  <Square />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="conversation"
+                  size="icon-round"
+                  aria-label={t('projectAssistant.send', 'Send')}
+                  disabled={sendDisabled}
+                >
+                  <ArrowUp />
+                </Button>
+              )}
+            </TooltipTrigger>
+            <TooltipContent>
+              {showStop ? t('projectAssistant.stop', 'Stop') : t('projectAssistant.send', 'Send')}
+            </TooltipContent>
+          </Tooltip>
+        </div>
       </div>
     </form>
   )

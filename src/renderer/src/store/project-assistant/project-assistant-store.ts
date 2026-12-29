@@ -136,6 +136,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
   }
   return {
     getState: get,
+    drafts: runtime.drafts,
     subscribe: runtime.subscribe,
     start,
     dispose: runtime.dispose,
@@ -152,8 +153,7 @@ export function createProjectAssistantStore(bridge: ProjectAssistantBridge) {
         void catalog.loadProjects()
       }
     },
-    setOpenInspection: (openInspection: AssistantState['openInspection']) =>
-      set({ openInspection }),
+    setOpenInspection: (value: AssistantState['openInspection']) => set({ openInspection: value }),
     openLocalSessionPane: (localSessionPane: NonNullable<AssistantState['localSessionPane']>) =>
       set({ localSessionPane }),
     closeLocalSessionPane: () => set({ localSessionPane: null }),
