@@ -30,6 +30,7 @@ import { createProjectDomain } from './project-domain/project-domain.js'
 import { assertProjectCanArchive } from './generation/turn-commands.js'
 import { createGenerationDomain } from './generation/generation-domain.js'
 import { createGenerationWorker } from './generation/generation-worker.js'
+import { createVisibleMemory } from './visible-memory/index.js'
 import { createContextDomain } from './project-context/context-domain.js'
 import { applyContextPatch } from './project-context/context-versions.js'
 import {
@@ -317,6 +318,7 @@ export function createProjectAssistantBackend(options: {
     verifier,
     context,
     turns,
+    visibleMemory: createVisibleMemory(pool),
     plans: {
       ...createPlanDomain({ pool }),
       ...createPlanWorkDomain(pool),

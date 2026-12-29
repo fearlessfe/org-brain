@@ -16,7 +16,11 @@ export const VisibleMemoryOperations = {
   searchVisibleMemory: {
     input: z
       .object({
-        query: z.string().trim().max(256).refine((value) => !value.includes('\0')),
+        query: z
+          .string()
+          .trim()
+          .max(256)
+          .refine((value) => !value.includes('\0')),
         projectId: ProjectIdSchema.optional(),
         category: ContextCategorySchema.optional(),
         cursor: PageCursorSchema.optional(),

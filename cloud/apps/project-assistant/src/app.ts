@@ -93,6 +93,11 @@ export function createApp(backend?: ProjectAssistantBackend) {
       kind: 'ok' as const,
       value: { personalWork: 'personalWork' in backend, visibleMemory: 'visibleMemory' in backend }
     }))
+    work.route(
+      'searchVisibleMemory',
+      OperationSchemas.searchVisibleMemory.input,
+      backend.visibleMemory.searchVisibleMemory
+    )
     app.route('/', work.app)
     app.route('/', createDeliverableRoutes({ domain: backend.deliverables, authBoundary }))
     if (backend.officialControl)
