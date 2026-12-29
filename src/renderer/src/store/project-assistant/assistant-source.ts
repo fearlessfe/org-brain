@@ -15,7 +15,7 @@ export function createSourceReader(runtime: AssistantRuntime) {
       return Promise.resolve()
     }
     runtime.set({ source: { kind: 'loading' } })
-    const valid = runtime.capture()
+    const valid = runtime.capture('evidence')
     return runtime.read<Message | PlanVersion>(
       'source',
       async () => {

@@ -117,3 +117,48 @@ it('drops previously loaded contribution evidence omitted by a fresh complete pa
     '51000000-0000-4000-8000-000000000001'
   ])
 })
+
+it.each(['open', 'pending'])(
+  'removes the %s source and its plan evidence when room access is lost',
+  async (status) => {
+    const { bridge } = createAssistantFixture()
+    const store = createProjectAssistantStore(bridge)
+    stores.push(store)
+    await store.start()
+    await store.selectProject(project.id)
+    await store.selectConversation(conversation.id)
+    await store.loadPlanVersion(planVersion.planId, 1)
+    store.setOpenInspection({ planId: planVersion.planId, submission: 1 })
+    store.setInspectionDraft('inspection', [
+      { criterion: 'Private acceptance check', passed: true, note: '' }
+    ])
+    const pending = deferred<Awaited<ReturnType<typeof bridge.getMessage>>>()
+    bridge.getMessage = () => pending.promise
+    const reading = store.showSource({ kind: 'message', messageId: message.id })
+    if (status === 'open') {
+      pending.resolve(ok(message))
+      await reading
+      expect(store.getState().source).toEqual({ kind: 'ready', value: message })
+    }
+    const revoked = {
+      kind: 'error',
+      error: { code: 'room-access-revoked', message: 'Room access revoked', retryable: false }
+    } as const
+    bridge.listMessages = async () => revoked
+    await store.loadMessages()
+    if (status === 'pending') {
+      pending.resolve(ok(message))
+      await reading
+    }
+    expect(store.getState()).toMatchObject({
+      projectId: project.id,
+      roomAccessRevision: 1,
+      messages: revoked,
+      source: { kind: 'idle' },
+      planSelection: null,
+      planVersion: { kind: 'idle' },
+      openInspection: null
+    })
+    expect(store.getState().inspectionDrafts).toEqual({})
+  }
+)

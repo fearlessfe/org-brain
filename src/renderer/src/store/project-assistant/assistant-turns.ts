@@ -10,6 +10,7 @@ import {
   type OperationInput,
   type Turn
 } from '@orca-cloud/project-assistant-contract'
+import type { RoomTaskLocation } from './room-task-location'
 import type { AssistantRuntime } from './assistant-runtime'
 import type { AssistantCatalog } from './assistant-catalog'
 import { resolveSubmitLocalExecutionGrant, resolveRoomIntent } from './assistant-local-dispatches'
@@ -65,6 +66,9 @@ export function createAssistantTurns(
       const current = get().turn
       if (!current) {
         return
+      }
+      if (error.code === 'room-access-revoked') {
+        return runtime.denyRoomAccess(error)
       }
       set({ turn: { ...current, streamError: error } })
       if (error.retryable && isActiveTurn(current.turn)) {
@@ -139,10 +143,7 @@ export function createAssistantTurns(
       runtime.retain('turn', result.value.unsubscribe)
     }
   }
-  const submit = (
-    input: OperationInput<'submitTurn'>,
-    target?: { hostId: string; value: string }
-  ) => {
+  const submit = (input: OperationInput<'submitTurn'>, target?: RoomTaskLocation) => {
     const state = get()
     const room =
       state.conversations.kind === 'ready'

@@ -18,7 +18,7 @@ it('restores the task only in its original room and forgets it permanently when 
     store.drafts.edit(original, {
       text: 'Inspect the changes',
       picked: { agent: 'codex', hostId: 'desktop' },
-      target: { hostId: 'desktop', value: 'folder' }
+      target: { hostId: 'desktop', destination: { kind: 'project-folder' } }
     })
     await store.selectProject(otherProject.id)
     store.drafts.edit(original, { text: 'Late edit' })
@@ -28,7 +28,7 @@ it('restores the task only in its original room and forgets it permanently when 
     expect(store.drafts.read(store.getState())).toMatchObject({
       text: 'Inspect the changes',
       picked: { agent: 'codex', hostId: 'desktop' },
-      target: { hostId: 'desktop', value: 'folder' }
+      target: { hostId: 'desktop', destination: { kind: 'project-folder' } }
     })
     fixture.bridge.listMessages = async () => ({
       kind: 'error',

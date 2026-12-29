@@ -1,5 +1,5 @@
 import { Folder, Laptop } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import type {
   parseRoomCliRequest,
   WorkspaceRepositoryItem
@@ -16,7 +16,11 @@ import { useDelayedBusy } from './use-repository-row-actions'
 import { roomHostLabel } from './RoomAgentPicker'
 import { useTranslate } from '@/i18n/use-translate'
 import { selectEligibleV2Host } from '@/store/project-assistant/assistant-local-dispatches'
-import type { RoomTaskLocation } from '@/store/project-assistant/assistant-room-drafts'
+import {
+  destinationKey,
+  type RoomTaskDestination,
+  type RoomTaskLocation
+} from '@/store/project-assistant/room-task-location'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { callableRoomCliAgents } from '../../../../shared/project-assistant-agent-mention'
@@ -69,8 +73,8 @@ export function useRoomTargetChoice(
   const ready = (items ?? []).filter((item) =>
     caps?.readyRepositoryIds?.includes(item.repositoryId)
   )
-  const options = ready.map((item) => ({
-    value: item.repositoryId,
+  const options: { destination: RoomTaskDestination; label: string }[] = ready.map((item) => ({
+    destination: { kind: 'repository', repositoryId: item.repositoryId },
     label: ready.some((other) => other !== item && other.name === item.name)
       ? item.repositoryUrl.startsWith('local-git://')
         ? [item.name, item.repositoryId.slice(0, 6)].join(' · ')
@@ -81,10 +85,13 @@ export function useRoomTargetChoice(
     caps?.temporaryWorkspaceAgents?.some((agent) => agent === stage.agent)
   )
   if (supportsFolder && caps?.projectWorkspace) {
-    options.unshift({ value: 'folder', label: t('projectAssistant.folderTitle', 'Project folder') })
+    options.unshift({
+      destination: { kind: 'project-folder' },
+      label: t('projectAssistant.folderTitle', 'Project folder')
+    })
   } else if (supportsFolder && (!projectId || items?.length === 0)) {
     options.push({
-      value: 'temporary',
+      destination: { kind: 'temporary' },
       label: t('projectAssistant.taskTemporary', 'Temporary folder')
     })
   }
@@ -107,22 +114,25 @@ export function useRoomTargetChoice(
       : (pickedHostId || (projectId && items?.length)) && !loading && !options.length
         ? t('projectAssistant.taskNoLocation', 'No task location is ready on this computer.')
         : null
-  const selected = selection?.hostId === host?.id ? selection?.value : undefined
-  const value = selected
-    ? options.find((option) => option.value === selected)?.value
-    : ready.length === 1
-      ? ready[0].repositoryId
-      : options.length === 1 && !items?.length
-        ? options[0].value
-        : undefined
-  const target = request && host && value ? { hostId: host.id, value } : undefined
-  const hostId = target?.hostId
-  const location = target?.value
+  const findDestination = (key: string) =>
+    options.find((option) => destinationKey(option.destination) === key)?.destination
+  const destination =
+    selection && selection.hostId === host?.id
+      ? findDestination(destinationKey(selection.destination))
+      : ready.length === 1
+        ? options.find((option) => option.destination.kind === 'repository')?.destination
+        : options.length === 1 && !items?.length
+          ? options[0].destination
+          : undefined
+  const target = request && host && destination ? { hostId: host.id, destination } : undefined
+  const remember = useEffectEvent(() => store.drafts.edit(state, { target }))
+  const autoSelection =
+    target && !selection && !loading && !problem ? destinationKey(target.destination) : null
   useEffect(() => {
-    if (hostId && location && !selection && !loading && !problem) {
-      store.drafts.edit(state, { target: { hostId, value: location } })
+    if (autoSelection) {
+      remember()
     }
-  }, [hostId, location, loading, problem, selection, state, store])
+  }, [autoSelection, target?.hostId])
   const title = t('projectAssistant.repoTaskTarget', 'Task location')
   const choice = request && (
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -150,7 +160,7 @@ export function useRoomTargetChoice(
         </>
       ) : loading ? (
         showLoading && <span role="status">{t('projectAssistant.loading', 'Loading…')}</span>
-      ) : options.length === 1 && value ? (
+      ) : options.length === 1 && destination ? (
         <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-1 text-foreground">
           <Folder className="size-3.5 shrink-0" />
           <span className="truncate">{options[0].label}</span>
@@ -160,10 +170,13 @@ export function useRoomTargetChoice(
         options.length > 0 && (
           <Select
             disabled={busy}
-            value={value ?? ''}
-            onValueChange={(next) =>
-              store.drafts.edit(state, { target: { hostId: host.id, value: next } })
-            }
+            value={destination ? destinationKey(destination) : ''}
+            onValueChange={(next) => {
+              const picked = findDestination(next)
+              if (picked) {
+                store.drafts.edit(state, { target: { hostId: host.id, destination: picked } })
+              }
+            }}
           >
             <SelectTrigger size="xs" aria-label={title} className="max-w-full">
               <Folder className="size-3.5" />
@@ -171,7 +184,10 @@ export function useRoomTargetChoice(
             </SelectTrigger>
             <SelectContent position="popper" side="top" align="start">
               {options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
+                <SelectItem
+                  key={destinationKey(option.destination)}
+                  value={destinationKey(option.destination)}
+                >
                   {option.label}
                 </SelectItem>
               ))}
@@ -183,7 +199,9 @@ export function useRoomTargetChoice(
   )
   return {
     choice,
-    required: Boolean(request && (loading || problem || (options.length && !value))),
+    required: Boolean(
+      request && (loading || problem || ((selection || options.length) && !destination))
+    ),
     target
   }
 }

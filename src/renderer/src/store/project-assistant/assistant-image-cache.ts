@@ -5,6 +5,7 @@ import type {
   Result
 } from '@orca-cloud/project-assistant-contract'
 import { safely } from './assistant-state'
+import { assistantErrorMessages } from './assistant-error-messages'
 
 export function createMessageImageCache(bridge: ProjectAssistantBridge) {
   const cache = new Map<ImageId, Promise<Result<MessageImageData>>>()
@@ -15,7 +16,19 @@ export function createMessageImageCache(bridge: ProjectAssistantBridge) {
       if (cached) {
         return cached
       }
-      const pending = safely(() => bridge.getMessageImage({ imageId })).then((result) => {
+      const pending: Promise<Result<MessageImageData>> = safely(() =>
+        bridge.getMessageImage({ imageId })
+      ).then((result) => {
+        if (cache.get(imageId) !== pending) {
+          return {
+            kind: 'error',
+            error: {
+              code: 'cancelled',
+              message: assistantErrorMessages.conversationChanged,
+              retryable: false
+            }
+          }
+        }
         if (result.kind === 'error') {
           cache.delete(imageId)
         }

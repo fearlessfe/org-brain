@@ -7,13 +7,14 @@ import {
   type OperationInput
 } from '@orca-cloud/project-assistant-contract'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import { workspaceForDestination, type RoomTaskLocation } from './room-task-location'
 import type { AssistantRuntime } from './assistant-runtime'
 import { connectionError, type LocalExecutionComposerConfig } from './assistant-state'
 
 export function resolveRoomIntent(
   request: NonNullable<ReturnType<typeof parseRoomCliRequest>>,
   state: ReturnType<AssistantRuntime['get']>,
-  target?: { hostId: string; value: string }
+  target?: RoomTaskLocation
 ) {
   const host = request.host ? null : selectEligibleV2Host(state).selectedHost
   if (target) {
@@ -21,11 +22,7 @@ export function resolveRoomIntent(
       ...request,
       version: 2,
       hostId: target.hostId,
-      ...(target.value === 'folder'
-        ? { projectWorkspace: true }
-        : target.value === 'temporary'
-          ? { temporaryWorkspace: true }
-          : { repositoryId: target.value })
+      ...workspaceForDestination(target.destination)
     })
   }
   const withoutRepository =
@@ -38,9 +35,9 @@ export function resolveRoomIntent(
     version: 2,
     ...(host && { hostId: host.id }),
     ...(withoutRepository &&
-      (host?.capabilities?.projectWorkspace
-        ? { projectWorkspace: true }
-        : { temporaryWorkspace: true }))
+      workspaceForDestination({
+        kind: host?.capabilities?.projectWorkspace ? 'project-folder' : 'temporary'
+      }))
   })
 }
 

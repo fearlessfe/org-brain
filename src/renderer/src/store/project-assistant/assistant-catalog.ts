@@ -91,6 +91,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
           }
         }),
       (conversations) => {
+        runtime.reconcileRoomAccess(conversations)
         set({ conversations })
         if (conversations.kind === 'ready' && !get().conversationId) {
           const items = conversations.value.items
@@ -188,15 +189,11 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
       }
     )
   }
+  const refreshEvidence = async () => {
+    await Promise.all([loadContext(), loadProposals(), loadPlans(), loadMemoryStatus()])
+  }
   const refreshProject = async () => {
-    await Promise.all([
-      loadConversations(),
-      loadContext(),
-      loadProposals(),
-      loadPlans(),
-      loadMemoryStatus(),
-      teamWork.loadExecutionHosts()
-    ])
+    await Promise.all([loadConversations(), refreshEvidence(), teamWork.loadExecutionHosts()])
   }
   const watchProject = createProjectSubscription(runtime, {
     loadProjects,
@@ -287,6 +284,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     ...localDispatches,
     loadPlanVersion,
     refreshProject,
+    refreshEvidence,
     resumeProject,
     watchProject,
     selectProject,

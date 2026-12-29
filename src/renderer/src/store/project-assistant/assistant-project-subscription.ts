@@ -117,6 +117,7 @@ export function createProjectSubscription(
             void refreshers.loadContext()
           }
           if (event.error.code === 'room-access-revoked') {
+            runtime.denyRoomAccess(event.error, 'recheck')
             void refreshers.loadConversations()
             void refreshers.loadMessages()
           }
