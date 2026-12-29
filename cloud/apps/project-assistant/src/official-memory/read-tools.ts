@@ -3,8 +3,14 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { providerToolSchema } from '../conversation-agent/provider-tool-schema.js'
 import type { OfficialMemoryConfiguration } from './configuration.js'
+import type { visibleTencentRecall } from './visible-recall.js'
 import type { TencentBinding } from './workspace-identity.js'
 
+export type VisibleRecall = (data: unknown) => ReturnType<typeof visibleTencentRecall>
+
+const AtomicResults = z.object({ items: z.array(z.unknown()).max(256) })
+const Summary = z.object({ content: z.string().trim().min(1).max(128000) })
+const ConversationResults = z.object({ messages: z.array(z.unknown()) })
 const Search = z
   .object({ query: z.string().min(1).max(2048), limit: z.number().int().min(1).max(10).optional() })
   .strict()
@@ -58,7 +64,7 @@ export function createTencentReadTools(options: {
   config: OfficialMemoryConfiguration
   binding: TencentBinding
   signal: AbortSignal
-  visibleRecall: (data: unknown) => Promise<unknown>
+  visibleRecall: VisibleRecall
   transport?: typeof fetch
 }) {
   const executed: Array<{
@@ -71,7 +77,17 @@ export function createTencentReadTools(options: {
     if (!id || executed.some((call) => call.id === id))
       throw new Error('Invalid memory tool invocation')
     const raw = await requestTencentRead(tool, input, options)
-    const receipt = { kind: raw.kind, data: await options.visibleRecall(raw.data) }
+    let data = await options.visibleRecall(raw.data)
+    if (tool === catalog[0] && !data.messages.length && !data.entries.length) {
+      const atomic = AtomicResults.safeParse(raw.data)
+      if (atomic.success && atomic.data.items.some((item) => Summary.safeParse(item).success)) {
+        // Reuse the caller's query, never a potentially private summary.
+        const originals = await requestTencentRead(catalog[1], input, options)
+        const hits = ConversationResults.safeParse(originals.data)
+        if (hits.success) data = await options.visibleRecall(hits.data)
+      }
+    }
+    const receipt = { kind: raw.kind, data }
     executed.push({ id, name: tool.name, input, receipt })
     return receipt
   }

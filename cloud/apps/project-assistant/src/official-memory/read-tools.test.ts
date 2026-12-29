@@ -3,6 +3,7 @@ import { createMastraModelPort } from '../conversation-agent/mastra-model.js'
 import {
   configuration,
   conversation,
+  message,
   snapshot,
   captureTransport,
   modelEvents,
@@ -51,7 +52,10 @@ it('executes the official read API with server-bound identity and continues from
     readTools: (signal) =>
       createTencentReadTools({
         config: officialConfig,
-        visibleRecall: async () => ({ messages: [{ text: 'CEDAR means release regression.' }] }),
+        visibleRecall: async () => ({
+          messages: [{ messageId: message().id, text: 'CEDAR means release regression.' }],
+          entries: []
+        }),
         signal,
         binding: {
           userKey: 'private-normal-user-key',

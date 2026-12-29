@@ -1,4 +1,4 @@
-import { createTencentReadTools } from './read-tools.js'
+import { createTencentReadTools, type VisibleRecall } from './read-tools.js'
 import type { ModelPort } from '../ports/model.js'
 import { createMastraModelPort } from '../conversation-agent/mastra-model.js'
 import type { OfficialMemoryConfiguration } from './configuration.js'
@@ -7,7 +7,7 @@ import type { TencentBinding } from './workspace-identity.js'
 export function createOfficialModelPort(
   options: Parameters<typeof createMastraModelPort>[0] & {
     officialConfig: OfficialMemoryConfiguration
-    visibleRecall: (data: unknown) => Promise<unknown>
+    visibleRecall: VisibleRecall
     binding: () => TencentBinding | undefined
     isolateLocalDispatchRouting?: boolean
   }
