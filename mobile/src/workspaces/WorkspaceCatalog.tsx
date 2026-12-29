@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Animated, Text, View } from 'react-native'
 import { Archive, CircleUserRound, Folder, FolderPlus, LogOut } from 'lucide-react-native'
 import type { ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
@@ -19,6 +19,9 @@ import { WorkspaceCreateSheet } from './WorkspaceCreateSheet'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { useWorkspaceComputer } from './WorkspaceComputer'
 import { preparePairedProject } from './device-execution-host-resolver'
+import { HubLinks, useHubCapabilities, type HubPage } from './WorkspaceHub'
+import { WorkspaceMemory } from './WorkspaceMemory'
+import { WorkspaceWork } from './WorkspaceWork'
 import { WorkspaceProject } from './WorkspaceProject'
 import { useWorkspaceAction, useWorkspacePage } from './workspace-queries'
 import { valueOf } from './workspace-service'
@@ -44,6 +47,18 @@ export function WorkspaceCatalog({
   const tabTitle = useMobileHomeTabTitle()
   const { computer } = useWorkspaceComputer()
   const { client, state } = useHostClient(computer?.id)
+  const capabilities = useHubCapabilities(bridge)
+  const [hub, setHub] = useState<HubPage | null>(null)
+  const features = capabilities.isSuccess ? capabilities.data : null
+  const activeHub = hub && features?.[hub] ? hub : null
+  useLayoutEffect(() => {
+    if (!activeHub) {
+      setHub(null)
+      return
+    }
+    onProjectOpenChange(true)
+    return () => onProjectOpenChange(false)
+  }, [activeHub, onProjectOpenChange])
   const [id, select] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'create' | 'account' | null>(null)
   const page = useWorkspacePage(
@@ -65,6 +80,20 @@ export function WorkspaceCatalog({
         onOpenChange={onProjectOpenChange}
         back={() => select(null)}
       />
+    )
+  }
+  if (activeHub) {
+    const props = {
+      bridge,
+      projects: page.isSuccess ? projects : [],
+      loadingProjects: page.isFetchingNextPage,
+      loadProjects: page.hasNextPage ? () => void page.fetchNextPage() : undefined,
+      back: () => setHub(null)
+    }
+    return activeHub === 'personalWork' ? (
+      <WorkspaceWork {...props} subject={subject} apiOrigin={apiOrigin} />
+    ) : (
+      <WorkspaceMemory {...props} />
     )
   }
   const groups = [
@@ -105,6 +134,8 @@ export function WorkspaceCatalog({
       <Animated.ScrollView {...tabTitle.scrollProps} contentContainerStyle={styles.grow}>
         <MobileHomeTabTitle title={title} tabTitle={tabTitle} />
         <View style={styles.list}>
+          {capabilities.error && <QueryFeedback query={capabilities} />}
+          {features && <HubLinks bridge={bridge} features={features} open={setHub} />}
           <QueryFeedback query={page} />
           {action.error && (
             <Text accessibilityRole="alert" style={styles.error}>

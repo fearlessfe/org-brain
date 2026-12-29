@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
-import type { Project, ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
+import type {
+  ContextEntry,
+  Project,
+  ProjectAssistantBridge
+} from '@orca-cloud/project-assistant-contract'
 import { MessageBox } from '../components/composer-input/MessageBox'
 import { ListGroup, SectionHeader } from '../components/list/ListGroup'
 import { SheetPrimaryButton } from '../components/sheets/SheetPrimaryButton'
@@ -39,17 +43,7 @@ export function WorkspaceContext({
               count={query.data.entries.length}
               trailing={t('task.version', 'v{{version}}', { version: query.data.version })}
             />
-            {query.data.entries.length > 0 && (
-              <ListGroup>
-                {query.data.entries.map((entry) => (
-                  <View key={entry.id} style={styles.entry}>
-                    <Text selectable style={styles.body}>
-                      {entry.text}
-                    </Text>
-                  </View>
-                ))}
-              </ListGroup>
-            )}
+            {query.data.entries.length > 0 && <ContextEntries entries={query.data.entries} />}
           </View>
           {project.status === 'active' && (
             <>
@@ -96,5 +90,20 @@ export function WorkspaceContext({
       )}
       {action.error && <Text style={styles.error}>{action.error.message}</Text>}
     </>
+  )
+}
+
+export function ContextEntries({ entries }: { entries: ContextEntry[] }) {
+  const styles = useWorkspaceStyles()
+  return (
+    <ListGroup>
+      {entries.map((entry) => (
+        <View key={entry.id} style={styles.entry}>
+          <Text selectable style={styles.body}>
+            {entry.text}
+          </Text>
+        </View>
+      ))}
+    </ListGroup>
   )
 }

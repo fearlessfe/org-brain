@@ -6,17 +6,30 @@ Core stays on a private Docker network without a gateway bearer key because the 
 
 Mount a private Core YAML/JSON config at `ORCA_TENCENT_CORE_CONFIG` and a Proxy config at `ORCA_TENCENT_PROXY_CONFIG`. The Proxy image runs as UID 10001, GID 999: its configuration must be readable and its data volume writable by that user. Check the effective storage backend after startup; a health response alone does not prove persistent storage.
 
-Proxy configuration enables `auth`, `sessionInit.headerAutoSelect`, the `tdai-memory` injector, and the `skill`/`tdai-memory` extractors. `tdai.memory.writeL0`, `recallL1` and `injectL2L3` are enabled. `coreSkill.serviceToken` and `tdai.apiKey` are empty. Both endpoints point at private Core. Set `sessionInit.headerAutoSelect.onMismatch` to `form`, not the unsupported value `error`. Configure persistent SQLite Proxy storage in `/data/proxy`. For a privately supplied model, assign `claude-code` to an official `custom_unified` upstream group through Hub or `/v3/meta/instance-upstream/groups/*`; use the same Anthropic-compatible URL and server API key as the cloud agent. This selects the official self-paid upstream path and skips platform credit reporting.
+Enable `auth`, `sessionInit.headerAutoSelect` and the `skill`/`tdai-memory` extractors. Keep the following settings in the private Proxy configuration. The stock Proxy inserts scene summaries and profiles after the application checks visibility. Those summaries can retain withdrawn material, so every read must go through the application's authorized tools.
+
+```yaml
+tdai:
+  enabled: true
+  memory:
+    enabled: true
+    writeL0: true
+    inject: false
+    recallL1: false
+    injectL2L3: false
+```
+
+Restart the Proxy after a change and confirm the configuration health check passes. Preserve the remaining private settings. `coreSkill.serviceToken` and `tdai.apiKey` are empty. Both endpoints point at private Core. Set `sessionInit.headerAutoSelect.onMismatch` to `form`, not the unsupported value `error`. Configure persistent SQLite Proxy storage in `/data/proxy`. For a privately supplied model, assign `claude-code` to an official `custom_unified` upstream group through Hub or `/v3/meta/instance-upstream/groups/*`; use the same Anthropic-compatible URL and server API key as the cloud agent. This selects the official self-paid upstream path and skips platform credit reporting.
 
 Cloud answers and their token counts use `/claude-code/default/v1/messages` and `/messages/count_tokens`. The adapter supplies the standard user key and conversation/team/agent/task headers. Read tools use the registered session and official user key; the model cannot choose another workspace or service endpoint. Each workspace shares one Team, Agent and Task; each room has a separate session. The shared Task allows official L1 recall across rooms without removing the workspace boundary. Structured context extraction and history checkpoint models call the model upstream directly so their internal JSON is not recorded as user conversation.
 
-The official Proxy owns memory capture, extraction and profile injection. This published version exposes L1 recall through read tools rather than automatic per-turn L1 injection. The cloud agent registers three standard read APIs (`atomic/search`, `conversation/search`, `scenario/read`) through the official Proxy memory bridge; it does not implement retrieval or storage. Orca does not maintain a second memory engine, mirror conversations to Core, run its own recall algorithm, or patch official HTTP routes. Business snapshots describe the input before the Proxy; they do not claim to contain the final memory-enriched request. Connection status is not an indexing or extraction guarantee.
+The official Proxy owns memory capture and extraction. The model can request recall through read tools. The cloud agent registers three standard read APIs (`atomic/search`, `conversation/search`, `scenario/read`) through the official Proxy memory bridge; it does not implement retrieval or storage. Orca does not maintain a second memory engine, mirror conversations to Core, run its own recall algorithm, or patch official HTTP routes. Business snapshots describe the input before the Proxy; they do not claim to contain the final memory-enriched request. Connection status is not an indexing or extraction guarantee.
 
 The deployed default uses official BM25 retrieval with `embedding.provider: none`. Embedding-based semantic recall is not advertised. A supported OpenAI-compatible embedding endpoint can be configured directly in Core later. Ark's multimodal endpoint requires a different request shape and is not configured through a custom bridge.
 
 The previous custom wiki/repository synchronization and memory panel gateway are retired. Manage optional assets in the official Hub. Business message withdrawal, room deletion and context changes do not themselves erase memory captured by the official service; use the official memory lifecycle operations when memory deletion is needed.
 
-For acceptance, complete a cloud answer, read the resulting conversation from Core, then ask a new room in the same workspace about the prior fact. Inspect the official service state as well as the answer. Do not infer successful capture or recall from `/health` or an identity mapping alone.
+For acceptance, complete a cloud answer, read the resulting conversation from Core, then ask a new room in the same workspace about the prior fact. Clear saved project context first and confirm the new turn snapshot has empty history. Verify the tool calls and the original answer. Withdraw the source, then repeat the question in another empty room while Core still contains the fact. Check that neither the authorized tool results nor the answer reveal it. Do not infer successful capture or recall from `/health` or an identity mapping alone.
 
 ## Connecting a repository from the workspace agent
 

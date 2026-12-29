@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
-import type { WorkAction } from '@orca-cloud/project-assistant-contract'
+import type { PersonalWorkItem, WorkAction } from '@orca-cloud/project-assistant-contract'
 import {
   getPlanExecution,
   getPlanWorkWithDelivery,
@@ -20,12 +20,14 @@ import { TaskFiles } from './TaskFiles'
 import { TaskTeam } from './TaskTeam'
 import { TaskReviews } from './TaskReviews'
 
-export function WorkspaceTask(props: TaskProps) {
+export function WorkspaceTask(props: TaskProps & { workItem?: PersonalWorkItem }) {
   const { bridge, project, plan, subject } = props
   const { computer } = useWorkspaceComputer()
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
-  const { id: planId, currentVersion: version } = plan
+  const { workItem } = props
+  const planId = plan.id
+  const version = workItem?.target.version ?? plan.currentVersion
   const projectId = project.id
   const doc = useQuery({
     queryKey: ['plan', planId, version],
@@ -73,7 +75,7 @@ export function WorkspaceTask(props: TaskProps) {
   const executor = write && (owner || subject === team?.executor)
   const reviewer = write && (owner || subject === team?.reviewer)
   const current = state?.version === version
-  const task = state && { ...props, work: state, action }
+  const task = state && { ...props, version, work: state, action }
   const runs = execution.error ? [] : (execution.data?.runs ?? [])
   const latest = state?.events.find((e) => e.action.kind === 'start')?.revision
   const running = runs.some((r) => ['queued', 'claimed', 'running'].includes(r.phase))
@@ -92,7 +94,45 @@ export function WorkspaceTask(props: TaskProps) {
     const input = { planId, version, expectedRevision: state.revision, action: step }
     return action.run(input, (requestId) => valueOf(bridge.updatePlanWork({ ...input, requestId })))
   }
-  const events = work.data?.pages.flatMap((p) => p.events) ?? []
+  const events = work.error ? [] : (work.data?.pages.flatMap((p) => p.events) ?? [])
+  if (
+    workItem &&
+    (!state ||
+      !team ||
+      !doc.data ||
+      doc.error ||
+      !work.isFetchedAfterMount ||
+      !roles.isFetchedAfterMount ||
+      !doc.isFetchedAfterMount)
+  ) {
+    return (
+      <View style={styles.stack}>
+        {doc.error || work.error || roles.error ? (
+          <QueryFeedback query={doc.error ? doc : work.error ? work : roles} />
+        ) : (
+          <ActivityIndicator />
+        )}
+      </View>
+    )
+  }
+  if (
+    workItem &&
+    (!current ||
+      state.submission !== workItem.target.submission ||
+      (team?.evidenceRoomId ?? team?.roomId) !== workItem.target.conversationId ||
+      state.stage !== (workItem.kind === 'inspect-submission' ? 'submitted' : 'rework'))
+  ) {
+    return (
+      <View style={styles.stack}>
+        <Text style={styles.meta}>
+          {t(
+            'projectAssistant.workUnavailable',
+            'This item has been handled or is no longer available.'
+          )}
+        </Text>
+      </View>
+    )
+  }
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
       <QueryFeedback query={doc} />

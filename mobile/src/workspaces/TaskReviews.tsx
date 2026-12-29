@@ -36,7 +36,7 @@ function RatingForm({ task, data, events }: Props & { events: TaskState['events'
   const styles = useWorkspaceStyles()
   const room = data.evidenceRoomId ?? data.roomId
   const { subject, bridge } = task
-  const version = task.plan.currentVersion
+  const version = task.version
   const messages = useWorkspacePage(['reviewMessages', room], (cursor) =>
     bridge.listMessages({ conversationId: room, direction: 'latest', limit: 30, cursor })
   )
@@ -304,7 +304,7 @@ export function TaskReviews({ task, data, events }: Props & { events: TaskState[
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const [picks, pick] = useState<Record<string, Rating['grade']>>({})
-  const drafts = data.drafts?.filter((d) => d.version === task.plan.currentVersion) ?? []
+  const drafts = data.drafts?.filter((d) => d.version === task.version) ?? []
   const selections = drafts
     .filter((d) => picks[d.id])
     .map((d) => ({ id: d.id, grade: picks[d.id] }))

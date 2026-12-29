@@ -47,6 +47,20 @@ services:
       - ${ORCA_TENCENT_PROXY_CONFIG:?set private official Proxy config path}:/data/config.yaml:ro
     depends_on:
       official-memory-core: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          const config = require('js-yaml').load(require('node:fs').readFileSync('/data/config.yaml', 'utf8'))
+          const memory = config.tdai.memory
+          if (memory.inject !== false || memory.injectL2L3 !== false || memory.recallL1 !== false)
+            throw new Error('Disable unfiltered memory injection before serving workspace conversations')
+          fetch('http://127.0.0.1:8096/health').then(r => { if (!r.ok) process.exit(1) })
+      interval: 30s
+      timeout: 5s
+      retries: 3
 networks:
   official-memory: {}
 volumes:

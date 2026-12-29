@@ -20,11 +20,12 @@ export type Run = Execution['runs'][number]
 export type TaskProps = {
   bridge: ProjectAssistantBridge
   project: Project
-  plan: Plan
+  plan: Pick<Plan, 'id' | 'title' | 'currentVersion'>
   subject: string
   apiOrigin?: string
 }
 export type TaskContext = TaskProps & {
+  version: number
   work: TaskState
   action: ReturnType<typeof useWorkspaceAction>
 }

@@ -19,4 +19,4 @@
 
 先应用数据库迁移 `051-plan-role-generations.sql`，再部署集成服务。迁移为现有分工表增加代次字段和更新触发器。改派再改回会使旧事项键失效。
 
-桌面截图使用模拟数据，运行 `ORCA_BACKGROUND_LAUNCH=1 pnpm fixtures:shot project-assistant/WorkspaceLinks --theme both`。权限验证使用两个领域各自的 PostgreSQL 用例。手机可复用共享客户端，尚未加入对应页面。历史版本检索、经验提审、主动提醒和生成式问答留待后续开发。
+桌面截图使用模拟数据，运行 `ORCA_BACKGROUND_LAUNCH=1 pnpm fixtures:shot project-assistant/WorkspaceLinks --theme both`。权限验证使用两个领域各自的 PostgreSQL 用例。手机从结绳项目列表进入「我的工作」和「组织记忆」，复用同一共享客户端。历史版本检索、经验提审、主动提醒和生成式问答留待后续开发。
