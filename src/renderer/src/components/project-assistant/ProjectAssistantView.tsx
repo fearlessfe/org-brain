@@ -30,6 +30,8 @@ import { AssistantAccount } from './AssistantAccount'
 import { AssistantWorkspaces } from './AssistantWorkspaces'
 import { AssistantError, AssistantResource } from './AssistantFeedback'
 import { AssistantMarkdown } from './AssistantMarkdown'
+import { openVisibleMemory } from '@/store/project-assistant/open-visible-memory'
+import { OrganizationMemoryPage } from './OrganizationMemoryPage'
 import { AssistantSnapshot } from './AssistantSnapshot'
 
 export function ProjectAssistantView({
@@ -186,6 +188,15 @@ function AssistantViewContent({
               </>
             )}
           </div>
+          {state.workCapabilities.kind === 'ready' &&
+            state.workCapabilities.value.visibleMemory && (
+              <OrganizationMemoryPage
+                store={store}
+                state={state}
+                active={state.workspacePage === 'memory'}
+                onOpen={(item, source) => openVisibleMemory(store, item, source)}
+              />
+            )}
         </div>
       </div>
       <AssistantSnapshot store={store} resource={state.snapshot} />
