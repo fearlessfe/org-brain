@@ -37,6 +37,7 @@ import {
   persistContextSnapshot
 } from './project-context/context-snapshot-store.js'
 import { createExecutionContext } from './project-domain/execution-context.js'
+import { createPersonalWork } from './personal-work/index.js'
 import { createPlanWorkDomain } from './project-domain/plan-work.js'
 import { createPlanDomain } from './project-domain/plans.js'
 import { createPlanGenerationHooks } from './project-domain/plan-generation.js'
@@ -323,6 +324,7 @@ export function createProjectAssistantBackend(options: {
       connectExecutionAgent: executionContext.connectExecutionAgent
     },
     notifications: createProjectNotifications({ pool }),
+    personalWork: createPersonalWork(pool),
     capabilities,
     workers,
     runTurn,

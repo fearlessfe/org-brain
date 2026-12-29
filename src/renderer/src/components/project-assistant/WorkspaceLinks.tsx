@@ -3,7 +3,6 @@ import { useEffect, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
-import { cn } from '@/lib/class-names'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 
@@ -38,9 +37,9 @@ export function WorkspaceLinks({ store, state }: Props) {
             <Button
               key={id}
               type="button"
-              variant="ghost-inset"
+              variant={current ? 'secondary' : 'ghost-inset'}
               size="sm"
-              className={cn('w-full justify-start', current && 'bg-accent')}
+              className="w-full justify-start"
               data-current={current || undefined}
               aria-current={current ? 'page' : undefined}
               onClick={() => store.showWorkspacePage(id)}
@@ -48,7 +47,7 @@ export function WorkspaceLinks({ store, state }: Props) {
               <Icon />
               <span className="truncate">{label}</span>
               {id === 'work' && state.workCount !== null && state.workCount > 0 && (
-                <Badge variant="secondary" className="ml-auto tabular-nums">
+                <Badge variant="secondary" className="ml-auto">
                   {state.workCount}
                 </Badge>
               )}

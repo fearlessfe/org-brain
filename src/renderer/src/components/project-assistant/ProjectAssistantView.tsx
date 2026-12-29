@@ -1,3 +1,5 @@
+import { openWorkTarget } from '@/store/project-assistant/open-work-target'
+import { PersonalWorkPage } from './PersonalWorkPage'
 import { WorkspacePageHeader } from './WorkspaceLinks'
 import { WorkspaceContent } from './WorkspaceContent'
 import { AssistantLocalSessionPane } from './AssistantLocalSessionPane'
@@ -139,6 +141,19 @@ function AssistantViewContent({
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-2 pb-4">
           <WorkspacePageHeader store={store} state={state} account={account} />
+          {state.workCapabilities.kind === 'ready' && state.workCapabilities.value.personalWork && (
+            <div
+              className={state.workspacePage === 'work' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            >
+              <PersonalWorkPage
+                store={store}
+                state={state}
+                active={state.workspacePage === 'work'}
+                onOpen={(resolved) => openWorkTarget(store, resolved)}
+                onCount={store.setWorkCount}
+              />
+            </div>
+          )}
           <div
             className={
               state.workspacePage === 'project' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'

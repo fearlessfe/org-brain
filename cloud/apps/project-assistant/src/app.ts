@@ -89,6 +89,12 @@ export function createApp(backend?: ProjectAssistantBackend) {
       }
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     const work = authenticatedOperationRoutes(authBoundary)
+    work.route('listMyWork', OperationSchemas.listMyWork.input, backend.personalWork.listMyWork)
+    work.route(
+      'resolveWorkTarget',
+      OperationSchemas.resolveWorkTarget.input,
+      backend.personalWork.resolveWorkTarget
+    )
     work.route('getWorkCapabilities', OperationSchemas.getWorkCapabilities.input, async () => ({
       kind: 'ok' as const,
       value: { personalWork: 'personalWork' in backend, visibleMemory: 'visibleMemory' in backend }

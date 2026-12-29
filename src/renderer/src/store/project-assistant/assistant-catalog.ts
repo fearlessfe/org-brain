@@ -1,6 +1,7 @@
 import {
   isWorkspaceAgentConversation,
   type ConversationId,
+  type Project,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
 import { createWorkspaceNavigation } from './workspace-navigation'
@@ -218,21 +219,23 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     }
     await Promise.all([loadProjects(), refreshProject(), watchProject()])
   }
-  const selectProject = async (projectId: ProjectId) => {
+  const selectProject = async (projectId: ProjectId, resolved?: Project) => {
     recent.record(projectId)
     runtime.invalidate('project')
     runtime.close('turn')
     runtime.close('project')
     const projects = get().projects
-    const selectedProject =
-      projects.kind === 'ready'
-        ? (projects.value.items.find((item) => item.id === projectId) ?? null)
-        : null
+    const listed =
+      projects.kind === 'ready' && projects.value.items.find((item) => item.id === projectId)
+    const selectedProject = resolved?.id === projectId ? resolved : listed || null
     set({
       projectId,
       selectedProject,
       ...projectScopedInitialState()
     })
+    if (selectedProject && !listed) {
+      void loadProjects()
+    }
     if (!selectedProject) {
       const current = runtime.capture()
       await loadProjects()
