@@ -31550,7 +31550,6 @@
     "workEmpty": "暂无待验收的交付或待返工的任务。",
     "memorySearchHint": "搜索已保存的项目背景",
     "memorySearchScope": "仅显示你有权查看的未归档项目中的现行条目。搜索内容不会写入团队对话。",
-    "memoryAllProjects": "全部项目",
     "memoryAllCategories": "全部类别",
     "memorySearch": "搜索",
     "memoryNoResults": "在你有权查看的项目中未找到匹配条目。",

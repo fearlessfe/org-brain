@@ -33465,7 +33465,6 @@
     "workEmpty": "No submissions to review or tasks to rework.",
     "memorySearchHint": "Search saved project context",
     "memorySearchScope": "Current entries from active projects you can access. Searches stay out of team conversations.",
-    "memoryAllProjects": "All projects",
     "memoryAllCategories": "All categories",
     "memorySearch": "Search",
     "memoryNoResults": "No matching entries in the projects you can access.",
