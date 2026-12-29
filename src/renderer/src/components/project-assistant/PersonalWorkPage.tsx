@@ -155,6 +155,9 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
           cursor &&
           (result.error.code === 'invalid-input' || result.error.code === 'cursor-expired')
         ) {
+          setVisible(false)
+          setPage(undefined)
+          store.setWorkCount(null)
           cursor = null
           items.clear()
           restore = 0
