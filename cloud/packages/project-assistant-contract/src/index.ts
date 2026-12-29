@@ -22,3 +22,6 @@ export * from './plan-work.js'
 export * from './execution.js'
 export * from './contribution-review.js'
 export * from './deliverables.js'
+
+export * from './personal-work.js'
+export * from './visible-memory.js'

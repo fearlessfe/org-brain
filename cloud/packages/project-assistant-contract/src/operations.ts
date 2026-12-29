@@ -1,3 +1,5 @@
+import { PersonalWorkOperations } from './personal-work.js'
+import { VisibleMemoryOperations } from './visible-memory.js'
 import {
   LocalDispatchOperations,
   LocalExecutionGrantSchema,
@@ -80,6 +82,12 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
   )
 
 export const OperationSchemas = {
+  getWorkCapabilities: {
+    input: z.object({}).strict(),
+    output: z.object({ personalWork: z.boolean(), visibleMemory: z.boolean() }).strict()
+  },
+  ...PersonalWorkOperations,
+  ...VisibleMemoryOperations,
   ...PlanWorkOperations,
   ...ProjectDeliverableOperations,
   ...ProjectExecutionOperations,

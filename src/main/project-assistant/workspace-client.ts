@@ -99,6 +99,7 @@ export function createWorkspaceClient(input: {
         : result
     )
   }
+  const schemas = OperationSchemas
   const bridge = {
     getCapabilities: () =>
       resultOf(async () =>
@@ -145,27 +146,22 @@ export function createWorkspaceClient(input: {
     getSecretRequest: operation('getSecretRequest', OperationSchemas.getSecretRequest),
     submitSecret: submitCredential,
     resolveSecretRequest: operation('resolveSecretRequest', OperationSchemas.resolveSecretRequest),
-    listProjects: operation('listProjects', OperationSchemas.listProjects),
-    createProject: operation('createProject', OperationSchemas.createProject),
-    updateProject: operation('updateProject', OperationSchemas.updateProject),
-    listProjectRepositories: operation(
-      'listProjectRepositories',
-      OperationSchemas.listProjectRepositories
-    ),
+    getWorkCapabilities: operation('getWorkCapabilities', schemas.getWorkCapabilities),
+    listMyWork: operation('listMyWork', schemas.listMyWork),
+    resolveWorkTarget: operation('resolveWorkTarget', schemas.resolveWorkTarget),
+    searchVisibleMemory: operation('searchVisibleMemory', schemas.searchVisibleMemory),
+    listProjects: operation('listProjects', schemas.listProjects),
+    createProject: operation('createProject', schemas.createProject),
+    updateProject: operation('updateProject', schemas.updateProject),
+    listProjectRepositories: operation('listProjectRepositories', schemas.listProjectRepositories),
     updateProjectRepositoryItems: operation(
       'updateProjectRepositoryItems',
-      OperationSchemas.updateProjectRepositoryItems
+      schemas.updateProjectRepositoryItems
     ),
-    listProjectMembers: operation('listProjectMembers', OperationSchemas.listProjectMembers),
-    updateProjectMemberRole: operation(
-      'updateProjectMemberRole',
-      OperationSchemas.updateProjectMemberRole
-    ),
-    removeProjectMember: operation('removeProjectMember', OperationSchemas.removeProjectMember),
-    createProjectInvitation: operation(
-      'createProjectInvitation',
-      OperationSchemas.createProjectInvitation
-    ),
+    listProjectMembers: operation('listProjectMembers', schemas.listProjectMembers),
+    updateProjectMemberRole: operation('updateProjectMemberRole', schemas.updateProjectMemberRole),
+    removeProjectMember: operation('removeProjectMember', schemas.removeProjectMember),
+    createProjectInvitation: operation('createProjectInvitation', schemas.createProjectInvitation),
     listProjectInvitations: operation(
       'listProjectInvitations',
       OperationSchemas.listProjectInvitations

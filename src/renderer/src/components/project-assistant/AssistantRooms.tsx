@@ -38,6 +38,8 @@ export function AssistantRooms({
               aria-label={t('projectAssistant.conversations', 'Conversations')}
             >
               {ordered.map((room) => {
+                const current =
+                  state.workspacePage === 'project' && state.conversationId === room.id
                 const isAgent = room.id === agent?.id
                 const Icon = isAgent ? Bot : Hash
                 return (
@@ -47,14 +49,19 @@ export function AssistantRooms({
                     aria-description={
                       room.id === general?.id ? t('projectAssistant.pinned', 'Pinned') : undefined
                     }
-                    aria-current={state.conversationId === room.id ? 'page' : undefined}
+                    aria-current={current ? 'page' : undefined}
                     className={cn(
                       'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-sm text-worktree-sidebar-foreground hover:bg-worktree-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-worktree-sidebar-ring',
-                      state.conversationId === room.id &&
+                      current &&
                         'bg-worktree-sidebar-accent text-worktree-sidebar-accent-foreground'
                     )}
                     onClick={() => {
-                      void store.selectConversation(room.id)
+                      store.showWorkspacePage('project')
+                      if (state.conversationId !== room.id) {
+                        void store.selectConversation(room.id)
+                      } else {
+                        store.setActiveTab('chat')
+                      }
                     }}
                   >
                     <Icon className="size-4 shrink-0" />

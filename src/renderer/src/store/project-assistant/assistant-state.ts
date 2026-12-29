@@ -48,7 +48,11 @@ export type LocalSessionPaneTarget = {
   worktreeName: string
   agent: string
 }
+export type WorkspacePage = 'project' | 'work' | 'memory'
 export type AssistantState = {
+  workspacePage: WorkspacePage
+  workCapabilities: Resource<OperationOutput<'getWorkCapabilities'>>
+  workCount: number | null
   capabilities?: Resource<
     Extract<Awaited<ReturnType<ProjectAssistantBridge['getCapabilities']>>, { kind: 'ok' }>['value']
   >
@@ -150,6 +154,9 @@ export function projectScopedInitialState() {
 
 export function initialAssistantState(): AssistantState {
   return {
+    workspacePage: 'project',
+    workCapabilities: { kind: 'idle' },
+    workCount: null,
     session: { kind: 'idle' },
     projects: { kind: 'idle' },
     projectId: null,

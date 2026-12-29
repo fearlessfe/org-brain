@@ -1,3 +1,4 @@
+import { WorkspacePageHeader } from './WorkspaceLinks'
 import { WorkspaceContent } from './WorkspaceContent'
 import { AssistantLocalSessionPane } from './AssistantLocalSessionPane'
 import { JieshengWelcome } from './JieshengIntroduction'
@@ -137,32 +138,39 @@ function AssistantViewContent({
           </div>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-2 pb-4">
-          {state.selectedProject ? (
-            <div
-              className="flex min-h-0 min-w-0 flex-1"
-              style={{ flexDirection: sideBySide ? 'row' : 'column' }}
-            >
-              <WorkspaceContent
-                key={state.selectedProject.id}
-                store={store}
-                state={state}
-                account={account}
-              />
-              {state.localSessionPane && (
-                <AssistantLocalSessionPane
-                  key={state.localSessionPane.dispatchId}
-                  target={state.localSessionPane}
+          <WorkspacePageHeader store={store} state={state} account={account} />
+          <div
+            className={
+              state.workspacePage === 'project' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
+            }
+          >
+            {state.selectedProject ? (
+              <div
+                className="flex min-h-0 min-w-0 flex-1"
+                style={{ flexDirection: sideBySide ? 'row' : 'column' }}
+              >
+                <WorkspaceContent
+                  key={state.selectedProject.id}
                   store={store}
                   state={state}
+                  account={account}
                 />
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="flex shrink-0 justify-end">{account}</div>
-              <JieshengWelcome />
-            </>
-          )}
+                {state.localSessionPane && (
+                  <AssistantLocalSessionPane
+                    key={state.localSessionPane.dispatchId}
+                    target={state.localSessionPane}
+                    store={store}
+                    state={state}
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="flex shrink-0 justify-end">{account}</div>
+                <JieshengWelcome />
+              </>
+            )}
+          </div>
         </div>
       </div>
       <AssistantSnapshot store={store} resource={state.snapshot} />

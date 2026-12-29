@@ -12,6 +12,8 @@ import {
   CONTRACT_VERSION
 } from '@orca-cloud/project-assistant-contract'
 import { Hono } from 'hono'
+import { authenticatedOperationRoutes } from './http/authenticated-operation-routes.js'
+import { OperationSchemas } from '@orca-cloud/project-assistant-contract'
 import { createAuthBoundary } from './http/auth-boundary.js'
 import { createProjectDomainRoutes } from './http/project-domain-routes.js'
 import type { ProjectAssistantBackend } from './backend.js'
@@ -86,6 +88,12 @@ export function createApp(backend?: ProjectAssistantBackend) {
         )
       }
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
+    const work = authenticatedOperationRoutes(authBoundary)
+    work.route('getWorkCapabilities', OperationSchemas.getWorkCapabilities.input, async () => ({
+      kind: 'ok' as const,
+      value: { personalWork: 'personalWork' in backend, visibleMemory: 'visibleMemory' in backend }
+    }))
+    app.route('/', work.app)
     app.route('/', createDeliverableRoutes({ domain: backend.deliverables, authBoundary }))
     if (backend.officialControl)
       app.route(

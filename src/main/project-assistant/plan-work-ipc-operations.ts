@@ -6,6 +6,18 @@ export function planWorkIpcOperations(
   client: ProjectAssistantClient
 ): Record<string, (raw: unknown) => Promise<unknown>> {
   return {
+    getWorkCapabilities: (raw) =>
+      client.bridge.getWorkCapabilities(
+        parseInput(OperationSchemas.getWorkCapabilities.input, raw)
+      ),
+    listMyWork: (raw) =>
+      client.bridge.listMyWork(parseInput(OperationSchemas.listMyWork.input, raw)),
+    resolveWorkTarget: (raw) =>
+      client.bridge.resolveWorkTarget(parseInput(OperationSchemas.resolveWorkTarget.input, raw)),
+    searchVisibleMemory: (raw) =>
+      client.bridge.searchVisibleMemory(
+        parseInput(OperationSchemas.searchVisibleMemory.input, raw)
+      ),
     connectExecutionAgent: (raw) =>
       client.bridge.connectExecutionAgent(
         parseInput(OperationSchemas.connectExecutionAgent.input, raw)

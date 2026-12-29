@@ -57,6 +57,7 @@ export function createAssistantRuntime(bridge: ProjectAssistantBridge) {
     set({
       ...initialAssistantState(),
       session,
+      workCapabilities: state.workCapabilities,
       projects:
         projects.kind === 'ready'
           ? {

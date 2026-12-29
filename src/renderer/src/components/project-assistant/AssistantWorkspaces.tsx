@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { AcceptInvitationDialog } from './AcceptInvitationDialog'
+import { WorkspaceLinks } from './WorkspaceLinks'
 import { AssistantRooms } from './AssistantRooms'
 import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
@@ -61,6 +62,7 @@ export function AssistantWorkspaces({
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scrollbar-sleek p-3"
       aria-label={t('projectAssistant.title', 'Jiesheng')}
     >
+      <WorkspaceLinks store={store} state={state} />
       <div className="flex items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -110,6 +112,9 @@ export function AssistantWorkspaces({
                     const projects = state.projects
                     if (projects.kind === 'ready') {
                       const project = projects.value.items.find((item) => item.id === value)
+                      if (project) {
+                        store.showWorkspacePage('project')
+                      }
                       if (project && project.id !== state.projectId) {
                         setCreating(null)
                         void store.selectProject(project.id)
@@ -195,6 +200,7 @@ export function AssistantWorkspaces({
               ? store.createWorkspace(name)
               : store.createConversation(name))
             if (created) {
+              store.showWorkspacePage('project')
               closeForm()
             }
           }}

@@ -3,6 +3,7 @@ import {
   type ConversationId,
   type ProjectId
 } from '@orca-cloud/project-assistant-contract'
+import { createWorkspaceNavigation } from './workspace-navigation'
 import { createAssistantDeliverables } from './assistant-deliverables'
 import type { AssistantRuntime } from './assistant-runtime'
 import { projectScopedInitialState } from './assistant-state'
@@ -275,6 +276,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     loadProposals,
     loadPlans,
     loadPlanVersions,
+    ...createWorkspaceNavigation(runtime),
     ...work,
     ...deliverables,
     ...teamWork,
