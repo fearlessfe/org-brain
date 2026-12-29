@@ -68,7 +68,7 @@ async function prepare(db: Database) {
   await write({ kind: 'create-task' })
   await write({ kind: 'start' })
   await write({ kind: 'submit', artifact: 'Build', evidence: 'Log' })
-  return { project, planId }
+  return { project, planId, write, messageId: turn.message.id }
 }
 
 it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
@@ -104,6 +104,40 @@ it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
       expect(
         await service.resolveWorkTarget({ identity: reviewer, input: { itemKey: current.itemKey } })
       ).toMatchObject({ kind: 'error', error: { code: 'not-found' } })
+    } finally {
+      await db.close()
+    }
+  }
+)
+
+it.skipIf(!process.env.PROJECT_ASSISTANT_TEST_DATABASE_URL)(
+  'expires a page after reassignment back to its reviewer while preserving it across self-review',
+  async () => {
+    const db = await createContextDatabase()
+    try {
+      const service = createPersonalWork(db.applicationPool)
+      const first = await prepare(db)
+      const second = await prepare(db)
+      const page = ok(await service.listMyWork({ identity: reviewer, input: { limit: 1 } }))
+      expect(page.items[0]?.target.planId).toBe(first.planId)
+      const cursor = page.nextCursor
+      if (!cursor) throw new Error('Missing next page')
+      const next = () => service.listMyWork({ identity: reviewer, input: { cursor, limit: 1 } })
+      await first.write({
+        kind: 'self-review',
+        messageId: first.messageId,
+        dimension: 'risk',
+        grade: 'meets',
+        reason: 'Reviewed'
+      })
+      expect(ok(await next()).items[0]?.target.planId).toBe(second.planId)
+      for (const identity of [owner, reviewer]) {
+        await db.applicationPool.query(
+          'UPDATE project_assistant.plan_roles SET reviewer=$1 WHERE plan_id=$2',
+          [identity.subject, first.planId]
+        )
+      }
+      expect(await next()).toMatchObject({ kind: 'error', error: { code: 'cursor-expired' } })
     } finally {
       await db.close()
     }

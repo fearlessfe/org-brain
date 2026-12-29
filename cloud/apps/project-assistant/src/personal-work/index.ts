@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
   FingerprintSchema,
-  PageCursorSchema,
   PersonalWorkOperations,
   TimestampSchema,
   type Identity,
@@ -11,6 +10,7 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import { domainResult, fail, parseCommand } from '../project-domain/domain-error.js'
 import { projectColumns } from '../project-domain/domain-rows.js'
+import { encodeScopedCursor, readScopedCursor } from '../project-domain/scoped-cursor.js'
 import { roomOfPlanVersion } from '../project-domain/plan-roles.js'
 
 type Args<T extends 'listMyWork' | 'resolveWorkTarget'> = {
@@ -22,32 +22,17 @@ const cursorTimestamp = TimestampSchema.regex(/^[1-9]\d{3}-.+\.\d{6}Z$/)
 const cursorSchema = z
   .object({
     scope: FingerprintSchema,
+    queueFingerprint: FingerprintSchema,
     upper: cursorTimestamp,
     priority: z.number().int().min(0).max(1),
     enteredAt: cursorTimestamp,
     itemKey: FingerprintSchema
   })
   .strict()
+  .refine((value) => value.enteredAt <= value.upper)
 
 function fingerprint(parts: string[]) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-}
-
-function readCursor(cursor: string | undefined, scope: string) {
-  if (!cursor) return null
-  try {
-    const bytes = Buffer.from(cursor, 'base64url')
-    const parsed = cursorSchema.parse(JSON.parse(bytes.toString()))
-    if (
-      bytes.toString('base64url') !== cursor ||
-      parsed.scope !== scope ||
-      parsed.enteredAt > parsed.upper
-    )
-      fail('invalid-input')
-    return parsed
-  } catch {
-    return fail('invalid-input')
-  }
 }
 
 const timestamp = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`
@@ -101,17 +86,23 @@ const item = `jsonb_build_object(
   'enteredAt', to_char(recorded_at AT TIME ZONE 'UTC', ${timestamp})
 )`
 
+// Compare the full filtered queue at the first page’s cutoff, including rows before the cursor.
 const listSql = `${visibleWork},
-  page AS (
+  queue AS (
     SELECT * FROM visible
     WHERE ($3::uuid IS NULL OR project_id=$3)
       AND recorded_at<=COALESCE($4::timestamptz, statement_timestamp())
-      AND ($5::integer IS NULL OR (priority,recorded_at,item_key)>($5,$6::timestamptz,$7::text))
+  ),
+  page AS (
+    SELECT * FROM queue
+    WHERE ($5::integer IS NULL OR (priority,recorded_at,item_key)>($5,$6::timestamptz,$7::text))
     ORDER BY priority, recorded_at, item_key LIMIT $8
   )
   SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', ${timestamp}) AS "serverTime",
     count(*)::integer AS "badgeCount",
     count(*) FILTER (WHERE $3::uuid IS NULL OR project_id=$3)::integer AS total,
+    (SELECT encode(sha256(convert_to(COALESCE(string_agg(item_key, '' ORDER BY item_key), ''), 'UTF8')), 'hex')
+      FROM queue WHERE $5 IS NOT NULL OR ($8>0 AND (SELECT count(*) FROM page)=$8)) AS "queueFingerprint",
     (SELECT COALESCE(jsonb_agg(${item} ORDER BY priority,recorded_at,item_key), '[]') FROM page) AS items
   FROM visible`
 
@@ -138,8 +129,8 @@ export function createPersonalWork(pool: Pool) {
         const { projectId, limit = 30, countOnly, cursor } = parseCommand(listMyWork.input, input)
         const user = principal(identity)
         const scope = fingerprint([...user, projectId ?? 'all'])
-        const after = readCursor(cursor, scope)
-        const { rows } = await pool.query<{ items: unknown[] }>(listSql, [
+        const after = readScopedCursor(cursor, scope, cursorSchema)
+        const { rows } = await pool.query<{ items: unknown[]; queueFingerprint: string }>(listSql, [
           ...user,
           projectId ?? null,
           after?.upper ?? null,
@@ -150,24 +141,23 @@ export function createPersonalWork(pool: Pool) {
         ])
         const row = rows[0]
         if (!row) fail('service-unavailable')
+        const { queueFingerprint, items, ...counts } = row
+        if (after && after.queueFingerprint !== queueFingerprint) fail('cursor-expired')
         const page = listMyWork.output.parse({
-          ...row,
-          items: row.items.slice(0, limit),
+          ...counts,
+          items: items.slice(0, limit),
           nextCursor: null
         })
         const last = page.items.at(-1)
-        if (last && row.items.length > limit) {
-          page.nextCursor = PageCursorSchema.parse(
-            Buffer.from(
-              JSON.stringify({
-                scope,
-                upper: after?.upper ?? page.serverTime,
-                priority: last.kind === 'inspect-submission' ? 0 : 1,
-                enteredAt: last.enteredAt,
-                itemKey: last.itemKey
-              })
-            ).toString('base64url')
-          )
+        if (last && items.length > limit) {
+          page.nextCursor = encodeScopedCursor({
+            scope,
+            queueFingerprint,
+            upper: after?.upper ?? page.serverTime,
+            priority: last.kind === 'inspect-submission' ? 0 : 1,
+            enteredAt: last.enteredAt,
+            itemKey: last.itemKey
+          })
         }
         return page
       }),
