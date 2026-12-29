@@ -54,19 +54,32 @@ export function useWorkspaceStartup(
   }, [store, subject])
 }
 
-export function installWorkRefresh(intervalMs: number, run: (initial: boolean) => void) {
+export function installWorkRefresh(
+  store: ProjectAssistantStore,
+  intervalMs: number,
+  run: (initial: boolean) => void
+) {
+  const valid = store.captureWorkspacePage()
   let initial = true
   const refresh = () => {
-    if (isWindowVisible()) {
+    if (valid() && isWindowVisible()) {
       run(initial)
       initial = false
     }
   }
+  let revision = store.getState().workRevision
+  const unsubscribe = store.subscribe(() => {
+    if (store.getState().workRevision !== revision) {
+      revision = store.getState().workRevision
+      refresh()
+    }
+  })
   const stop = installWindowVisibilityInterval({ run: refresh, intervalMs })
   window.addEventListener('online', refresh)
   window.addEventListener('focus', refresh)
   return () => {
     stop()
+    unsubscribe()
     window.removeEventListener('online', refresh)
     window.removeEventListener('focus', refresh)
   }
@@ -75,13 +88,14 @@ export function installWorkRefresh(intervalMs: number, run: (initial: boolean) =
 export function useWorkBadge(store: ProjectAssistantStore, state: AssistantState) {
   const enabled =
     state.workCapabilities.kind === 'ready' && state.workCapabilities.value.personalWork
-  const { workspacePage, workRevision, roomAccessRevision } = state
+  const { workspacePage, roomAccessRevision } = state
   useEffect(() => {
     if (!enabled || workspacePage === 'work') {
       return
     }
     let latest: symbol | null = null
     const count = async () => {
+      const { workRevision } = store.getState()
       const ticket = Symbol()
       latest = ticket
       const valid = store.captureWorkspacePage()
@@ -90,10 +104,10 @@ export function useWorkBadge(store: ProjectAssistantStore, state: AssistantState
         store.setWorkCount(result.kind === 'ok' ? result.value.badgeCount : null)
       }
     }
-    const stop = installWorkRefresh(60_000, () => void count())
+    const stop = installWorkRefresh(store, 60_000, () => void count())
     return () => {
       latest = null
       stop()
     }
-  }, [store, enabled, workspacePage, workRevision, roomAccessRevision])
+  }, [store, enabled, workspacePage, roomAccessRevision])
 }

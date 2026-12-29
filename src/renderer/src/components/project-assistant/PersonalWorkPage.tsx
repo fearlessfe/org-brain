@@ -100,7 +100,6 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
   const [busy, setBusy] = useState(false)
   const showSpinner = useDelayedBusy(busy)
   const request = useRef<symbol | null>(null)
-  const loadedRevision = useRef<number | null>(null)
   const [visible, setVisible] = useState(false)
   const projects =
     state.projects.kind === 'ready'
@@ -136,7 +135,7 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       return
     }
     const valid = startRequest()
-    loadedRevision.current = store.getState().workRevision
+    let revision = store.getState().workRevision
     setExpired(mode === 'expired')
     const append = mode === 'more'
     const items = new Map((append ? page?.items : [])?.map((item) => [item.itemKey, item]))
@@ -147,22 +146,21 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       if (!valid()) {
         return
       }
-      if (loadedRevision.current !== store.getState().workRevision) {
-        break
+      const expiredCursor =
+        cursor &&
+        result.kind === 'error' &&
+        (result.error.code === 'invalid-input' || result.error.code === 'cursor-expired')
+      if (expiredCursor || revision !== store.getState().workRevision) {
+        revision = store.getState().workRevision
+        setVisible(false)
+        setPage(undefined)
+        store.setWorkCount(null)
+        cursor = null
+        items.clear()
+        restore = 0
+        continue
       }
       if (result.kind === 'error') {
-        if (
-          cursor &&
-          (result.error.code === 'invalid-input' || result.error.code === 'cursor-expired')
-        ) {
-          setVisible(false)
-          setPage(undefined)
-          store.setWorkCount(null)
-          cursor = null
-          items.clear()
-          restore = 0
-          continue
-        }
         setPage(undefined)
         store.setWorkCount(null)
         setError(result.error)
@@ -231,14 +229,8 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     if (!enabled) {
       return
     }
-    return installWorkRefresh(15_000, (initial) => refresh(initial))
+    return installWorkRefresh(store, 15_000, (initial) => refresh(initial))
   }, [enabled, filter, store])
-
-  useEffect(() => {
-    if (enabled && !busy && loadedRevision.current !== state.workRevision) {
-      refresh(false)
-    }
-  }, [enabled, busy, state.workRevision])
 
   return (
     <>
