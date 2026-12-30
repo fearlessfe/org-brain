@@ -32,11 +32,29 @@ export function AssistantMemoryStatus({
     return () => clearTimeout(timer)
   }, [store, pending, memoryStatus])
   let message = t('projectAssistant.memoryChecking', 'Checking memory index…')
-  if (
-    memoryStatus.kind === 'error' ||
-    status?.kind === 'degraded' ||
-    status?.cleanup.kind === 'degraded'
-  ) {
+  const memory = state.capabilities?.kind === 'ready' ? state.capabilities.value.memory : null
+  if (memoryStatus.kind === 'error') {
+    message = t(
+      'projectAssistant.memoryIndexUnknown',
+      'Index status is unknown. Saved project context is available.'
+    )
+  } else if (status?.kind === 'degraded' && status.reason === 'unsupported') {
+    message =
+      memory?.kind === 'supported'
+        ? t(
+            'projectAssistant.memoryIndexManaged',
+            'Conversation memory is enabled. The service does not report indexing progress. Saved project context is available.'
+          )
+        : memory?.kind === 'unsupported'
+          ? t(
+              'projectAssistant.memoryNotConfigured',
+              'Conversation memory is disabled. Saved project context is available.'
+            )
+          : t(
+              'projectAssistant.memoryIndexUnknown',
+              'Index status is unknown. Saved project context is available.'
+            )
+  } else if (status?.kind === 'degraded' || status?.cleanup.kind === 'degraded') {
     message = t(
       'projectAssistant.memoryIndexUnavailable',
       'Memory indexing is unavailable. Saved context is still available.'

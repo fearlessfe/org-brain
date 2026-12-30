@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { BookOpen, Tags } from 'lucide-react-native'
-import { useEffect, useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import {
   ContextCategorySchema,
   type VisibleMemoryItem,
@@ -22,6 +22,7 @@ import { WorkspaceMessageImages } from './WorkspaceMessageImages'
 import { valueOf } from './workspace-service'
 
 type Cursor = NonNullable<OperationOutput<'listProjects'>['nextCursor']>
+const firstPage: Cursor[] = []
 type Category = VisibleMemoryItem['entry']['category']
 type Destination = { item: VisibleMemoryItem; source: boolean }
 
@@ -57,26 +58,26 @@ export function WorkspaceMemory(props: HubProps) {
     return () => clearTimeout(timer)
   }, [draft, query])
   const [destination, open] = useState<Destination>()
+  const scroll = useRef<ScrollViewInstance>(null)
   const page = useInfiniteQuery({
     queryKey: ['visible-memory', projectId, category, query],
-    initialPageParam: undefined,
-    queryFn: ({ pageParam }: { pageParam?: Cursor }) =>
-      valueOf(bridge.searchVisibleMemory({ projectId, category, query, cursor: pageParam })),
-    getNextPageParam: (p) => p.nextCursor ?? undefined,
+    enabled: !destination,
+    initialPageParam: firstPage,
+    queryFn: ({ pageParam }) =>
+      valueOf(bridge.searchVisibleMemory({ projectId, category, query, cursor: pageParam.at(-1) })),
+    getNextPageParam: (p, _, cursors) => (p.nextCursor ? [...cursors, p.nextCursor] : undefined),
+    getPreviousPageParam: (_, _pages, cursors) =>
+      cursors.length ? cursors.slice(0, -1) : undefined,
+    maxPages: 1,
     refetchInterval: 15000,
     gcTime: 0
   })
+  const position = page.data?.pageParams[0]
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false })
+  }, [position, projectId, category, query])
   if (destination) {
-    return (
-      <MemoryDetail
-        bridge={bridge}
-        destination={destination}
-        back={() => {
-          open(undefined)
-          void page.refetch()
-        }}
-      />
-    )
+    return <MemoryDetail bridge={bridge} destination={destination} back={() => open(undefined)} />
   }
   const labels = {
     goal: t('projectAssistant.goal', 'Goal'),
@@ -87,10 +88,10 @@ export function WorkspaceMemory(props: HubProps) {
   }
   const all = t('projectAssistant.memoryAllCategories', 'All categories')
   const hint = t('projectAssistant.memorySearchHint', 'Search saved project context')
-  const groups = new Map<ProjectId, Map<string, VisibleMemoryItem>>()
-  for (const item of page.data?.pages.flatMap((p) => p.items) ?? []) {
-    const group = groups.get(item.projectId) ?? new Map<string, VisibleMemoryItem>()
-    group.set(item.entry.id, item)
+  const groups = new Map<ProjectId, VisibleMemoryItem[]>()
+  for (const item of page.data?.pages[0].items ?? []) {
+    const group = groups.get(item.projectId) ?? []
+    group.push(item)
     groups.set(item.projectId, group)
   }
   const submit = () => (draft.trim() === query ? void page.refetch() : search(draft.trim()))
@@ -100,7 +101,11 @@ export function WorkspaceMemory(props: HubProps) {
       back={back}
       refresh={submit}
     >
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
+      <ScrollView
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.stack}
+      >
         <MobileSearchField
           value={draft}
           onChangeText={(value) => {
@@ -150,6 +155,7 @@ export function WorkspaceMemory(props: HubProps) {
         </Text>
         <HubResults
           page={page}
+          paged
           empty={
             !groups.size
               ? t(
@@ -159,8 +165,7 @@ export function WorkspaceMemory(props: HubProps) {
               : undefined
           }
         >
-          {Array.from(groups, ([id, group]) => {
-            const items = Array.from(group.values())
+          {Array.from(groups, ([id, items]) => {
             const first = items[0]
             return (
               <ListGroup key={id}>

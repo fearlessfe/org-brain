@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { AssistantClientError } from '../../../src/main/project-assistant/client-protocol'
 import { LIST_FACE_SLOT } from '../components/list/ListGroup'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { feedback, pressedStyle, spacing, radii, type } from '../theme/mobile-theme'
@@ -178,8 +179,10 @@ export function Action({
 }
 
 export function QueryFeedback({
-  query
+  query,
+  draftRetained
 }: {
+  draftRetained?: boolean
   query: { isPending: boolean; error: Error | null; refetch(): unknown }
 }) {
   const styles = useWorkspaceStyles()
@@ -188,7 +191,18 @@ export function QueryFeedback({
     return (
       <View style={styles.group}>
         <Text accessibilityRole="alert" style={styles.error}>
-          {query.error.message}
+          {query.error instanceof AssistantClientError &&
+          query.error.error.code === 'service-unavailable'
+            ? draftRetained
+              ? t(
+                  'projectAssistant.workDraftRetained',
+                  'Could not refresh. Your review is still here. Retry to continue.'
+                )
+              : t(
+                  'projectAssistant.refreshFailed',
+                  'Could not refresh. Check your connection and try again.'
+                )
+            : query.error.message}
         </Text>
         <Action label={t('common.retry', 'Retry')} onPress={() => void query.refetch()} />
       </View>

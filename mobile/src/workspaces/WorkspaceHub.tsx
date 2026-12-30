@@ -8,6 +8,7 @@ import type {
   ProjectAssistantBridge,
   ProjectId
 } from '@orca-cloud/project-assistant-contract'
+import { AssistantClientError } from '../../../src/main/project-assistant/client-protocol'
 import { ListGroup, ListRow, LIST_LEADING_INSET } from '../components/list/ListGroup'
 import { NavBar } from '../components/nav-bar/NavBar'
 import { NavBarButton } from '../components/nav-bar/NavBarButton'
@@ -28,10 +29,10 @@ export function useHubCapabilities(bridge: ProjectAssistantBridge) {
     queryFn: async () => {
       const result = await bridge.getWorkCapabilities({})
       if (result.kind === 'error') {
-        if (!result.error.retryable) {
+        if (result.error.code !== 'service-unavailable' && !result.error.retryable) {
           return null
         }
-        throw new Error(result.error.message)
+        throw new AssistantClientError(result.error)
       }
       return result.value
     },
@@ -217,13 +218,17 @@ export function HubFilters({
 export function HubResults({
   page,
   empty,
+  paged,
   children
 }: {
+  paged?: boolean
   page: {
     isPending: boolean
     error: Error | null
     refetch(): unknown
     hasNextPage: boolean
+    hasPreviousPage: boolean
+    fetchPreviousPage(): unknown
     isFetching: boolean
     fetchNextPage(): unknown
   }
@@ -238,12 +243,27 @@ export function HubResults({
       {!page.error && !page.isPending && (
         <>
           {empty ? <Text style={styles.meta}>{empty}</Text> : children}
-          {page.hasNextPage && (
-            <Action
-              label={t('projectAssistant.loadMore', 'Load more')}
-              disabled={page.isFetching}
-              onPress={() => void page.fetchNextPage()}
-            />
+          {(page.hasPreviousPage || page.hasNextPage) && (
+            <View style={styles.row}>
+              {page.hasPreviousPage && (
+                <Action
+                  label={t('projectAssistant.memoryPrevious', 'Previous page')}
+                  disabled={page.isFetching}
+                  onPress={() => void page.fetchPreviousPage()}
+                />
+              )}
+              {page.hasNextPage && (
+                <Action
+                  label={
+                    paged
+                      ? t('projectAssistant.memoryNext', 'Next page')
+                      : t('projectAssistant.loadMore', 'Load more')
+                  }
+                  disabled={page.isFetching}
+                  onPress={() => void page.fetchNextPage()}
+                />
+              )}
+            </View>
           )}
         </>
       )}

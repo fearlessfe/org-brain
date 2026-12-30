@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { Animated, Text, View } from 'react-native'
 import { Archive, CircleUserRound, Folder, FolderPlus, LogOut } from 'lucide-react-native'
 import type { ProjectAssistantBridge } from '@orca-cloud/project-assistant-contract'
+import { AssistantClientError } from '../../../src/main/project-assistant/client-protocol'
 import { listWorkspaceProjects } from '../../../src/shared/project-assistant-repositories'
 import { MobileStateView } from '../components/feedback/MobileStateView'
 import { ListGroup, ListRow, LIST_FACE_INSET, SectionHeader } from '../components/list/ListGroup'
@@ -49,7 +50,7 @@ export function WorkspaceCatalog({
   const { client, state } = useHostClient(computer?.id)
   const capabilities = useHubCapabilities(bridge)
   const [hub, setHub] = useState<HubPage | null>(null)
-  const features = capabilities.isSuccess ? capabilities.data : null
+  const features = capabilities.data
   const activeHub = hub && features?.[hub] ? hub : null
   useLayoutEffect(() => {
     if (!activeHub) {
@@ -85,7 +86,12 @@ export function WorkspaceCatalog({
   if (activeHub) {
     const props = {
       bridge,
-      projects: page.isSuccess ? projects : [],
+      projects:
+        page.isSuccess ||
+        (page.error instanceof AssistantClientError &&
+          page.error.error.code === 'service-unavailable')
+          ? projects
+          : [],
       loadingProjects: page.isFetchingNextPage,
       loadProjects: page.hasNextPage ? () => void page.fetchNextPage() : undefined,
       back: () => setHub(null)

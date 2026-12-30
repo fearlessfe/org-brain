@@ -1,6 +1,6 @@
 # TencentDB-Agent-Memory
 
-Deploy the published `agentmemory/memory-core`, `memory-hub` and `memory-proxy` images at the digests in `compose.fragment.yaml`. There are no source patches, builds or replacement entrypoints. Configuration files and data volumes are the only mounts.
+Deploy the published `agentmemory/memory-core`, `memory-hub` and `memory-proxy` images at the digests in `compose.fragment.yaml`. There are no source patches, builds or replacement entrypoints. The Proxy also mounts a read-only Node.js configuration check.
 
 Core stays on a private Docker network without a gateway bearer key because the standard Proxy authenticates users through Core using normal user keys. Do not publish Core's port. Initialize the administrator once through `/v3/internal/meta/user/init-admin`, then configure the cloud service's `PROJECT_ASSISTANT_TENCENT_ADMIN_USER_KEY` and a stable encryption seed. User keys returned by the standard user creation API are encrypted in PostgreSQL.
 
@@ -19,7 +19,9 @@ tdai:
     injectL2L3: false
 ```
 
-Restart the Proxy after a change and confirm the configuration health check passes. Preserve the remaining private settings. `coreSkill.serviceToken` and `tdai.apiKey` are empty. Both endpoints point at private Core. Set `sessionInit.headerAutoSelect.onMismatch` to `form`, not the unsupported value `error`. Configure persistent SQLite Proxy storage in `/data/proxy`. For a privately supplied model, assign `claude-code` to an official `custom_unified` upstream group through Hub or `/v3/meta/instance-upstream/groups/*`; use the same Anthropic-compatible URL and server API key as the cloud agent. This selects the official self-paid upstream path and skips platform credit reporting.
+Deploy `verify-proxy-config.cjs` alongside the Compose fragment and use the parent `compose.yaml`. Recreate the Proxy when upgrading so it receives the new mount and `NODE_OPTIONS`. Node loads the check before the Proxy starts and on each health check. Startup fails if any of the three injection flags is missing or differs from boolean `false`, or if the configuration cannot be read. Replace the configuration and recreate the container together. A health check alone cannot stop an already running process.
+
+Confirm that the Proxy is healthy after each change. Preserve the remaining private settings. `coreSkill.serviceToken` and `tdai.apiKey` are empty. Both endpoints point at private Core. Set `sessionInit.headerAutoSelect.onMismatch` to `form`, not the unsupported value `error`. Configure persistent SQLite Proxy storage in `/data/proxy`. For a privately supplied model, assign `claude-code` to an official `custom_unified` upstream group through Hub or `/v3/meta/instance-upstream/groups/*`; use the same Anthropic-compatible URL and server API key as the cloud agent. This selects the official self-paid upstream path and skips platform credit reporting.
 
 Cloud answers and their token counts use `/claude-code/default/v1/messages` and `/messages/count_tokens`. The adapter supplies the standard user key and conversation/team/agent/task headers. Read tools use the registered session and official user key; the model cannot choose another workspace or service endpoint. Each workspace shares one Team, Agent and Task; each room has a separate session. The shared Task allows official L1 recall across rooms without removing the workspace boundary. Structured context extraction and history checkpoint models call the model upstream directly so their internal JSON is not recorded as user conversation.
 

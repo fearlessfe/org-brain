@@ -14,18 +14,32 @@ import { useWorkspaceAction } from './workspace-queries'
 import { valueOf } from './workspace-service'
 import { useWorkspaceComputer, WorkspaceComputerPicker } from './WorkspaceComputer'
 import { TaskDispatch } from './TaskDispatch'
-import { ExecutionResult, Inspection, WorkEvent, type ChangeWork } from './TaskActivity'
+import {
+  ExecutionResult,
+  Inspection,
+  WorkEvent,
+  type ChangeWork,
+  type useInspectionDraft
+} from './TaskActivity'
 import { TaskGroup, type TaskProps } from './TaskControls'
 import { TaskFiles } from './TaskFiles'
 import { TaskTeam } from './TaskTeam'
 import { TaskReviews } from './TaskReviews'
 
-export function WorkspaceTask(props: TaskProps & { workItem?: PersonalWorkItem }) {
+export type WorkReceipt = { kind: 'accepted' | 'started' } | { kind: 'returned'; executor?: string }
+
+type WorkTarget = {
+  item: PersonalWorkItem
+  draft: ReturnType<typeof useInspectionDraft>
+  complete: (receipt: WorkReceipt) => void
+}
+
+export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
   const { bridge, project, plan, subject } = props
   const { computer } = useWorkspaceComputer()
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
-  const { workItem } = props
+  const workItem = props.target?.item
   const planId = plan.id
   const version = workItem?.target.version ?? plan.currentVersion
   const projectId = project.id
@@ -92,7 +106,18 @@ export function WorkspaceTask(props: TaskProps & { workItem?: PersonalWorkItem }
       return Promise.resolve(false)
     }
     const input = { planId, version, expectedRevision: state.revision, action: step }
-    return action.run(input, (requestId) => valueOf(bridge.updatePlanWork({ ...input, requestId })))
+    return action.run(input, async (requestId) => {
+      await valueOf(bridge.updatePlanWork({ ...input, requestId }))
+      if (step.kind === 'inspect') {
+        props.target?.complete(
+          step.checks.every((check) => check.passed)
+            ? { kind: 'accepted' }
+            : { kind: 'returned', executor: team?.memberLabels?.[team.executor] }
+        )
+      } else if (step.kind === 'start') {
+        props.target?.complete({ kind: 'started' })
+      }
+    })
   }
   const events = work.error ? [] : (work.data?.pages.flatMap((p) => p.events) ?? [])
   if (
@@ -108,7 +133,10 @@ export function WorkspaceTask(props: TaskProps & { workItem?: PersonalWorkItem }
     return (
       <View style={styles.stack}>
         {doc.error || work.error || roles.error ? (
-          <QueryFeedback query={doc.error ? doc : work.error ? work : roles} />
+          <QueryFeedback
+            draftRetained={!!props.target?.draft[0]}
+            query={doc.error ? doc : work.error ? work : roles}
+          />
         ) : (
           <ActivityIndicator />
         )}
@@ -196,7 +224,12 @@ export function WorkspaceTask(props: TaskProps & { workItem?: PersonalWorkItem }
             <TaskDispatch task={task} execution={execution.data} markdown={doc.data.markdown} />
           )}
           {current && reviewer && state.stage === 'submitted' && (
-            <Inspection key={`inspect-${state.submission}`} task={task} change={change} />
+            <Inspection
+              key={`inspect-${state.submission}`}
+              draft={props.target?.draft}
+              task={task}
+              change={change}
+            />
           )}
           {action.error && (
             <Text accessibilityRole="alert" style={styles.error}>

@@ -4,6 +4,7 @@ import { fetch as expoFetch } from 'expo/fetch'
 import * as SecureStore from 'expo-secure-store'
 import { createWorkspaceClient } from '../../../src/main/project-assistant/workspace-client'
 import {
+  AssistantClientError,
   StoredSessionSchema,
   PendingAuthSchema
 } from '../../../src/main/project-assistant/client-protocol'
@@ -57,7 +58,7 @@ export function openWorkspaceService() {
 export async function valueOf<T>(request: Promise<Result<T>>): Promise<T> {
   const result = await request
   if (result.kind === 'error') {
-    throw new Error(result.error.message)
+    throw new AssistantClientError(result.error)
   }
   return result.value
 }

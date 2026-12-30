@@ -6,9 +6,11 @@ import type { OperationOutput } from '@orca-cloud/project-assistant-contract'
 import { ListGroup, ListRow, LIST_LEADING_INSET, SectionHeader } from '../components/list/ListGroup'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
-import { QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
+import { AssistantClientError } from '../../../src/main/project-assistant/client-protocol'
+import { useInspectionDraft } from './TaskActivity'
+import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { HubFilters, HubResults, HubScreen, useProjectFilter, type HubProps } from './WorkspaceHub'
-import { WorkspaceTask } from './WorkspaceTask'
+import { WorkspaceTask, type WorkReceipt } from './WorkspaceTask'
 
 type Props = HubProps & { subject: string; apiOrigin: string }
 type Cursor = NonNullable<OperationOutput<'listMyWork'>['nextCursor']>
@@ -24,6 +26,7 @@ export function WorkspaceWork(props: Props) {
   const cache = useQueryClient()
   const page = useInfiniteQuery({
     queryKey: ['my-work', projectId],
+    enabled: !key,
     initialPageParam: undefined,
     queryFn: async ({ pageParam }: { pageParam?: Cursor }) => {
       const result = await bridge.listMyWork({ projectId, cursor: pageParam })
@@ -35,7 +38,7 @@ export function WorkspaceWork(props: Props) {
         throw new ExpiredCursor()
       }
       if (result.kind === 'error') {
-        throw new Error(result.error.message)
+        throw new AssistantClientError(result.error)
       }
       return result.value
     },
@@ -51,16 +54,7 @@ export function WorkspaceWork(props: Props) {
   }, [cache, page.error, projectId])
   const title = t('projectAssistant.myWork', 'My work')
   if (key) {
-    return (
-      <WorkTarget
-        {...props}
-        itemKey={key}
-        back={() => {
-          open(undefined)
-          void page.refetch()
-        }}
-      />
-    )
+    return <WorkTarget {...props} key={key} itemKey={key} back={() => open(undefined)} />
   }
   const items = new Map(
     page.data?.pages.flatMap((p) => p.items).map((item) => [item.itemKey, item])
@@ -132,21 +126,61 @@ export function WorkspaceWork(props: Props) {
 function WorkTarget({ bridge, subject, apiOrigin, itemKey, back }: Props & { itemKey: string }) {
   const t = useMobileTranslation()
   const styles = useWorkspaceStyles()
+  const draft = useInspectionDraft()
+  const [receipt, complete] = useState<WorkReceipt & { version: number; revision: number }>()
   const target = useQuery({
     queryKey: ['work-target', itemKey],
+    enabled: !receipt,
     queryFn: async () => {
       const result = await bridge.resolveWorkTarget({ itemKey })
       if (result.kind === 'error' && result.error.code === 'not-found') {
         return null
       }
       if (result.kind === 'error') {
-        throw new Error(result.error.message)
+        throw new AssistantClientError(result.error)
       }
       return result.value
     },
     gcTime: 0,
     refetchInterval: 15000
   })
+  if (receipt) {
+    const title =
+      receipt.kind === 'accepted'
+        ? t('projectAssistant.workAccepted', 'Delivery accepted')
+        : receipt.kind === 'returned'
+          ? t('projectAssistant.workSentBack', 'Returned for rework')
+          : t('projectAssistant.workStarted', 'Rework started')
+    return (
+      <HubScreen title={t('projectAssistant.myWork', 'My work')} back={back}>
+        <ScrollView contentContainerStyle={styles.stack}>
+          <View style={styles.panel}>
+            <Text accessibilityLiveRegion="polite" style={styles.title}>
+              {title}
+            </Text>
+            <Text style={styles.meta}>
+              {t('projectAssistant.workSubmission', 'v{{version}} · Submission #{{revision}}', {
+                version: receipt.version,
+                revision: receipt.revision
+              })}
+            </Text>
+            {receipt.kind === 'returned' && receipt.executor && (
+              <Text style={styles.body}>
+                {t('projectAssistant.workNextExecutor', 'Assigned to {{name}} for rework.', {
+                  name: receipt.executor
+                })}
+              </Text>
+            )}
+          </View>
+          <Action
+            primary
+            label={t('projectAssistant.backToWork', 'Back to my work')}
+            onPress={back}
+          />
+        </ScrollView>
+      </HubScreen>
+    )
+  }
   const resolved = target.isSuccess ? target.data : null
   const item = resolved?.item
   return (
@@ -162,11 +196,20 @@ function WorkTarget({ bridge, subject, apiOrigin, itemKey, back }: Props & { ite
           apiOrigin={apiOrigin}
           project={resolved.project}
           plan={{ id: item.target.planId, title: item.title, currentVersion: item.currentVersion }}
-          workItem={item}
+          target={{
+            item,
+            draft,
+            complete: (result) =>
+              complete({
+                ...result,
+                version: item.target.version,
+                revision: item.target.submission
+              })
+          }}
         />
       ) : (
         <View style={styles.stack}>
-          <QueryFeedback query={target} />
+          <QueryFeedback draftRetained={!!draft[0]} query={target} />
           {target.isSuccess && (
             <Text style={styles.meta}>
               {t(

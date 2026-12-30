@@ -166,16 +166,29 @@ export function WorkEvent({
 }
 
 const marks = ['pass', 'fail'] as const
-export function Inspection({ task, change }: { task: TaskContext; change: ChangeWork }) {
+export function useInspectionDraft() {
+  return useState<{ criterion: string; passed?: boolean; note: string }[]>()
+}
+
+export function Inspection({
+  task,
+  change,
+  draft
+}: {
+  task: TaskContext
+  change: ChangeWork
+  draft?: ReturnType<typeof useInspectionDraft>
+}) {
   const { work, action } = task
   const { submission } = work
   const t = useMobileTranslation()
   const styles = useWorkspaceStyles()
-  const [checks, setChecks] = useState<{ criterion: string; passed?: boolean; note: string }[]>(
-    () => work.criteria.map((criterion) => ({ criterion, passed: undefined, note: '' }))
-  )
+  const local = useInspectionDraft()
+  const [saved, setChecks] = draft ?? local
+  const empty = work.criteria.map((criterion) => ({ criterion, passed: undefined, note: '' }))
+  const checks = saved ?? empty
   const update = (i: number, patch: Partial<(typeof checks)[number]>) =>
-    setChecks((all) => all.map((entry, n) => (n === i ? { ...entry, ...patch } : entry)))
+    setChecks((all) => (all ?? empty).map((entry, n) => (n === i ? { ...entry, ...patch } : entry)))
   const entry = work.events.find((e) => e.revision === submission)
   if (!entry || entry.action.kind !== 'submit' || submission === null) {
     return null
