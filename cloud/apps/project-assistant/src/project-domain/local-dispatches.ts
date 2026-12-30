@@ -95,6 +95,12 @@ const DispatchRowSchema = z.object({
   updated_at: z.union([z.date(), z.string()])
 })
 
+// Reads can precede the lease sweeper. Only the current, non-revoked attempt can enter recovery.
+export const expiredDispatchLease = `d.revoked_at IS NULL AND a.revoked_at IS NULL
+  AND a.id=d.active_attempt_id AND a.dispatch_id=d.id AND a.attempt_number=d.active_attempt_number
+  AND d.status=a.status AND a.status IN ('claimed','starting','running','awaiting-approval','awaiting-input')
+  AND a.lease_expires_at<=statement_timestamp()`
+
 const DISPATCH_SELECT = `
   SELECT
     d.id,
@@ -121,7 +127,7 @@ const DISPATCH_SELECT = `
     d.git_delivery,
     d.result_visibility,
     d.proposal_hash,
-    d.status,
+    CASE WHEN ${expiredDispatchLease} THEN 'recovery-pending' ELSE d.status END AS status,
     d.active_attempt_number,
     d.active_attempt_id,
     COALESCE(a.claim_epoch, 0) AS claim_epoch,

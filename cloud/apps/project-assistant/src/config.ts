@@ -22,6 +22,16 @@ const ConfigSchema = z.object({
   PROJECT_ASSISTANT_PORT: z.coerce.number().int().min(1).max(65535).default(4319)
 })
 
+function workActivityAudience(value = 'off'): 'all' | ReadonlySet<string> {
+  const setting = value.trim().toLowerCase()
+  if (setting === 'all') return 'all'
+  if (setting === 'off') return new Set()
+  const accounts = z.array(z.string().trim().uuid()).safeParse(setting.split(','))
+  if (!accounts.success)
+    throw new Error('Invalid project assistant configuration: PROJECT_ASSISTANT_WORK_ACTIVITY')
+  return new Set(accounts.data)
+}
+
 const DatabaseUrlSchema = z
   .string()
   .url()
@@ -42,6 +52,7 @@ export type BackendConfig =
       kind: 'enabled'
       databaseUrl: string
       identity: IdentityConfig
+      workActivity: ReturnType<typeof workActivityAudience>
       office?: OfficeApps
       google?: ReturnType<typeof googleConfiguration>
       secrets?: CloudSecretConfiguration
@@ -88,6 +99,7 @@ function loadBackendConfig(env: NodeJS.ProcessEnv): BackendConfig {
       'PROJECT_ASSISTANT_DATABASE_URL'
     ),
     identity: loadIdentityConfig(env),
+    workActivity: workActivityAudience(env.PROJECT_ASSISTANT_WORK_ACTIVITY),
     ...(google ? { google } : {}),
     ...(Object.keys(office).length ? { office } : {}),
     ...(secrets ? { secrets } : {}),

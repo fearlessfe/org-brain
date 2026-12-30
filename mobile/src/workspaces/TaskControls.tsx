@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import type {
   OperationOutput,
+  PlanWorkItem,
   ProjectAssistantBridge,
   Plan,
   Project
@@ -95,4 +96,32 @@ export function Choices<T extends string>({
       </View>
     </View>
   )
+}
+
+export function matchesWorkItem(item: PlanWorkItem, state: TaskState, team: ReviewData) {
+  const { version, submission, conversationId } = item.target
+  if ((team.evidenceRoomId ?? team.roomId) !== conversationId) {
+    return false
+  }
+  if (item.kind === 'review-plan') {
+    return (
+      state.stage !== 'accepted' &&
+      (version > state.version ||
+        ['discussion', 'deferred', 'changes-requested'].includes(state.stage))
+    )
+  }
+  if (item.kind === 'check-version') {
+    return state.stage === 'approved' && version > state.version
+  }
+  if (version !== state.version || (submission !== undefined && submission !== state.submission)) {
+    return false
+  }
+  const stage = {
+    'inspect-submission': 'submitted',
+    rework: 'rework',
+    start: 'ready',
+    'in-progress': 'in-progress',
+    'create-task': 'approved'
+  }[item.kind]
+  return state.stage === stage
 }

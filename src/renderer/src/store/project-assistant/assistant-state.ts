@@ -55,6 +55,7 @@ export type AssistantState = {
   workspacePage: WorkspacePage
   workCapabilities: Resource<OperationOutput<'getWorkCapabilities'>>
   workCount: number | null
+  workRisk: boolean
   capabilities?: Resource<
     Extract<Awaited<ReturnType<ProjectAssistantBridge['getCapabilities']>>, { kind: 'ok' }>['value']
   >
@@ -70,6 +71,7 @@ export type AssistantState = {
   messages: Resource<OperationOutput<'listMessages'>>
   messageHistory: 'latest' | 'legacy'
   planSelection: { planId: PlanId; version: 'latest' | number } | null
+  workDispatch: string | null
   openInspection: { planId: PlanId; submission: number } | null
   inspectionDrafts: Record<string, DeliveryCheckDraft[]>
   context: Resource<ContextVersion>
@@ -116,6 +118,7 @@ export function emptyRoomEvidence() {
     contextHistory: { kind: 'idle' as const },
     proposals: { kind: 'idle' as const },
     planSelection: null,
+    workDispatch: null,
     openInspection: null,
     inspectionDrafts: {},
     plans: { kind: 'idle' as const },
@@ -167,6 +170,7 @@ export function initialAssistantState(): AssistantState {
     workspacePage: 'project',
     workCapabilities: { kind: 'idle' },
     workCount: null,
+    workRisk: false,
     session: { kind: 'idle' },
     projects: { kind: 'idle' },
     projectId: null,

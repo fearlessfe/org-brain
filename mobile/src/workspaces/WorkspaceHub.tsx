@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, ChevronLeft, Folder, Inbox, RotateCw } from 'lucide-react-native'
+import { BookOpen, ChevronLeft, Folder, Inbox, RotateCw, TriangleAlert } from 'lucide-react-native'
 import { useState, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -60,6 +60,8 @@ export function HubLinks({
     gcTime: 0
   })
   const work = t('projectAssistant.myWork', 'My work')
+  const risk = count.isSuccess && count.data.hasRisk
+  const WorkIcon = risk ? TriangleAlert : Inbox
   const badge = count.isSuccess ? count.data.badgeCount : 0
   if (!features.personalWork && !features.visibleMemory) {
     return null
@@ -69,8 +71,14 @@ export function HubLinks({
       {features.personalWork && (
         <ListRow
           title={work}
-          accessibilityLabel={badge ? work + ', ' + badge : work}
-          leading={<Inbox size={20} color={colors.textPrimary} />}
+          accessibilityLabel={[
+            work,
+            badge || null,
+            risk ? t('projectAssistant.workRisk', 'Work risk flagged') : null
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          leading={<WorkIcon size={20} color={colors.textPrimary} />}
           accessory={
             badge > 0 && (
               <View style={styles.countBadge}>

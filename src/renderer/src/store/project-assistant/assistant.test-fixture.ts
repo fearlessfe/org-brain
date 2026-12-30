@@ -127,6 +127,8 @@ export function createAssistantFixture(): AssistantFixture {
   const bridge: ProjectAssistantBridge = {
     getWorkCapabilities: async () => unsupported(),
     listMyWork: async () => unsupported(),
+    updateMyWork: async () => unsupported(),
+    planReviewRequest: async () => unsupported(),
     resolveWorkTarget: async () => unsupported(),
     searchVisibleMemory: async () => unsupported(),
     getCapabilities: async () => unsupported(),

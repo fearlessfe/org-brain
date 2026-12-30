@@ -12,6 +12,10 @@ export function planWorkIpcOperations(
       ),
     listMyWork: (raw) =>
       client.bridge.listMyWork(parseInput(OperationSchemas.listMyWork.input, raw)),
+    updateMyWork: (raw) =>
+      client.bridge.updateMyWork(parseInput(OperationSchemas.updateMyWork.input, raw)),
+    planReviewRequest: (raw) =>
+      client.bridge.planReviewRequest(parseInput(OperationSchemas.planReviewRequest.input, raw)),
     resolveWorkTarget: (raw) =>
       client.bridge.resolveWorkTarget(parseInput(OperationSchemas.resolveWorkTarget.input, raw)),
     searchVisibleMemory: (raw) =>

@@ -22,7 +22,7 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
       return
     }
     navigation++
-    set({ workspacePage, openInspection: null })
+    set({ workspacePage, workDispatch: null, openInspection: null })
   }
   const captureWorkspacePage = () => {
     const current = navigation
@@ -55,7 +55,7 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
         if (count.kind !== 'ok') {
           return
         }
-        page = count.value.badgeCount > 0 ? 'work' : 'project'
+        page = count.value.badgeCount > 0 || count.value.hasRisk ? 'work' : 'project'
       }
       if (valid() && untouched() && get().workspacePage === 'project') {
         showWorkspacePage(
@@ -83,7 +83,7 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
             workCapabilities,
             ...(workCapabilities.kind !== 'loading' &&
             (workCapabilities.kind !== 'ready' || !workCapabilities.value.personalWork)
-              ? { workCount: null }
+              ? { workCount: null, workRisk: false }
               : {}),
             ...(!available && page !== 'project' && workCapabilities.kind !== 'loading'
               ? { workspacePage: 'project' as const }
@@ -92,12 +92,18 @@ export function createWorkspaceNavigation(runtime: AssistantRuntime) {
         },
         'session'
       ),
-    setWorkCount: (workCount: number | null) => {
-      if (get().workCount !== workCount) {
-        set({ workCount })
+    setWorkCount: (workCount: number | null, workRisk = false) => {
+      if (get().workCount !== workCount || get().workRisk !== workRisk) {
+        set({ workCount, workRisk })
       }
     },
     listMyWork: (input: OperationInput<'listMyWork'>) => safely(() => bridge.listMyWork(input)),
+    readWorkDispatch: (input: OperationInput<'getLocalDispatch'>) =>
+      safely(() => bridge.getLocalDispatch(input)),
+    updateMyWork: (input: OperationInput<'updateMyWork'>) =>
+      safely(() => bridge.updateMyWork(input)),
+    planReviewRequest: (input: OperationInput<'planReviewRequest'>) =>
+      safely(() => bridge.planReviewRequest(input)),
     resolveWorkTarget: (input: OperationInput<'resolveWorkTarget'>) =>
       safely(() => bridge.resolveWorkTarget(input)),
     searchVisibleMemory: (input: OperationInput<'searchVisibleMemory'>) =>

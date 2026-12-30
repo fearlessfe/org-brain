@@ -5,7 +5,7 @@
 ## 准备可回退版本
 
 1. 为候选和当前版本各保留一个不可变发行目录，记录完整 Git SHA、Node 版本、pnpm 版本和依赖锁文件 SHA-256。首次发布明确记录当前没有业务服务。目录包含完整 cloud workspace、独立依赖、业务服务 `dist/`、SQL 及 contract 构建产物。不要只复制 `dist/`。
-2. 在候选发行目录的 `cloud/` 执行 frozen install、contract/service build、typecheck 和服务测试。使用 `cloud/package.json` 指定的 pnpm 10.34.6，Node 24；不要重用桌面 workspace 的依赖或构建结果。
+2. 在候选发行目录的 `cloud/` 执行 frozen install、contract/service build、typecheck 和服务测试。使用 `cloud/package.json` 的 `packageManager` 指定的 pnpm 版本，Node 版本跟随 [cloud-verify](../../../.github/workflows/cloud-verify.yml)。不要重用桌面 workspace 的依赖或构建结果。
 3. 在隔离库执行真实 PostgreSQL 测试并确认无 skipped。测试入口只接受 `project_assistant_p02_*` 控制库，不能传入现有业务库。
 4. 保存当前服务进程管理配置和运行配置。将运行配置、迁移配置分别放入权限 0600 的文件，参照 [配置清单](release-configuration.md)。预检仅解析指定文件，不继承当前 shell 的其他业务配置。
 5. 由唯一部署负责人执行现有 `backup.py`，保存本次 `.dump` 的 SHA-256。它当前备份 `postgres` 数据库；若业务 URL 不是这个数据库，先扩展对应备份和恢复流程，不能沿用这份证明。
@@ -73,9 +73,11 @@ ORCA_BACKGROUND_LAUNCH=1 pnpm --filter @orca-cloud/project-assistant grant:runti
 
 ## 回退业务服务
 
+若问题仅影响个人工作中心 A2，可先按[灰度与停用步骤](../../docs/jiesheng-work-a2-release.md)关闭新功能，保留 052 结构和原有待办。需要更换服务版本时再执行以下流程。
+
 1. 关闭业务写入，停止候选服务并核实其 worker 已退出。
 2. 若新旧迁移注册完全一致，恢复原运行配置和旧发行目录，核验启动及受保护业务动作后再开放写入。
-3. 若迁移版本发生变化，先在隔离库恢复本次备份并复核旧版本启动。旧服务启动严格检查完整迁移台账，新版库不能只换回旧二进制。
+3. 若迁移版本发生变化，先在隔离库恢复本次备份并复核旧版本启动。运行时校验自身认识的迁移前缀和权限，允许追加迁移。旧进程能启动只证明通过启动校验。仍按预检给出的恢复方案核对数据、触发器和写入兼容性。
 4. 由部署负责人决定是否恢复共享 `postgres` 数据库。该库也包含 Auth 和 Realtime 数据，整库恢复会影响本次备份之后的其他写入。记录损失窗口及停写范围，在作出明确恢复决定前保持业务停写。
 5. 在确认的恢复窗口完成恢复和旧版核验。不得删除卷、手工删迁移台账、改写历史 checksum 或通过管理员运行旧服务来绕过检查。首次发布失败恢复备份后移除业务候选进程。
 

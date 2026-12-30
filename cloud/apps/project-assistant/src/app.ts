@@ -7,6 +7,7 @@ import { executionContextMcp } from './http/execution-context-mcp.js'
 import { createOfficialMemoryControlRoutes } from './official-memory/control-routes.js'
 import {
   API_PREFIX,
+  WORK_ACTIVITY_HEADER,
   CapabilitiesSchema,
   ERROR_HTTP_STATUS,
   CONTRACT_VERSION
@@ -89,16 +90,38 @@ export function createApp(backend?: ProjectAssistantBackend) {
       }
     const authBoundary = createAuthBoundary({ verifier: backend.verifier })
     const work = authenticatedOperationRoutes(authBoundary)
-    work.route('listMyWork', OperationSchemas.listMyWork.input, backend.personalWork.listMyWork)
-    work.route(
-      'resolveWorkTarget',
-      OperationSchemas.resolveWorkTarget.input,
-      backend.personalWork.resolveWorkTarget
+    const activity = (request: Request) => request.headers.get(WORK_ACTIVITY_HEADER) === '1'
+    work.route('listMyWork', OperationSchemas.listMyWork.input, (args, request) =>
+      backend.personalWork.listMyWork({ ...args, activity: activity(request) })
     )
-    work.route('getWorkCapabilities', OperationSchemas.getWorkCapabilities.input, async () => ({
-      kind: 'ok' as const,
-      value: { personalWork: 'personalWork' in backend, visibleMemory: 'visibleMemory' in backend }
-    }))
+    work.route(
+      'updateMyWork',
+      OperationSchemas.updateMyWork.input,
+      backend.personalWork.updateMyWork
+    )
+    work.route(
+      'planReviewRequest',
+      OperationSchemas.planReviewRequest.input,
+      backend.personalWork.planReviewRequest
+    )
+    work.route('resolveWorkTarget', OperationSchemas.resolveWorkTarget.input, (args, request) =>
+      backend.personalWork.resolveWorkTarget({ ...args, activity: activity(request) })
+    )
+    work.route(
+      'getWorkCapabilities',
+      OperationSchemas.getWorkCapabilities.input,
+      async ({ identity }, request) => ({
+        kind: 'ok' as const,
+        value: {
+          personalWork: 'personalWork' in backend,
+          visibleMemory: 'visibleMemory' in backend,
+          ...(activity(request) &&
+            backend.personalWork.supportsActivity(identity.subject) && {
+              workActivity: true
+            })
+        }
+      })
+    )
     work.route(
       'searchVisibleMemory',
       OperationSchemas.searchVisibleMemory.input,

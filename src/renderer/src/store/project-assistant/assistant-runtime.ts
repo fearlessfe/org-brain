@@ -91,6 +91,7 @@ export function createAssistantRuntime(
       ...evidence,
       roomAccessRevision: state.roomAccessRevision + 1,
       workCount: null,
+      workRisk: false,
       roomMembers:
         state.roomMembers.kind === 'ready' && !denied(state.roomMembers.value.conversationId)
           ? state.roomMembers

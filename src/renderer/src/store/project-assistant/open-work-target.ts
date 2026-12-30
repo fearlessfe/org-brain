@@ -6,7 +6,7 @@ export async function openWorkTarget(
   { project, item }: OperationOutput<'resolveWorkTarget'>
 ) {
   const valid = store.captureWorkspacePage()
-  const { planId, version, conversationId, submission } = item.target
+  const { conversationId } = item.target
   if (store.getState().selectedProject?.id !== project.id) {
     await store.selectProject(project.id, project)
   }
@@ -35,6 +35,53 @@ export async function openWorkTarget(
   if (!valid()) {
     return
   }
+  if (!('currentVersion' in item)) {
+    if (store.getState().conversationId !== conversationId) {
+      throw new Error('Room unavailable')
+    }
+    if ('dispatchId' in item.target) {
+      const loaded = await store.readWorkDispatch({
+        projectId: project.id,
+        dispatchId: item.target.dispatchId
+      })
+      if (!valid()) {
+        return
+      }
+      if (
+        loaded.kind !== 'ok' ||
+        loaded.value.dispatch.id !== item.target.dispatchId ||
+        loaded.value.dispatch.projectId !== project.id ||
+        loaded.value.dispatch.conversationId !== conversationId ||
+        store.getState().conversationId !== conversationId
+      ) {
+        throw new Error('Dispatch unavailable')
+      }
+      store.showWorkspacePage('project')
+      store.setActiveTab('chat')
+      store.setWorkDispatch(loaded.value.dispatch)
+    } else {
+      await store.loadMessages()
+      if (!valid()) {
+        return
+      }
+      await store.restoreLatestTurn()
+      if (!valid()) {
+        return
+      }
+      const { turnId, attemptId, requestId } = item.target
+      const pending = await store.userRequests.pending({ turnId, expectedAttemptId: attemptId })
+      if (!valid()) {
+        return
+      }
+      if (pending.kind !== 'ok' || pending.value.request?.id !== requestId) {
+        throw new Error('Request unavailable')
+      }
+      store.showWorkspacePage('project')
+      store.setActiveTab('chat')
+    }
+    return
+  }
+  const { planId, version } = item.target
   await Promise.all([store.loadPlanVersions(planId), store.loadPlanVersion(planId, version)])
   if (!valid()) {
     return
@@ -52,6 +99,6 @@ export async function openWorkTarget(
   store.showWorkspacePage('project')
   store.setActiveTab('plans')
   if (item.kind === 'inspect-submission') {
-    store.setOpenInspection({ planId, submission })
+    store.setOpenInspection({ planId, submission: item.target.submission })
   }
 }

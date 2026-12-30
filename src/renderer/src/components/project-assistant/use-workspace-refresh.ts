@@ -101,7 +101,16 @@ export function useWorkBadge(store: ProjectAssistantStore, state: AssistantState
       const valid = store.captureWorkspacePage()
       const result = await store.listMyWork({ countOnly: true })
       if (ticket === latest && valid() && store.getState().workRevision === workRevision) {
-        store.setWorkCount(result.kind === 'ok' ? result.value.badgeCount : null)
+        const summary = result.kind === 'ok' ? result.value : null
+        store.setWorkCount(summary?.badgeCount ?? null, summary?.hasRisk)
+        const features = store.getState().workCapabilities
+        if (
+          summary &&
+          features.kind === 'ready' &&
+          Boolean(summary.counts) !== Boolean(features.value.workActivity)
+        ) {
+          void store.probeWorkCapabilities()
+        }
       }
     }
     const stop = installWorkRefresh(store, 60_000, () => void count())

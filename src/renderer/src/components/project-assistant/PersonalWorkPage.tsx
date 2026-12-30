@@ -1,17 +1,25 @@
 import type {
   ApiError,
+  OperationInput,
+  WorkGroup,
   OperationOutput,
   PersonalWorkItem,
   ProjectId
 } from '@orca-cloud/project-assistant-contract'
-import { ArrowRight, ClipboardCheck, RefreshCw, Undo2 } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
+import {
+  workGroupNames,
+  workGroups,
+  workRefreshDelay
+} from '../../../../shared/project-assistant-work'
+import { PersonalWorkRow } from './PersonalWorkRow'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { installWorkRefresh } from './use-workspace-refresh'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { WorkspaceFilter } from './WorkspaceFilter'
-import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
 import type { ProjectAssistantStore } from '@/store/project-assistant/project-assistant-store'
 import { AssistantEmpty, AssistantError } from './AssistantFeedback'
@@ -22,77 +30,18 @@ type Props = {
   state: AssistantState
   active: boolean
   onOpen: (resolved: OperationOutput<'resolveWorkTarget'>) => Promise<void>
-  onCount: (count: number) => void
+  onCount: (count: number, hasRisk?: boolean) => void
 }
 
 type Page = OperationOutput<'listMyWork'>
 
-function WorkRow({
-  item,
-  disabled,
-  onOpen
-}: {
-  item: PersonalWorkItem
-  disabled: boolean
-  onOpen: () => void
-}) {
-  const t = useTranslate()
-  const locale = useIntlLocale()
-  const inspect = item.kind === 'inspect-submission'
-  const action = inspect
-    ? t('projectAssistant.workInspect', 'Review submission')
-    : t('projectAssistant.workRework', 'View feedback')
-  return (
-    <li className="flex flex-wrap items-center gap-3 py-4">
-      <div className="min-w-0 flex-auto basis-64 space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {inspect ? (
-            <Badge variant="secondary">
-              <ClipboardCheck />
-              {t('projectAssistant.workPending', 'Awaiting review')}
-            </Badge>
-          ) : (
-            <Badge variant="warning">
-              <Undo2 />
-              {t('projectAssistant.workReturned', 'Needs rework')}
-            </Badge>
-          )}
-          <span className="wrap-anywhere">{item.project.name}</span>
-        </div>
-        <h3 className="text-sm font-medium wrap-anywhere">{item.title}</h3>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>
-            {t('projectAssistant.workSubmission', 'v{{version}} · Submission #{{revision}}', {
-              version: item.target.version,
-              revision: item.target.submission
-            })}
-          </span>
-          {item.currentVersion !== item.target.version && (
-            <span>
-              {t('projectAssistant.workLatest', 'Latest version is v{{version}}', {
-                version: item.currentVersion
-              })}
-            </span>
-          )}
-          <time dateTime={item.enteredAt}>
-            {new Date(item.enteredAt).toLocaleString(locale, {
-              dateStyle: 'medium',
-              timeStyle: 'short'
-            })}
-          </time>
-        </div>
-      </div>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={onOpen}>
-        {action}
-        <span className="sr-only">{item.title}</span>
-        <ArrowRight />
-      </Button>
-    </li>
-  )
-}
-
 export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Props) {
   const t = useTranslate()
+  const activity =
+    state.workCapabilities.kind === 'ready' && state.workCapabilities.value.workActivity
+  const [selected, setSelected] = useState<WorkGroup>('action')
+  const group = activity ? selected : undefined
+  const labels = workGroupNames(t)
   const [filter, setFilter] = useState<ProjectId>()
   const [page, setPage] = useState<Page>()
   const [error, setError] = useState<ApiError>()
@@ -142,7 +91,11 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     let cursor = append ? page?.nextCursor : null
     let restore = append ? 0 : (page?.items.length ?? 0)
     for (;;) {
-      const result = await store.listMyWork({ projectId: filter, cursor: cursor ?? undefined })
+      const result = await store.listMyWork({
+        projectId: filter,
+        group,
+        cursor: cursor ?? undefined
+      })
       if (!valid()) {
         return
       }
@@ -161,12 +114,20 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
         continue
       }
       if (result.kind === 'error') {
+        if (group && result.error.code === 'invalid-input') {
+          void store.probeWorkCapabilities()
+        }
         setPage(undefined)
         store.setWorkCount(null)
         setError(result.error)
         break
       }
       const data = result.value
+      if (Boolean(data.counts) !== Boolean(group)) {
+        setPage(undefined)
+        void store.probeWorkCapabilities()
+        break
+      }
       for (const item of data.items) {
         items.set(item.itemKey, item)
       }
@@ -174,11 +135,33 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       if (!cursor || items.size >= restore) {
         setPage({ ...data, items: Array.from(items.values()) })
         setVisible(true)
-        onCount(data.badgeCount)
+        onCount(data.badgeCount, data.hasRisk)
         break
       }
     }
     setBusy(false)
+  }
+
+  async function update(item: PersonalWorkItem, action: OperationInput<'updateMyWork'>['action']) {
+    if (!enabled || busy || item.stateRevision === undefined) {
+      return
+    }
+    const valid = startRequest()
+    const result = await store.updateMyWork({
+      itemKey: item.itemKey,
+      expectedRevision: item.stateRevision,
+      action
+    })
+    if (!valid()) {
+      return
+    }
+    if (result.kind === 'error' && !['version-conflict', 'not-found'].includes(result.error.code)) {
+      setError(result.error)
+      setBusy(false)
+      return
+    }
+    setVisible(false)
+    await load(result.kind === 'error' ? 'expired' : 'refresh')
   }
 
   async function open(itemKey: string) {
@@ -198,6 +181,14 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     }
     if (result.kind === 'ok') {
       try {
+        const { item } = result.value
+        if (!item.seenAt && item.stateRevision !== undefined) {
+          void store.updateMyWork({
+            itemKey,
+            expectedRevision: item.stateRevision,
+            action: { kind: 'seen' }
+          })
+        }
         await onOpen(result.value)
         if (valid()) {
           setBusy(false)
@@ -219,24 +210,33 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
     }
   })
 
+  useEffect(() => {
+    const delay = workRefreshDelay(page)
+    if (!enabled || !visible || delay >= 15000) {
+      return
+    }
+    const timer = window.setTimeout(() => refresh(false), delay)
+    return () => window.clearTimeout(timer)
+  }, [enabled, visible, page])
+
   useLayoutEffect(() => {
     return () => {
       request.current = null
     }
-  }, [enabled, filter, store])
+  }, [enabled, filter, group, store])
 
   useEffect(() => {
     if (!enabled) {
       return
     }
     return installWorkRefresh(store, 15_000, (initial) => refresh(initial))
-  }, [enabled, filter, store])
+  }, [enabled, filter, group, store])
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 border-b border-border py-3">
         <h2 className="text-lg font-semibold">{t('projectAssistant.myWork', 'My work')}</h2>
-        {visible && page && <Badge variant="secondary">{page.total}</Badge>}
+        {!activity && visible && page && <Badge variant="secondary">{page.total}</Badge>}
         <div className="ml-auto flex min-w-0 items-center gap-2">
           <WorkspaceFilter
             store={store}
@@ -259,6 +259,32 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
           </Button>
         </div>
       </div>
+      {activity && (
+        <div className="flex flex-wrap gap-1 border-b border-border py-2">
+          {workGroups.map((value) => (
+            <Button
+              key={value}
+              variant={value === group ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={group === value}
+              disabled={busy}
+              onClick={() => {
+                if (value !== group) {
+                  setPage(undefined)
+                  setSelected(value)
+                }
+              }}
+            >
+              {labels[value]}
+              {visible && page?.counts && (
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {page.counts[value]}
+                </span>
+              )}
+            </Button>
+          ))}
+        </div>
+      )}
       {error && <AssistantError error={error} retry={() => void load('refresh')} />}
       {expired && (
         <p role="status" className="py-2 text-sm text-muted-foreground">
@@ -275,15 +301,16 @@ export function PersonalWorkPage({ store, state, active, onOpen, onCount }: Prop
       >
         {page && page.items.length === 0 && (
           <AssistantEmpty>
-            {t('projectAssistant.workEmpty', 'No submissions to review or tasks to rework.')}
+            {t('projectAssistant.workEmpty', 'No work in this group.')}
           </AssistantEmpty>
         )}
         <ul className="divide-y divide-border">
           {page?.items.map((item) => (
-            <WorkRow
+            <PersonalWorkRow
               key={item.itemKey}
               item={item}
               disabled={busy}
+              update={(action) => void update(item, action)}
               onOpen={() => void open(item.itemKey)}
             />
           ))}

@@ -1,6 +1,7 @@
 import { useWorkspaceAction } from './workspace-queries'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 import {
   MemberEmailSchema,
   type ContributionAction,
@@ -8,7 +9,7 @@ import {
 } from '@orca-cloud/project-assistant-contract'
 import { TextField } from '../components/composer-input/TextField'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { Action, useWorkspaceStyles } from './WorkspaceControls'
+import { Action, QueryFeedback, useWorkspaceStyles } from './WorkspaceControls'
 import { Choices, TaskGroup, type TaskContext, type ReviewData } from './TaskControls'
 import { valueOf } from './workspace-service'
 type Props = { task: TaskContext; data: ReviewData }
@@ -133,5 +134,48 @@ export function RoomShareForm({ bridge, project, conversationId }: RoomShareProp
         </Text>
       )}
     </>
+  )
+}
+
+export function TaskReviewRequest({ task, data }: Props) {
+  const t = useMobileTranslation()
+  const styles = useWorkspaceStyles()
+  const { plan, action, bridge, version, work } = task
+  const planId = plan.id
+  const review = useQuery({
+    queryKey: ['plan-review-request', planId, version, work.revision],
+    queryFn: () =>
+      valueOf(bridge.planReviewRequest({ planId, version, action: { kind: 'status' } })),
+    refetchInterval: 15000,
+    gcTime: 0
+  })
+  if (!review.isSuccess) {
+    return <QueryFeedback query={review} />
+  }
+  const { invitationId } = review.data
+  const change = invitationId
+    ? { kind: 'withdraw' as const, invitationId }
+    : { kind: 'request' as const, reviewer: data.reviewer, expectedRevision: work.revision }
+  return (
+    <View style={styles.group}>
+      <Text style={styles.meta}>
+        {t('projectAssistant.workReviewer', 'Reviewer · {{name}}', {
+          name: memberName(data, data.reviewer)
+        })}
+      </Text>
+      <Action
+        label={
+          invitationId
+            ? t('projectAssistant.workWithdraw', 'Withdraw review request')
+            : t('projectAssistant.workInvite', 'Request review')
+        }
+        disabled={action.busy}
+        onPress={() =>
+          void action.run({ planId, version, change }, (requestId) =>
+            valueOf(bridge.planReviewRequest({ planId, version, action: { ...change, requestId } }))
+          )
+        }
+      />
+    </View>
   )
 }

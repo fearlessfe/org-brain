@@ -326,7 +326,7 @@ export function createProjectAssistantBackend(options: {
       connectExecutionAgent: executionContext.connectExecutionAgent
     },
     notifications: createProjectNotifications({ pool }),
-    personalWork: createPersonalWork(pool),
+    personalWork: createPersonalWork(pool, config.workActivity),
     capabilities,
     workers,
     runTurn,

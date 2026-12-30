@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
-import type { PersonalWorkItem, WorkAction } from '@orca-cloud/project-assistant-contract'
+import type { PlanWorkItem, WorkAction } from '@orca-cloud/project-assistant-contract'
 import {
   getPlanExecution,
   getPlanWorkWithDelivery,
@@ -21,15 +21,20 @@ import {
   type ChangeWork,
   type useInspectionDraft
 } from './TaskActivity'
-import { TaskGroup, type TaskProps } from './TaskControls'
+import { matchesWorkItem, TaskGroup, type TaskProps } from './TaskControls'
 import { TaskFiles } from './TaskFiles'
-import { TaskTeam } from './TaskTeam'
+import { useHubCapabilities } from './WorkspaceHub'
+import { TaskTeam, TaskReviewRequest } from './TaskTeam'
 import { TaskReviews } from './TaskReviews'
 
-export type WorkReceipt = { kind: 'accepted' | 'started' } | { kind: 'returned'; executor?: string }
+export type WorkReceipt =
+  | { kind: 'updated'; stage: string }
+  | { kind: 'accepted' | 'started' }
+  | { kind: 'returned'; executor?: string }
 
 type WorkTarget = {
-  item: PersonalWorkItem
+  item: PlanWorkItem
+  timing: ReactNode
   draft: ReturnType<typeof useInspectionDraft>
   complete: (receipt: WorkReceipt) => void
 }
@@ -40,6 +45,7 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
   const styles = useWorkspaceStyles()
   const t = useMobileTranslation()
   const workItem = props.target?.item
+  const capabilities = useHubCapabilities(bridge)
   const planId = plan.id
   const version = workItem?.target.version ?? plan.currentVersion
   const projectId = project.id
@@ -89,6 +95,16 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
   const executor = write && (owner || subject === team?.executor)
   const reviewer = write && (owner || subject === team?.reviewer)
   const current = state?.version === version
+  const canRequest = !!(
+    executor &&
+    team &&
+    state &&
+    capabilities.data?.workActivity &&
+    version === plan.currentVersion &&
+    state.stage !== 'accepted' &&
+    (version > state.version ||
+      ['discussion', 'deferred', 'changes-requested'].includes(state.stage))
+  )
   const task = state && { ...props, version, work: state, action }
   const runs = execution.error ? [] : (execution.data?.runs ?? [])
   const latest = state?.events.find((e) => e.action.kind === 'start')?.revision
@@ -116,6 +132,15 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
         )
       } else if (step.kind === 'start') {
         props.target?.complete({ kind: 'started' })
+      } else if (step.kind !== 'self-review') {
+        const stage = {
+          'create-task': 'ready',
+          approve: state.taskId ? 'ready' : 'approved',
+          defer: 'deferred',
+          'request-changes': 'changes-requested',
+          submit: 'submitted'
+        }[step.kind]
+        props.target?.complete({ kind: 'updated', stage })
       }
     })
   }
@@ -145,10 +170,12 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
   }
   if (
     workItem &&
-    (!current ||
-      state.submission !== workItem.target.submission ||
-      (team?.evidenceRoomId ?? team?.roomId) !== workItem.target.conversationId ||
-      state.stage !== (workItem.kind === 'inspect-submission' ? 'submitted' : 'rework'))
+    (!state ||
+      !team ||
+      !matchesWorkItem(workItem, state, team) ||
+      (workItem.kind === 'review-plan' || workItem.kind === 'inspect-submission'
+        ? subject !== team.reviewer
+        : subject !== team.executor))
   ) {
     return (
       <View style={styles.stack}>
@@ -163,6 +190,7 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
   }
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
+      {props.target?.timing}
       <QueryFeedback query={doc} />
       {!!doc.data && !doc.error && (
         <TaskGroup label={t('task.plan', 'Plan') + ' v' + version}>
@@ -193,14 +221,22 @@ export function WorkspaceTask(props: TaskProps & { target?: WorkTarget }) {
               ))}
             </TaskGroup>
           )}
+          {canRequest && team && <TaskReviewRequest task={task} data={team} />}
           {reviewer &&
+            version === plan.currentVersion &&
             (version > state.version ||
               (!state.taskId && state.stage !== 'approved') ||
               ['deferred', 'changes-requested'].includes(state.stage)) &&
             state.stage !== 'accepted' && (
               <Approval key={`approval-${version}`} disabled={action.busy} change={change} />
             )}
-          {executor && current && state.stage === 'approved' && (
+          {workItem?.kind === 'check-version' && (
+            <Text style={styles.body}>
+              {t('projectAssistant.workCheckVersion', 'Check the new plan version')} ·{' '}
+              {t('task.version', 'v{{version}}', { version: plan.currentVersion })}
+            </Text>
+          )}
+          {executor && current && version === plan.currentVersion && state.stage === 'approved' && (
             <Action
               primary
               label={t('home.workspaceCreateTask', 'Create task')}

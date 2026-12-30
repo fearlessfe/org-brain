@@ -1,5 +1,6 @@
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { isWorkspaceAgentConversation, type TurnMode } from '@orca-cloud/project-assistant-contract'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import type { AssistantState } from '@/store/project-assistant/assistant-state'
@@ -37,6 +38,12 @@ export function AssistantChat({
     state.conversations.kind === 'ready'
       ? state.conversations.value.items.find((item) => item.id === state.conversationId)
       : undefined
+  const dispatchTarget =
+    state.workDispatch && state.localDispatches.kind === 'ready'
+      ? state.localDispatches.value.items.find(
+          (item) => item.id === state.workDispatch && item.conversationId === state.conversationId
+        )
+      : null
   const busy = state.pending !== null
   const workspaceAgent = room !== undefined && isWorkspaceAgentConversation(room)
   const { transcript, onScroll, loadEarlierNearTop } = useAssistantTranscriptScroll(state, store)
@@ -51,6 +58,30 @@ export function AssistantChat({
         </AssistantEmpty>
       ) : (
         <>
+          {dispatchTarget && (
+            <Dialog
+              open
+              onOpenChange={(open) => {
+                if (!open) {
+                  store.setWorkDispatch(null)
+                }
+              }}
+            >
+              <DialogContent className="max-h-[80vh]" aria-describedby={undefined}>
+                <DialogHeader>
+                  <DialogTitle>{dispatchTarget.taskTitle}</DialogTitle>
+                </DialogHeader>
+                <div className="min-h-0 overflow-y-auto scrollbar-sleek">
+                  <LocalDispatchCard
+                    dispatch={dispatchTarget}
+                    store={store}
+                    state={state}
+                    readOnly={readOnly}
+                  />
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
           {workspaceAgent &&
             state.session.kind === 'ready' &&
             state.session.value.kind === 'signed-in' && (

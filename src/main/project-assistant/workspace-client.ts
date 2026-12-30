@@ -1,6 +1,7 @@
 import { projectCatalogWithFolders } from './workspace-project-folders'
 import {
   API_PREFIX,
+  WORK_ACTIVITY_HEADER,
   CapabilitiesSchema,
   MEMBER_LABELS_HEADER,
   OperationSchemas,
@@ -61,6 +62,9 @@ export function createWorkspaceClient(input: {
               name === 'listProjectMembers' ||
               name === 'listProjectRoomMembers') && {
               headers: { [MEMBER_LABELS_HEADER]: '1' }
+            }),
+            ...(['listMyWork', 'resolveWorkTarget', 'getWorkCapabilities'].includes(name) && {
+              headers: { [WORK_ACTIVITY_HEADER]: '1' }
             }),
             ...(name === 'getTurn' && {
               headers: { [REVOCATION_ERRORS_HEADER]: '1' }
@@ -148,6 +152,8 @@ export function createWorkspaceClient(input: {
     resolveSecretRequest: operation('resolveSecretRequest', OperationSchemas.resolveSecretRequest),
     getWorkCapabilities: operation('getWorkCapabilities', schemas.getWorkCapabilities),
     listMyWork: operation('listMyWork', schemas.listMyWork),
+    updateMyWork: operation('updateMyWork', schemas.updateMyWork),
+    planReviewRequest: operation('planReviewRequest', schemas.planReviewRequest),
     resolveWorkTarget: operation('resolveWorkTarget', schemas.resolveWorkTarget),
     searchVisibleMemory: operation('searchVisibleMemory', schemas.searchVisibleMemory),
     listProjects: operation('listProjects', schemas.listProjects),
@@ -201,24 +207,15 @@ export function createWorkspaceClient(input: {
     listPlans: operation('listPlans', OperationSchemas.listPlans),
     listPlanVersions: operation('listPlanVersions', OperationSchemas.listPlanVersions),
     shareProjectRoom: operation('shareProjectRoom', OperationSchemas.shareProjectRoom),
-    getContributionReview: operation(
-      'getContributionReview',
-      OperationSchemas.getContributionReview
-    ),
+    getContributionReview: operation('getContributionReview', schemas.getContributionReview),
     updateContributionReview: operation(
       'updateContributionReview',
-      OperationSchemas.updateContributionReview
+      schemas.updateContributionReview
     ),
-    listContributionHistory: operation(
-      'listContributionHistory',
-      OperationSchemas.listContributionHistory
-    ),
+    listContributionHistory: operation('listContributionHistory', schemas.listContributionHistory),
     revokeExecutionHost: operation('revokeExecutionHost', OperationSchemas.revokeExecutionHost),
     listExecutionHosts: operation('listExecutionHosts', OperationSchemas.listExecutionHosts),
-    dispatchPlanExecution: operation(
-      'dispatchPlanExecution',
-      OperationSchemas.dispatchPlanExecution
-    ),
+    dispatchPlanExecution: operation('dispatchPlanExecution', schemas.dispatchPlanExecution),
     setPlanCheckout: operation('setPlanCheckout', OperationSchemas.setPlanCheckout),
     getPlanExecution: operation('getPlanExecution', OperationSchemas.getPlanExecution),
     listConversationLocalDispatches: operation(

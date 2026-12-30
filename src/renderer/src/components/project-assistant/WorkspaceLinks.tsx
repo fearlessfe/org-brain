@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Inbox } from 'lucide-react'
+import { ArrowLeft, BookOpen, Inbox, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { AssistantError } from './AssistantFeedback'
 import { Button } from '@/components/ui/button'
@@ -55,6 +55,9 @@ export function WorkspaceLinks({ store, state }: Props) {
             >
               <Icon />
               <span className="truncate">{label}</span>
+              {id === 'work' && state.workRisk && (
+                <TriangleAlert aria-label={t('projectAssistant.workRisk', 'Work risk flagged')} />
+              )}
               {id === 'work' && state.workCount !== null && state.workCount > 0 && (
                 <Badge variant="secondary" className="ml-auto">
                   {state.workCount}

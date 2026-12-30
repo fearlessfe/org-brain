@@ -19,7 +19,8 @@ import type { ProjectAssistantStore } from '@/store/project-assistant/project-as
 import { AssistantResource } from './AssistantFeedback'
 import { PlanExecution } from './PlanExecution'
 import { PlanContributions } from './PlanContributions'
-import { TeamMembership } from './TeamMembership'
+import { PlanReviewRequest } from './PlanReviewRequest'
+import { TeamMembership, actorLabel } from './TeamMembership'
 import { PlanWorkActivity } from './PlanWorkActivity'
 
 type Work = OperationOutput<'getPlanWork'>
@@ -132,6 +133,27 @@ function WorkForm({
           </>
         )}
       </p>
+      {executor &&
+        !historical &&
+        !readOnly &&
+        reviews &&
+        state.workCapabilities.kind === 'ready' &&
+        state.workCapabilities.value.workActivity &&
+        data.stage !== 'accepted' &&
+        (version.version > data.version ||
+          ['discussion', 'deferred', 'changes-requested'].includes(data.stage)) && (
+          <PlanReviewRequest
+            key={`${version.version}-${reviews.reviewer}`}
+            store={store}
+            planId={version.planId}
+            version={version.version}
+            revision={data.revision}
+            workRevision={state.workRevision}
+            reviewer={reviews.reviewer}
+            name={actorLabel(reviews.reviewer, state)}
+            disabled={disabled}
+          />
+        )}
       {canReview && (
         <>
           <Field title={planWorkLabel('reason')} value={reason} set={setReason} />

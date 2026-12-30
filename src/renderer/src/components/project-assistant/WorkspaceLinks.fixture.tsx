@@ -15,14 +15,19 @@ import { ProjectAssistantView } from './ProjectAssistantView'
 
 function sampleWorkspace(): ProjectAssistantBridge {
   const tasks = OperationSchemas.listMyWork.output.parse({
-    serverTime: '2026-12-12T09:00:00Z',
+    serverTime: '2026-12-13T09:00:00Z',
     badgeCount: 2,
+    hasRisk: true,
     total: 2,
+    counts: { action: 2, attention: 1, following: 1, later: 1 },
     nextCursor: null,
     items: [project, otherProject].map(({ id, name }, index) => ({
       itemKey: (index ? 'a' : 'b').repeat(64),
       kind: index ? 'rework' : 'inspect-submission',
       group: 'action',
+      stateRevision: 0,
+      risk: index ? 'returned-twice' : 'long-wait',
+      repeatedChecks: index ? [1, 3] : undefined,
       project: { id, name },
       title: index ? '移动端工作空间切换与离线恢复' : '桌面端发布前的权限回归检查',
       currentVersion: index ? 2 : 1,
@@ -55,7 +60,8 @@ function sampleWorkspace(): ProjectAssistantBridge {
   })
   return {
     ...createAssistantFixture().bridge,
-    getWorkCapabilities: async () => ok({ personalWork: true, visibleMemory: true }),
+    getWorkCapabilities: async () =>
+      ok({ personalWork: true, visibleMemory: true, workActivity: true }),
     listMyWork: async () => ok(tasks),
     searchVisibleMemory: async () => ok(memory)
   }

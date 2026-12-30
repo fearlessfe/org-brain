@@ -27,6 +27,7 @@ const PROJECT_ASSISTANT_DISPATCH_COPY = path.join(
   'shared',
   'project-assistant-dispatch-presentation.ts'
 )
+const PROJECT_ASSISTANT_WORK_COPY = path.join('src', 'shared', 'project-assistant-work.ts')
 
 // Desktop and mobile ship separate catalogs under one contract: same call shape, key rules and gates.
 export const LOCALIZATION_SURFACES = {
@@ -64,6 +65,7 @@ export const LOCALIZATION_SURFACES = {
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
       PROJECT_ASSISTANT_REPOSITORY_COPY,
+      PROJECT_ASSISTANT_WORK_COPY,
       path.join('src', 'shared', 'use-personal-connectors.ts'),
       path.join('src', 'shared', 'personal-connector-labels.ts'),
       path.join('src', 'shared', 'office-connector-form.ts'),
@@ -117,6 +119,7 @@ export const LOCALIZATION_SURFACES = {
       path.join('src', 'shared', 'text', 'prompt-hidden-characters.ts'),
       PROJECT_ASSISTANT_DISPATCH_COPY,
       PROJECT_ASSISTANT_REPOSITORY_COPY,
+      PROJECT_ASSISTANT_WORK_COPY,
       path.join('src', 'shared', 'use-personal-connectors.ts'),
       path.join('src', 'shared', 'personal-connector-labels.ts'),
       path.join('src', 'shared', 'office-connector-form.ts'),

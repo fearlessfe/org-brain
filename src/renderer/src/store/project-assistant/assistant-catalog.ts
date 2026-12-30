@@ -256,6 +256,7 @@ export function createAssistantCatalog(runtime: AssistantRuntime, onMessagesLoad
     set({
       conversationId,
       activeTab: 'chat',
+      workDispatch: null,
       openInspection: null,
       messages: { kind: 'idle' },
       localDispatches: { kind: 'idle' },

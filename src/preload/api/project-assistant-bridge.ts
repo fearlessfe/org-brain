@@ -181,6 +181,8 @@ export function createProjectAssistantBridge(
     updatePassword: op('updatePassword', AuthOperationSchemas.updatePassword),
     getWorkCapabilities: op('getWorkCapabilities', s.getWorkCapabilities),
     listMyWork: op('listMyWork', s.listMyWork),
+    updateMyWork: op('updateMyWork', s.updateMyWork),
+    planReviewRequest: op('planReviewRequest', s.planReviewRequest),
     resolveWorkTarget: op('resolveWorkTarget', s.resolveWorkTarget),
     searchVisibleMemory: op('searchVisibleMemory', s.searchVisibleMemory),
     listProjects: op('listProjects', s.listProjects),

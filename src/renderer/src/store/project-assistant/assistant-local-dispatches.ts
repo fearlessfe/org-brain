@@ -175,6 +175,12 @@ export function createAssistantLocalDispatches(runtime: AssistantRuntime) {
   }
 
   return {
+    setWorkDispatch(dispatch: LocalDispatchRecord | null) {
+      if (dispatch) {
+        upsertDispatchInState(dispatch)
+      }
+      set({ workDispatch: dispatch?.id ?? null })
+    },
     loadLocalDispatches,
     setLocalExecution(patch: Partial<LocalExecutionComposerConfig>) {
       const prev = get().localExecution

@@ -84,7 +84,13 @@ export const WatchTurnSchema = TurnRequestSchema.extend({ after: EventCursorSche
 export const OperationSchemas = {
   getWorkCapabilities: {
     input: z.object({}).strict(),
-    output: z.object({ personalWork: z.boolean(), visibleMemory: z.boolean() }).strict()
+    output: z
+      .object({
+        personalWork: z.boolean(),
+        visibleMemory: z.boolean(),
+        workActivity: z.boolean().optional()
+      })
+      .strict()
   },
   ...PersonalWorkOperations,
   ...VisibleMemoryOperations,

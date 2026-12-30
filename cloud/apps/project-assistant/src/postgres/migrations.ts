@@ -319,5 +319,11 @@ export const migrations: readonly Migration[] = [
     name: 'plan-role-generations',
     checksum: '4e4078ae4ead8029ab57a2762bcab6ed78e6339ad35e48ef0985ebb62a95bdc0',
     sql: readFileSync(new URL('./sql/051-plan-role-generations.sql', import.meta.url), 'utf8')
+  },
+  {
+    version: 52,
+    name: 'personal-work',
+    checksum: 'a1162c262dfcc66a7a960895e0117146abd2f0b77bf2fad88270f4dd84199ae4',
+    sql: readFileSync(new URL('./sql/052-personal-work.sql', import.meta.url), 'utf8')
   }
 ]

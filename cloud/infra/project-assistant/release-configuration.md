@@ -6,7 +6,7 @@
 
 | 项目           | 记录与约束                                                                                    |
 | -------------- | --------------------------------------------------------------------------------------------- |
-| 发行目录       | 完整 Git SHA、cloud lockfile SHA-256、Node 24 实测版本、pnpm 10.34.6、contract 及服务构建产物 |
+| 发行目录       | 完整 Git SHA、cloud lockfile SHA-256、CI 对应的 Node 实测版本、`cloud/package.json` 锁定的 pnpm 版本、contract 及服务构建产物 |
 | 基础服务       | 复用现有 Compose 固定 digest，保留卷；记录现场 digest，不更新或重建                           |
 | 模型           | 显式固定 `PROJECT_ASSISTANT_MODEL`；GLM 已验证的是 `glm-5.3`，真实完整业务仍需验收            |
 | 运行与迁移角色 | 同一数据库，不同角色；离线预检核对 URL/角色分离并列出需授权表与视图，`--verify-runtime-grants` 及服务启动核验全量表/视图/序列最小权限 |
@@ -21,6 +21,7 @@
 | `PROJECT_ASSISTANT_HOST`                         | `127.0.0.1`；开发预检仅接受 `127.0.0.1` 或 `::1`                                             |
 | `PROJECT_ASSISTANT_PORT`                         | `4319`，整数 1–65535                                                                         |
 | `PROJECT_ASSISTANT_DATABASE_URL`                 | 机密；PostgreSQL runtime URL，显式用户名和数据库                                             |
+| `PROJECT_ASSISTANT_WORK_ACTIVITY`                | 默认 `off`。可设为逗号分隔的内部账号 subject UUID，或 `all`。详见 [A2 灰度步骤](../../docs/jiesheng-work-a2-release.md) |
 | `PROJECT_ASSISTANT_AUTH_ISSUER`                  | 自有 Auth 的确切 issuer URL，不能使用 Orca Cloud 身份                                        |
 | `PROJECT_ASSISTANT_AUTH_AUDIENCE`                | 固定 `authenticated`                                                                         |
 | `PROJECT_ASSISTANT_AUTH_JWT_SECRET`              | 机密；至少 32 字符，仅服务端                                                                 |

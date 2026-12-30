@@ -97,7 +97,12 @@ export function WorkspaceCatalog({
       back: () => setHub(null)
     }
     return activeHub === 'personalWork' ? (
-      <WorkspaceWork {...props} subject={subject} apiOrigin={apiOrigin} />
+      <WorkspaceWork
+        {...props}
+        activity={features?.workActivity}
+        subject={subject}
+        apiOrigin={apiOrigin}
+      />
     ) : (
       <WorkspaceMemory {...props} />
     )
